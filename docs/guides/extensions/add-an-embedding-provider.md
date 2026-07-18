@@ -1,7 +1,10 @@
-# Add custom provider configuration
+# Add an embedding provider
 
 A provider plugin has a connection adapter and one handler per capability.
-Discovery associates handlers with the provider package that contains them.
+Discovery associates handlers with the provider package that contains them, so
+no central registration edit is required.
+
+Read [Create a plugin](create-a-plugin.md) for the shared workflow first.
 
 ## Package layout
 
@@ -82,17 +85,17 @@ class AcmeEmbedding(ModelTypeHandler):
         )
 ```
 
-Keep SDK or client imports inside `build_embed_client` so discovery remains
-cheap and one missing optional dependency does not break unrelated providers.
+Keep SDK or client imports inside `build_embed_client` so discovery stays cheap
+and one missing optional dependency does not break unrelated providers.
 
 ## Verify discovery
 
-Restart the server and embedding worker, then inspect:
+Restart the `server` and `worker-embed-chunks`, then:
 
 ```sh
 curl -sS http://localhost:8000/providers/configs
 .venv/bin/python -m pytest backend/tests/plugins/provider_types -q
 ```
 
-No central registration edit is required. A provider package that fails to
-import is logged and skipped.
+A provider package that fails to import is logged and skipped. For the full
+adapter/handler contract, see [Plugin API](../../reference/plugin-api.md).

@@ -9,8 +9,7 @@
 Run a focused file while iterating:
 
 ```sh
-.venv/bin/python -m pytest \
-  backend/tests/server/test_search_strategy.py -v
+.venv/bin/python -m pytest backend/tests/server/test_search_strategy.py -v
 ```
 
 The suite contains actor handler tests, plugin discovery/behavior tests, client
@@ -36,7 +35,8 @@ For changes spanning actors, storage, queues, providers, or retrieval:
 5. Run keyword search and, where relevant, semantic/hybrid search.
 6. Inspect target errors and raw/parsed artifacts.
 
-The mock provider avoids a model-service dependency but cannot validate
-semantic relevance. A real provider is needed for relevance-sensitive changes.
+The mock provider avoids a model-service dependency but cannot validate semantic
+relevance. A real provider is needed for relevance-sensitive changes.
 
-The repository contains no configured CI workflow: {MISSED_INFO}
+The repository contains no configured CI workflow; run these checks locally
+before opening a pull request.

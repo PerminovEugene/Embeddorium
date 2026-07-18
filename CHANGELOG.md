@@ -17,4 +17,5 @@ The current codebase includes:
 
 ## Released versions
 
-{MISSED_INFO}
+No versions have been tagged or published yet. The entries under **Unreleased**
+describe the current state of the repository.

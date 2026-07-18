@@ -1,12 +1,18 @@
 # Ingestion pipelines
 
-An ingestion pipeline is a persisted run configuration plus its execution
-state. The backend entity is `PipelineRun`; the UI presents creation and launch
-on **Pipelines** and execution details on **Indexing Runs**.
+An **ingestion pipeline** is a persisted run configuration plus its execution
+state. The backend entity is `PipelineRun`. The UI presents creation and launch
+on **Pipelines** and execution details on **Indexing Runs**. There is no
+separate persisted "pipeline template" entity.
+
+The terms matter and are not interchangeable:
+
+- **pipeline configuration** — the selected ingestion settings.
+- **pipeline run** — one persisted execution with a captured configuration.
 
 ## Run snapshot
 
-The saved `actor_configs` object contains:
+Creating a run resolves a saved `actor_configs` object:
 
 | Block | Purpose |
 | --- | --- |
@@ -20,21 +26,23 @@ The saved `actor_configs` object contains:
 | `embed_chunks` | Full embedding provider snapshot |
 | `vector_store` | Derived collection name and similarity metric |
 
-The default chunker is `text_markdown`. The model default for embedding job
-size is `32`; the current UI initializes its field to `64`, and the submitted
-value is stored in the run.
+The default chunker is `text_markdown`. The model default for embedding job size
+is `32`; the current UI initializes its field to `64`, and the submitted value
+is stored in the run.
 
 ## Execution
 
 One web seed or many local XML seeds enter `validate_source`. Actors claim a
 target through compare-and-set status updates, persist outputs, and normally
-write the next message to the transactional outbox. The dispatcher publishes
-committed events to RabbitMQ.
+write the next message to the transactional outbox. A standalone dispatcher
+publishes committed events to RabbitMQ.
 
 Embedding batches and link scheduling fan out after chunking. A target reaches
 `processed` only when its link scheduling is durable and every chunk is marked
 `embedded`. The run status tracker rechecks both target activity and embedding
 batch counters before completing the run.
 
-See [Ingestion flow](../architecture/ingestion-flow.md) for the stage-by-stage
-path.
+For the stage-by-stage path, queues, statuses, and failure behavior, see
+[Ingestion flow](../architecture/ingestion-flow.md). To run one, follow
+[Ingest a website](../guides/ingestion/ingest-a-website.md) or
+[Ingest local XML](../guides/ingestion/ingest-local-xml.md).

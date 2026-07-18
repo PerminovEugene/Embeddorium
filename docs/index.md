@@ -1,72 +1,77 @@
 # Documentation
 
+Embeddorium is an open-source, local-first retrieval engineering workbench for
+building, inspecting, and comparing RAG retrieval pipelines. New here? Start with
+the [Overview](product/overview.md), then run the
+[Quick start](getting-started/quick-start.md).
+
 ## Product
 
-1. [Overview](product/overview.md)
-2. [Goals and non-goals](product/goals-and-non-goals.md)
-3. [Use cases](product/use-cases.md)
-4. [Product model](product/product-model.md)
-5. [Limitations](product/limitations.md)
+- [Overview](product/overview.md)
+- [Use cases](product/use-cases.md)
+- [Scope and limitations](product/scope-and-limitations.md)
 
 ## Getting started
 
-1. [Installation](getting-started/installation.md)
-2. [Quick start](getting-started/quick-start.md)
-3. [First dataset](getting-started/first-dataset.md)
-4. [First ingestion](getting-started/first-ingestion.md)
-5. [First search](getting-started/first-search.md)
+- [Installation](getting-started/installation.md)
+- [Quick start](getting-started/quick-start.md)
 
 ## Concepts
 
-1. [Datasets](concepts/datasets.md)
-2. [Providers](concepts/providers.md)
-3. [Ingestion pipelines](concepts/ingestion-pipelines.md)
-4. [Search](concepts/search.md)
-5. [Search Lab](concepts/search-lab.md)
-6. [Plugins](concepts/plugins.md)
+- [Datasets and sources](concepts/datasets-and-sources.md)
+- [Providers](concepts/providers.md)
+- [Ingestion pipelines](concepts/ingestion-pipelines.md)
+- [Retrieval](concepts/retrieval.md)
+- [Search comparison](concepts/search-comparison.md)
+- [Plugins](concepts/plugins.md)
 
 ## Guides
 
+### Ingestion
+
+- [Ingest a website](guides/ingestion/ingest-a-website.md)
+- [Ingest local XML](guides/ingestion/ingest-local-xml.md)
+- [Configure chunking](guides/ingestion/configure-chunking.md)
+- [Troubleshoot ingestion](guides/ingestion/troubleshoot-ingestion.md)
+
 ### Retrieval
 
-1. [Run vector search](guides/retrieval/run-vector-search.md)
-2. [Run BM25 search](guides/retrieval/run-bm25-search.md)
-3. [Configure hybrid search](guides/retrieval/configure-hybrid-search.md)
-4. [Configure reranking](guides/retrieval/configure-reranking.md)
-5. [Compare searches](guides/retrieval/compare-searches.md)
+- [Run a search](guides/retrieval/run-a-search.md)
+- [Configure hybrid search](guides/retrieval/configure-hybrid-search.md)
+- [Configure reranking](guides/retrieval/configure-reranking.md)
+- [Compare searches](guides/retrieval/compare-searches.md)
 
-### Plugins
+### Extensions
 
-1. [Add custom actor configuration](guides/plugins/how-to-add-custom-actor-configuration.md)
-2. [Add custom provider configuration](guides/plugins/how-to-add-custom-provider-configuration.md)
+- [Create a plugin](guides/extensions/create-a-plugin.md)
+- [Add an embedding provider](guides/extensions/add-an-embedding-provider.md)
+- [Add a parser or chunker](guides/extensions/add-a-parser-or-chunker.md)
 
 ## Architecture
 
-1. [Overview](architecture/overview.md)
-2. [System context](architecture/system-context.md)
-3. [Runtime topology](architecture/runtime-topology.md)
-4. [Domain model](architecture/domain-model.md)
-5. [Data lifecycle](architecture/data-lifecycle.md)
-6. [Ingestion flow](architecture/ingestion-flow.md)
-7. [Retrieval flow](architecture/retrieval-flow.md)
-8. [Evaluation flow](architecture/evaluation-flow.md)
-9. [Persistence](architecture/persistence.md)
-10. [Plugin system](architecture/plugin-system.md)
-11. [Frontend](architecture/frontend.md)
-12. [Error handling](architecture/error-handling.md)
-13. [Security](architecture/security.md)
+- [System architecture](architecture/system-architecture.md)
+- [Domain model and persistence](architecture/domain-model-and-persistence.md)
+- [Ingestion flow](architecture/ingestion-flow.md)
+- [Retrieval flow](architecture/retrieval-flow.md)
+- [Plugin system](architecture/plugin-system.md)
+- [Security and deployment](architecture/security-and-deployment.md)
 
 ## Development
 
-1. [Setup](development/setup.md)
-2. [Repository structure](development/repository-structure.md)
-3. [Coding conventions](development/coding-conventions.md)
-4. [Testing](development/testing.md)
-5. [Release process](development/release-process.md)
+- [Setup](development/setup.md)
+- [Repository structure](development/repository-structure.md)
+- [Coding conventions](development/coding-conventions.md)
+- [Testing](development/testing.md)
 
-## Root
+## Reference
 
-1. [Glossary](glossary.md)
-2. [FAQ](faq.md)
-3. [Changelog](changelog.md)
-4. [Contributing](contributing.md)
+- [Configuration](reference/configuration.md)
+- [Supported capabilities](reference/supported-capabilities.md)
+- [API](reference/api.md)
+- [Plugin API](reference/plugin-api.md)
+- [Troubleshooting](reference/troubleshooting.md)
+
+## Project
+
+- [Contributing](../CONTRIBUTING.md)
+- [Changelog](../CHANGELOG.md)

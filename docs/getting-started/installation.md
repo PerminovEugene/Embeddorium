@@ -1,6 +1,8 @@
 # Installation
 
-The supported all-in-one development runtime is Docker Compose.
+The supported runtime is Docker Compose, which starts every service the
+pipeline needs. For a host-side Python development environment, see
+[Development setup](../development/setup.md).
 
 ## Prerequisites
 
@@ -32,11 +34,12 @@ UI_PORT=5173
 EOF
 ```
 
-Compose reads `.env` for Postgres and RabbitMQ credentials and port
+Compose reads `.env` for PostgreSQL and RabbitMQ credentials and port
 interpolation — the variables above are the complete set it interpolates.
 Containers load `.env.docker`, which uses Compose service names such as
 `postgres`, `rabbitmq`, and `qdrant`; don't copy it over `.env`, since those
-hostnames don't resolve outside the stack.
+hostnames don't resolve outside the stack. See
+[Configuration](../reference/configuration.md) for every variable.
 
 ## Start the stack
 
@@ -54,11 +57,11 @@ Open <http://localhost:5173> when the `server` and `ui` services are running.
 docker compose down
 ```
 
-To also delete Postgres, Qdrant, and RabbitMQ volumes:
+To also delete PostgreSQL, Qdrant, and RabbitMQ volumes:
 
 ```sh
 docker compose down -v
 ```
 
-For a host-side Python development environment, use
-[Development setup](../development/setup.md).
+If the stack does not come up, see
+[Troubleshooting](../reference/troubleshooting.md).

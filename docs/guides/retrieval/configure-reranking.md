@@ -7,9 +7,9 @@ either `relevance_score` or `score`.
 
 ## 1. Create a cross-encoder provider
 
-The built-in cross-encoder capability is registered under the `ollama`
-provider type, although the URL may point to vLLM, Infinity, TEI, or another
-compatible rerank server.
+The built-in cross-encoder capability is registered under the `ollama` provider
+type, although the URL may point to vLLM, Infinity, TEI, or another compatible
+rerank server.
 
 ```sh
 curl -sS -X POST http://localhost:8000/providers \
@@ -44,12 +44,15 @@ curl -sS -X POST http://localhost:8000/search \
       "rerankerProviderId": "<cross-encoder-provider-uuid>",
       "rerankerTopK": 5
     },
-    "source": {
-      "inputs": [{"id":"q1","text":"your query"}]
-    }
+    "source": { "inputs": [{"id":"q1","text":"your query"}] }
   }'
 ```
 
-The provider ID and positive `rerankerTopK` are required. Runtime rerank
-failures fall back to the first five hybrid results; invalid provider IDs or a
-non-cross-encoder provider return HTTP 400.
+The provider ID and a positive `rerankerTopK` are required. Reranking is
+available only for hybrid search. An invalid provider ID or a non-cross-encoder
+provider returns HTTP 400. A runtime rerank failure is logged and degrades to
+the original hybrid order, capped to `rerankerTopK`.
+
+The reranker score replaces the fused score, so it is not comparable to RRF,
+Qdrant, or BM25 scores — see
+[Retrieval](../../concepts/retrieval.md#comparing-scores-across-strategies).
