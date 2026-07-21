@@ -28,10 +28,10 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
   loading,
 }) => {
   if (loading) {
-    return <p className="text-emd-placeholder text-sm p-3">Loading…</p>;
+    return <p className="text-ink-muted text-sm p-3">Loading…</p>;
   }
   if (pipelines.length === 0) {
-    return <p className="text-emd-placeholder text-sm p-3">No pipelines yet.</p>;
+    return <p className="text-ink-muted text-sm p-3">No pipelines yet.</p>;
   }
 
   return (
@@ -48,10 +48,10 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
           <li
             key={p.id}
             onClick={() => onSelect(p)}
-            className={`rounded-md border bg-white px-3 py-2.5 flex flex-col gap-2 cursor-pointer transition-colors ${
+            className={`rounded-md border bg-surface-input px-3 py-2.5 flex flex-col gap-2 cursor-pointer transition-colors ${
               selected
-                ? "border-emd-primary ring-2 ring-emd-primary/40"
-                : "border-emd-border hover:border-emd-primary/50"
+                ? "border-accent ring-2 ring-accent/40"
+                : "border-line hover:border-accent/50"
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -69,7 +69,7 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
                   e.stopPropagation();
                   onLaunch(p);
                 }}
-                className="px-3 py-1.5 rounded-md bg-emd-accent text-emd-button-text text-sm font-semibold hover:bg-emd-primary transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-md bg-accent text-surface-app text-sm font-semibold hover:bg-accent transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {busy ? "…" : launchLabel}
               </button>
@@ -80,7 +80,7 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
                   e.stopPropagation();
                   onDelete(p);
                 }}
-                className="px-3 py-1.5 rounded-md border border-red-500 text-red-600 text-sm font-semibold hover:bg-red-500 hover:text-white transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-md border border-danger text-danger text-sm font-semibold hover:bg-danger/10 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Delete
               </button>

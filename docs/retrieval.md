@@ -79,7 +79,7 @@ The raw operator score is **negated**: a lower, more-negative score is a better 
 the opposite convention from Qdrant, RRF, and rerankers.
 
 If the migration that creates the BM25 extension and index failed, this path cannot run;
-inspect the `migrate` and `postgres` logs.
+re-run `scripts/migrate.sh` and inspect its output and the `postgres` logs.
 
 ## Hybrid search and RRF
 
@@ -199,12 +199,13 @@ Every execution stores an immutable `query_text` snapshot of what actually ran, 
 
 ## Comparing searches
 
-**Search Lab** (`/search-comparison`) compares searches that were already executed and
-persisted. It does not run retrieval and computes no metrics — it is inspection and
-comparison. For scoring, use [retrieval evaluation](#retrieval-evaluation).
+The **Compare** tab of the Search page (`/?tab=compare`) compares searches that were already
+executed and persisted. It does not run retrieval and computes no metrics — it is inspection
+and comparison. For scoring, use [retrieval evaluation](#retrieval-evaluation).
 
-Run each configuration from **Search** first — for example semantic, keyword, hybrid, and
-hybrid with reranking on the same query.
+Run each configuration from the **Search** tab first — for example semantic, keyword, hybrid,
+and hybrid with reranking on the same query. The **History** tab lists every saved launch;
+opening one shows its stored results, and **Compare** queues it into the Compare tab.
 
 ### Selection rules
 
@@ -270,7 +271,7 @@ evaluation.
 ### 2. Add search queries
 
 In the set's left pane, type a new query or reuse one from the shared library. Either way you
-get a first-class search query, usable in interactive search and Search Lab too.
+get a first-class search query, usable in interactive search and search comparison too.
 
 ### 3. Mark relevant passages
 

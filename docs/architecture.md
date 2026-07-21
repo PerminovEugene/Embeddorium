@@ -26,7 +26,7 @@ published later by a standalone dispatcher.
 | `postgres` | PostgreSQL 17 plus `pg_textsearch` | `${POSTGRES_PORT:-5432}` |
 | `qdrant` | Dense-vector storage | `6333`, `6334` |
 | `rabbitmq` | Dramatiq broker and management UI | `${RABBITMQ_PORT:-5672}`, `${RABBITMQ_MANAGEMENT_PORT:-15672}` |
-| `migrate` | Reapply ordered SQL migrations, then exit | none |
+| `migrate` | Reapply ordered SQL migrations, then exit (`migrate` profile — launched on demand, not by `docker compose up`) | none |
 | `server` | FastAPI and synchronous retrieval | `${SERVER_PORT:-8000}` |
 | `ui` | Vite development server | `${UI_PORT:-5173}` |
 | `worker-outbox-dispatcher` | Publish committed outbox events | none |
@@ -65,8 +65,7 @@ A React 19 single-page application (TypeScript, Vite 6) calling `VITE_SERVER_URL
 
 | Path | Header label | Purpose |
 | --- | --- | --- |
-| `/` | Search | Manual embedding comparison or pipeline-scoped retrieval |
-| `/search-comparison` | Search Lab | Compare persisted search executions |
+| `/` | Search | Three tabs over one workspace, selected by `?tab=`: **Search** (manual embedding comparison or pipeline-scoped retrieval), **Compare** (`?tab=compare`, compare persisted search executions) and **History** (`?tab=history`, browse saved searches and their stored results). `/search-comparison` redirects to the Compare tab. |
 | `/datasets` | Datasets | Create/view/delete datasets, edit prep config, prepare, browse the corpus |
 | `/evaluation` | Evaluation | Evaluation sets, annotation workspace, evaluation runs |
 | `/providers` | LLM Providers | Create/view/delete provider configs |

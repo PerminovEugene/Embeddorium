@@ -106,7 +106,7 @@ Conventions:
   (or a small helper like `parse_run_id`, `_parse_id`, `_resolve_compare_provider`),
   not deferred to the router. Routers stay free of error branching.
 - **Internal `ValueError` → HTTP at the boundary.** A few pure helpers raise
-  `ValueError` (e.g. `search/service/reranker.resolve_reranker_target`,
+  `ValueError` (e.g. `search/service/reranker.resolve_reranker_selection`,
   `source_files/source_root.safe_resolve_within_root`, `pipeline.launch.seed_pipeline`
   on an unsupported `source_type`). Each is caught by its calling service and
   re-raised as the appropriate `HTTPException` (all `400` today). Helpers stay

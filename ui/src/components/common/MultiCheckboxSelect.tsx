@@ -30,7 +30,7 @@ const MultiCheckboxSelect: React.FC<MultiCheckboxSelectProps> = ({
   disabled = false,
 }) => {
   if (options.length === 0) {
-    return <p className="text-emd-placeholder text-sm">{emptyMessage}</p>;
+    return <p className="text-ink-muted text-sm">{emptyMessage}</p>;
   }
 
   const toggle = (id: string) =>
@@ -47,10 +47,10 @@ const MultiCheckboxSelect: React.FC<MultiCheckboxSelectProps> = ({
         return (
           <li key={opt.id}>
             <label
-              className={`flex items-start gap-2 px-2 py-1 rounded-md text-sm text-emd-text transition-colors ${
+              className={`flex items-start gap-2 px-2 py-1 rounded-md text-sm text-ink transition-colors ${
                 optDisabled
                   ? "cursor-not-allowed opacity-60"
-                  : "cursor-pointer hover:bg-emd-accent/20"
+                  : "cursor-pointer hover:bg-accent/20"
               }`}
             >
               <input
@@ -58,7 +58,7 @@ const MultiCheckboxSelect: React.FC<MultiCheckboxSelectProps> = ({
                 checked={value.includes(opt.id)}
                 onChange={() => toggle(opt.id)}
                 disabled={optDisabled}
-                className="accent-emd-primary w-4 h-4 mt-0.5 disabled:cursor-not-allowed"
+                className="accent-accent w-4 h-4 mt-0.5 disabled:cursor-not-allowed"
               />
               <span className="flex flex-col">
                 <span className="font-medium">{opt.label}</span>

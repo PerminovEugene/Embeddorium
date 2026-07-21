@@ -50,8 +50,8 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
 
   if (searches.length === 0) {
     return (
-      <p className="text-sm text-emd-placeholder">
-        No saved searches yet. Run a search on the Compare page first.
+      <p className="text-sm text-ink-muted">
+        No saved searches yet. Run a search on the Search tab first.
       </p>
     );
   }
@@ -60,7 +60,7 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-emd-border/15 text-left text-xs uppercase tracking-wide text-emd-placeholder">
+          <tr className="border-b border-line/15 text-left text-xs uppercase tracking-wide text-ink-muted">
             <th className="w-8 py-3 pr-2" aria-label="Select" />
             <th className="py-3 pr-4 font-semibold">Run</th>
             <th className="py-3 pr-4 font-semibold">Dataset</th>
@@ -72,7 +72,7 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-emd-border/10">
+        <tbody className="divide-y divide-line/10">
           {visible.map((s) => {
             const selected = selectedIds.includes(s.id);
             const colorIdx = selectedIds.indexOf(s.id);
@@ -80,8 +80,8 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
               <tr
                 key={s.id}
                 onClick={() => toggle(s.id)}
-                className={`text-emd-text transition-colors cursor-pointer hover:bg-emd-primary/5 ${
-                  selected ? "bg-emd-primary/10" : ""
+                className={`text-ink transition-colors cursor-pointer hover:bg-accent/5 ${
+                  selected ? "bg-accent/10" : ""
                 }`}
               >
                 <td className="py-3 pr-2">
@@ -90,7 +90,7 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
                     checked={selected}
                     onChange={() => toggle(s.id)}
                     onClick={(e) => e.stopPropagation()}
-                    className="accent-emd-primary w-4 h-4"
+                    className="accent-accent w-4 h-4"
                     aria-label={`Select search on ${s.runName || s.pipelineId}`}
                   />
                 </td>
@@ -126,7 +126,7 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
                 <td className="py-3 pr-4 text-right tabular-nums">
                   {s.resultCount}
                 </td>
-                <td className="py-3 pl-4 last:pr-1 text-right whitespace-nowrap text-xs text-emd-text/70">
+                <td className="py-3 pl-4 last:pr-1 text-right whitespace-nowrap text-xs text-ink/70">
                   {formatDateTime(s.createdAt)}
                 </td>
               </tr>
@@ -135,7 +135,7 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
         </tbody>
       </table>
       {hiddenCount > 0 && (
-        <p className="mt-3 text-xs text-emd-placeholder">
+        <p className="mt-3 text-xs text-ink-muted">
           {hiddenCount} {hiddenCount === 1 ? "search" : "searches"} hidden —{" "}
           {allowDifferentInputs
             ? "different dataset, so"

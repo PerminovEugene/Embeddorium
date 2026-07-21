@@ -1,29 +1,32 @@
 import React from "react";
+import { Panel, PanelBody, PanelHeader } from "../ui";
 
 interface CardProps {
-  // Optional heading rendered inside the card with a separating border.
   title?: string;
   children: React.ReactNode;
   className?: string;
-  // Padding around the body. Defaults to comfortable; pass "tight" for lists.
   padding?: "comfortable" | "tight";
 }
 
-// Elevated card used to group content on resource pages.
+/**
+ * MIGRATION SHIM — delegates to the `Panel` primitive.
+ *
+ * Kept so pages that have not been migrated yet keep working and pick up the
+ * new surface treatment. New code must use `Panel`/`PanelHeader`/`PanelBody`
+ * directly; this file is deleted once its last consumer is migrated.
+ */
 const Card: React.FC<CardProps> = ({
   title,
   children,
   className = "",
   padding = "comfortable",
 }) => (
-  <section className={`emd-panel overflow-hidden ${className}`}>
-    {title && (
-      <h3 className="border-b border-emd-border/10 px-6 py-4 text-base font-semibold text-emd-text">
-        {title}
-      </h3>
-    )}
-    <div className={padding === "tight" ? "p-2" : "p-6"}>{children}</div>
-  </section>
+  <Panel className={className}>
+    {title && <PanelHeader title={title} />}
+    <PanelBody padding={padding === "tight" ? "tight" : "default"}>
+      {children}
+    </PanelBody>
+  </Panel>
 );
 
 export default Card;

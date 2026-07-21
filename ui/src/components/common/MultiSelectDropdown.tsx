@@ -89,16 +89,16 @@ const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-emd-border bg-white text-left text-emd-text focus:outline-none focus:ring-2 focus:ring-emd-primary focus:border-emd-primary transition disabled:bg-emd-accent/10 disabled:text-emd-placeholder disabled:cursor-not-allowed cursor-pointer"
+        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-line bg-surface-input text-left text-ink focus:outline-none focus:ring-2 focus:ring-accent focus:border-accent transition disabled:bg-accent/10 disabled:text-ink-muted disabled:cursor-not-allowed cursor-pointer"
       >
         <span
           className={`truncate ${
-            selectedLabels.length > 0 ? "" : "text-emd-placeholder"
+            selectedLabels.length > 0 ? "" : "text-ink-muted"
           }`}
         >
           {summary}
         </span>
-        <span className="shrink-0 text-emd-placeholder">
+        <span className="shrink-0 text-ink-muted">
           {open ? "▲" : "▼"}
         </span>
       </button>
@@ -108,7 +108,7 @@ const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
           <div
             ref={panelRef}
             style={panelStyle}
-            className="z-50 rounded-md border border-emd-border bg-white shadow-lg p-2"
+            className="z-50 rounded-md border border-line bg-surface-input shadow-lg p-2"
           >
             <MultiCheckboxSelect
               options={options}

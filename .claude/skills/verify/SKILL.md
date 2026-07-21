@@ -21,7 +21,8 @@ cd ui && npm run lint && npm run build
 ## Infra / compose (docker-compose.yml, infra/, Dockerfiles, migrations)
 ```sh
 docker compose config -q          # compose file validates
-docker compose up -d --build      # migrate service must apply migrations cleanly
+docker compose up -d --build      # stack comes up
+scripts/migrate.sh                # migrations apply cleanly (separate step)
 docker compose ps                 # everything healthy/running
 ```
 

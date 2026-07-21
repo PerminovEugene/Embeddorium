@@ -305,13 +305,16 @@ For ingestion-specific issues — stalled preparations or pipelines, skipped sou
 
 ```sh
 docker compose ps
-docker compose logs migrate
 docker compose logs postgres
 docker compose logs rabbitmq
 ```
 
-Workers depend on a healthy RabbitMQ and a successfully completed `migrate` job. The most
-common local causes are missing `.env` credentials and occupied host ports.
+Workers depend on a healthy RabbitMQ and a started Postgres. The most common local causes
+are missing `.env` credentials and occupied host ports.
+
+Workers do **not** wait on `migrate` — it is a separate, on-demand job (`scripts/migrate.sh`).
+A worker that starts against an un-migrated database comes up and then fails on its first
+query with a missing-relation error; run the migrations and let it retry.
 
 ### Ports already in use
 
@@ -366,7 +369,7 @@ timeout; the Ollama client relies on its library's default.
 ### Keyword search returns nothing
 
 If the migration that builds the BM25 extension and index failed, the keyword path cannot run.
-Inspect `docker compose logs migrate` and `docker compose logs postgres`. The custom Postgres
+Re-run `scripts/migrate.sh` and read its output, plus `docker compose logs postgres`. The custom Postgres
 image is required because it builds and preloads `pg_textsearch`.
 
 ### Reset local state

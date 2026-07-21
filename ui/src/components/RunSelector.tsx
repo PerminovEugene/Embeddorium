@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { controlClass } from "./ui";
 import { useFormContext } from "./FormContext";
-import { inputStyle } from "../styles/styles";
 import { SERVER_URL } from "./consts";
 import { PipelineRun } from "./types";
 
@@ -109,12 +109,11 @@ const RunSelector: React.FC = () => {
 
   return (
     <div className="flex flex-col mr-5" style={{ minWidth: 320 }}>
-      <label className="text-sm font-medium text-emd-text mb-1">
+      <label className="text-sm font-medium text-ink mb-1">
         Pipeline run
       </label>
       <div className="flex flex-row items-center gap-2">
-        <select
-          style={inputStyle}
+        <select className={controlClass}
           value={selectedRun?.id ?? ""}
           onChange={handleChange}
         >
@@ -142,9 +141,9 @@ const RunSelector: React.FC = () => {
           ↻
         </button>
       </div>
-      {error && <span className="text-red-500 text-sm mt-1">{error}</span>}
+      {error && <span className="text-danger text-sm mt-1">{error}</span>}
       {selectedRun && (
-        <div className="text-xs text-emd-text mt-2 leading-5">
+        <div className="text-xs text-ink mt-2 leading-5">
           <div>
             <span className="font-medium">Collection:</span>{" "}
             {selectedRun.collection}

@@ -3,7 +3,6 @@ import { substituteVariables } from "../utils/helpers";
 import { useFormContext } from "./FormContext";
 import { Match, DbMatch } from "./types";
 import { SERVER_URL } from "./consts";
-import { sectionStyle } from "../styles/styles";
 
 export const inputIdGroupSeparator = "____";
 
@@ -189,13 +188,13 @@ const SubmitButton = () => {
     >
       <div className="flex flex-row">
         {(errors.length > 0 || serverError) && (
-          <section style={sectionStyle} className="bg-emd-panel">
+          <section className="mb-4 rounded-md border border-line bg-surface-panel p-3">
             {errors.map((error, index) => (
-              <div key={error + index} className="text-red-500">
+              <div key={error + index} className="text-danger">
                 {error}
               </div>
             ))}
-            {serverError && <div className="text-red-500">{serverError}</div>}
+            {serverError && <div className="text-danger">{serverError}</div>}
           </section>
         )}
       </div>

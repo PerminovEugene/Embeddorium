@@ -39,6 +39,7 @@ from backend.plugins._fields import FieldSpec
 
 if TYPE_CHECKING:
     from backend.shared.clients.embed_client import EmbedClient
+    from backend.shared.clients.rerank_client import RerankClient
 
 # Where a provider's model actually runs. ``builtin`` = in-process, no network
 # (mock); ``remote`` = a server/API reached over the network (ollama, openai).
@@ -235,8 +236,9 @@ class ModelTypeHandler(ABC):
     provider's :class:`ResolvedConnection` to build a concrete target/client.
 
     :meth:`resolve` + :meth:`build_embed_client` are for embedding handlers;
-    :meth:`resolve_rerank` is for reranker handlers. The defaults raise so a
-    handler that serves one capability can never be driven as the other.
+    :meth:`resolve_rerank` + :meth:`build_rerank_client` are for reranker
+    handlers. The defaults raise so a handler that serves one capability can
+    never be driven as the other.
     """
 
     config: ClassVar[ModelTypeConfig]
@@ -301,6 +303,19 @@ class ModelTypeHandler(ABC):
 
     def resolve_rerank(self) -> ResolvedRerankTarget:
         """Resolve this model type's config into a concrete rerank target."""
+        raise NotImplementedError(
+            f"Model type {self.config.model_type!r} does not support reranking"
+        )
+
+    def build_rerank_client(self) -> RerankClient:
+        """Build the rerank client this model type scores with.
+
+        The reranking mirror of :meth:`build_embed_client`: the handler owns how
+        its client is constructed (reusing :meth:`resolve_rerank` for
+        model/endpoint resolution, importing the client lazily) so the search
+        path only ``build_rerank_client()`` and ``rerank()`` — no
+        ``if provider == ...`` switch in the search orchestrator.
+        """
         raise NotImplementedError(
             f"Model type {self.config.model_type!r} does not support reranking"
         )

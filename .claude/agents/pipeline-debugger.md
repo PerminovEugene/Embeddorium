@@ -13,8 +13,9 @@ dispatcher. Docs: `docs/architecture/ingestion-flow.md`, `docs/architecture/retr
 ## Runbook — work down the chain, report where the data stops flowing
 
 1. **Services up?** `docker compose ps` — every service running/healthy; check
-   `docker compose logs --tail=100 <service>` for crash loops. The `migrate` service
-   must have exited 0.
+   `docker compose logs --tail=100 <service>` for crash loops. Migrations are a
+   separate on-demand job (`scripts/migrate.sh`), not a compose dependency — if
+   workers fail on missing relations, the migrations were never applied.
 2. **Run status.** In Postgres (`docker compose exec postgres psql -U $POSTGRES_USER $POSTGRES_DB`):
    `pipeline_runs` status + embedding counters, then `crawl_targets`, `documents`,
    `document_chunks` (status column) to find the last stage that produced rows.

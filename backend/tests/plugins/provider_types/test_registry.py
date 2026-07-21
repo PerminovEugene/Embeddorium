@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from backend.plugins.provider_types.mock._embed_client import MockEmbedClient
 from backend.plugins.provider_types.ollama.model_types.embedding import (
     OllamaEmbedding,
 )
@@ -14,13 +15,13 @@ from backend.plugins.provider_types.openai.model_types.embedding import (
 )
 from backend.plugins.provider_types.registry import (
     build_embed_client,
+    build_rerank_client,
     list_provider_type_configs,
     resolve_embed_dimension,
     resolve_embed_target,
     resolve_rerank_target,
     validate_provider,
 )
-from backend.shared.clients.mock_embed_client import MockEmbedClient
 
 
 def test_registry_discovers_builtin_providers() -> None:
@@ -117,6 +118,32 @@ def test_build_embed_client_rejects_unknown_type() -> None:
 def test_resolve_embed_target_rejects_unknown_type() -> None:
     with pytest.raises(ValueError, match="Unknown provider type"):
         resolve_embed_target("legacy_type", "embedding", {"model_name": "x"})
+
+
+def test_build_rerank_client_builds_the_handler_owned_client() -> None:
+    # The cross-encoder handler owns building its client, so the search path
+    # never dispatches on the resolved target's provider key.
+    from backend.plugins.provider_types._http_rerank_client import HttpRerankClient
+
+    client = build_rerank_client(
+        "ollama",
+        "cross-encoder",
+        {
+            "url": "http://reranker.test",
+            "port": 8000,
+            "model_name": "BAAI/bge-reranker-v2-m3",
+            "rerank_path": "rerank",
+        },
+    )
+    assert isinstance(client, HttpRerankClient)
+    assert client.model == "BAAI/bge-reranker-v2-m3"
+    assert client.base_url == "http://reranker.test:8000"
+    assert client.path == "rerank"
+
+
+def test_build_rerank_client_rejects_an_embedding_capability() -> None:
+    with pytest.raises(NotImplementedError, match="does not support reranking"):
+        build_rerank_client("mock", "embedding", {})
 
 
 def test_build_embed_client_rejects_a_reranker_capability() -> None:

@@ -20,6 +20,8 @@ Infinity ``rerank``).
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from backend.plugins._fields import FieldSpec
 from backend.plugins.provider_types._remote import env_default, model_name_field
 from backend.plugins.provider_types.base import (
@@ -27,6 +29,9 @@ from backend.plugins.provider_types.base import (
     ModelTypeHandler,
     ResolvedRerankTarget,
 )
+
+if TYPE_CHECKING:
+    from backend.shared.clients.rerank_client import RerankClient
 
 # A common reranker model tag; the default when a config omits a model name. The
 # user serves their own on the rerank host, so this is only a hint/placeholder.
@@ -62,4 +67,19 @@ class OllamaCrossEncoder(ModelTypeHandler):
             model=self._get("model_name") or _CROSS_ENCODER_DEFAULT_MODEL,
             base_url=self.connection.base_url,
             path=(self._get("rerank_path") or _DEFAULT_RERANK_PATH).lstrip("/"),
+        )
+
+    def build_rerank_client(self) -> RerankClient:
+        # Deferred import: the httpx client is only needed on the rerank path,
+        # and the underscore-prefixed module is skipped by plugin discovery.
+        from backend.plugins.provider_types._http_rerank_client import HttpRerankClient
+
+        target = self.resolve_rerank()
+        if not target.base_url:
+            raise ValueError("cross-encoder provider requires a base_url")
+        return HttpRerankClient(
+            model=target.model,
+            base_url=target.base_url,
+            api_key=target.api_key,
+            path=target.path,
         )

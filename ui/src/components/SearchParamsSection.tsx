@@ -1,6 +1,6 @@
 import React from "react";
+import { controlClass } from "./ui";
 import { useFormContext } from "./FormContext";
-import { inputStyle } from "../styles/styles";
 import { SearchMethod } from "./types";
 import TopKInput from "./TopKInput";
 import Checkbox from "./common/Checkbox";
@@ -23,14 +23,13 @@ const SearchParamsSection: React.FC = () => {
     <div className="flex flex-row flex-wrap items-start gap-8">
       <div className="flex flex-col" style={{ minWidth: 220 }}>
         <label
-          className="text-sm font-medium text-emd-text mb-1"
+          className="text-sm font-medium text-ink mb-1"
           htmlFor="search-method"
         >
           Search type
         </label>
         <select
-          id="search-method"
-          style={inputStyle}
+          id="search-method" className={controlClass}
           value={state.searchMethod}
           onChange={(e) => setSearchMethod(e.target.value as SearchMethod)}
         >
@@ -40,7 +39,7 @@ const SearchParamsSection: React.FC = () => {
             </option>
           ))}
         </select>
-        <span className="text-xs text-emd-text mt-1">
+        <span className="text-xs text-ink mt-1">
           Hybrid combines vector + keyword via reciprocal rank fusion
         </span>
       </div>
@@ -48,7 +47,7 @@ const SearchParamsSection: React.FC = () => {
       <TopKInput />
 
       <div className="flex flex-col">
-        <span className="text-sm font-medium text-emd-text mb-1">History</span>
+        <span className="text-sm font-medium text-ink mb-1">History</span>
         <div className="py-2">
           <Checkbox
             label="Save search results"
@@ -56,7 +55,7 @@ const SearchParamsSection: React.FC = () => {
             onChange={(e) => setSaveResults(e.target.checked)}
           />
         </div>
-        <span className="text-xs text-emd-text">
+        <span className="text-xs text-ink">
           Saved searches appear on the comparison page
         </span>
       </div>

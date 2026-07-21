@@ -47,7 +47,7 @@ const SettingControl: React.FC<SettingControlProps> = ({
           onChange={(e) => onChange(e.target.checked)}
         />
         {field.description && (
-          <span className="text-xs text-emd-placeholder">
+          <span className="text-xs text-ink-muted">
             {field.description}
           </span>
         )}

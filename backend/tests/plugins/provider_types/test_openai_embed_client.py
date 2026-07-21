@@ -5,8 +5,8 @@ from __future__ import annotations
 import httpx
 import numpy as np
 
-import backend.shared.clients.openai_embed_client as client_module
-from backend.shared.clients.openai_embed_client import OpenAIEmbedClient
+import backend.plugins.provider_types.openai._embed_client as client_module
+from backend.plugins.provider_types.openai._embed_client import OpenAIEmbedClient
 
 
 def test_encode_posts_batches_in_index_order_and_normalizes(monkeypatch) -> None:

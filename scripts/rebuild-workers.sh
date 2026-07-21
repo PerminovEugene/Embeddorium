@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Stop, remove, and rebuild the pipeline workers, then bring them back up.
-# Bringing them up pulls in the `migrate` dependency, so schema is applied first.
+# Migrations are NOT applied here — run scripts/migrate.sh separately if the
+# rebuild includes a new migration.
 #
 #   scripts/rebuild-workers.sh
 source "$(dirname "$0")/lib.sh"

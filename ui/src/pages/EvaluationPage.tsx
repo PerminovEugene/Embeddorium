@@ -6,7 +6,22 @@ import {
   NewEvaluationSetValues,
   useEvaluationSets,
 } from "../hooks/useEvaluationSets";
-import Card from "../components/common/Card";
+import { ListChecks } from "lucide-react";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorBanner,
+  Field,
+  Page,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  Select,
+  SkeletonRows,
+  Textarea,
+  TextInput,
+} from "../components/ui";
 import CorpusStateBadge from "../components/evaluation/CorpusStateBadge";
 
 // Landing page for the Evaluation area: lists reusable retrieval benchmarks and
@@ -43,35 +58,50 @@ const EvaluationPage = () => {
   };
 
   return (
-    <section>
+    <Page
+      title="Evaluation"
+      description="Ground-truth sets, relevance judgments and benchmark runs."
+      badge={
+        !loading && (
+          <Badge tone="neutral" mono>
+            {sets.length}
+          </Badge>
+        )
+      }
+    >
       {error && (
-        <p className="mb-6 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          {error}
-        </p>
+        <div className="mb-3">
+          <ErrorBanner message={error} />
+        </div>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_22rem]">
-        <Card title="Evaluation sets" padding="tight">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[1fr_20rem] xl:grid-cols-[1fr_22rem]">
+        <Panel>
+          <PanelHeader
+            title="Evaluation sets"
+            description={`${sets.length} set${sets.length === 1 ? "" : "s"}`}
+          />
           {loading ? (
-            <p className="p-4 text-sm text-emd-placeholder">Loading…</p>
+            <SkeletonRows rows={4} />
           ) : sets.length === 0 ? (
-            <p className="p-4 text-sm text-emd-placeholder">
-              No evaluation sets yet. Create one against a prepared Dataset to
-              start annotating relevant passages.
-            </p>
+            <EmptyState
+              icon={<ListChecks size={18} />}
+              title="No evaluation sets yet"
+              description="Create one against a prepared Dataset to start annotating relevant passages."
+            />
           ) : (
-            <ul className="divide-y divide-emd-border/15">
+            <ul className="divide-y divide-line/15">
               {sets.map((set) => (
                 <li key={set.id} className="flex flex-col gap-2 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
                       <Link
                         to={`/evaluation/${set.id}`}
-                        className="font-semibold text-emd-text hover:text-emd-primary"
+                        className="font-semibold text-ink hover:text-accent"
                       >
                         {set.name}
                       </Link>
-                      <p className="truncate text-xs text-emd-placeholder">
+                      <p className="truncate text-xs text-ink-muted">
                         Dataset: {set.datasetName}
                       </p>
                     </div>
@@ -79,23 +109,23 @@ const EvaluationPage = () => {
                   </div>
 
                   {set.description && (
-                    <p className="text-sm text-emd-text/70">{set.description}</p>
+                    <p className="text-sm text-ink/70">{set.description}</p>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-emd-placeholder">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
                     <span>
                       {set.annotatedCaseCount}/{set.caseCount} queries annotated
                     </span>
                     <span>{set.judgmentCount} passages marked</span>
-                    <span className="text-emd-placeholder/80">
+                    <span className="text-ink-muted/80">
                       corpus gen {set.corpusGeneration}
                     </span>
                   </div>
 
                   {/* Annotation progress: the "is this ready to run?" signal. */}
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-emd-background/10">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-app/10">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-emd-primary to-emd-accent transition-all"
+                      className="h-full rounded-full bg-gradient-to-r from-accent to-accent transition-all"
                       style={{
                         width: `${
                           set.caseCount
@@ -106,96 +136,94 @@ const EvaluationPage = () => {
                     />
                   </div>
 
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <Link
-                      to={`/evaluation/${set.id}`}
-                      className="rounded-lg bg-emd-accent px-3 py-1.5 text-xs font-semibold text-emd-button-text transition-colors hover:bg-emd-primary"
-                    >
-                      Open &amp; annotate
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <Link to={`/evaluation/${set.id}`}>
+                      <Button size="sm" variant="primary">
+                        Open &amp; annotate
+                      </Button>
                     </Link>
-                    <Link
-                      to={`/evaluation/${set.id}/runs`}
-                      className="rounded-lg border border-emd-border/25 px-3 py-1.5 text-xs text-emd-text/80 transition-colors hover:text-emd-primary"
-                    >
-                      Runs
+                    <Link to={`/evaluation/${set.id}/runs`}>
+                      <Button size="sm">Runs</Button>
                     </Link>
-                    <button
-                      type="button"
+                    <Button
+                      size="sm"
                       disabled={busy}
                       onClick={() => void duplicate(set)}
-                      className="cursor-pointer rounded-lg border border-emd-border/25 px-3 py-1.5 text-xs text-emd-text/80 transition-colors hover:text-emd-primary disabled:opacity-50"
                     >
                       Duplicate
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
                       disabled={busy}
                       onClick={() => handleDelete(set)}
-                      className="cursor-pointer rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-50"
                     >
                       Delete
-                    </button>
+                    </Button>
                   </div>
                 </li>
               ))}
             </ul>
           )}
-        </Card>
+        </Panel>
 
-        <Card title="New evaluation set">
-          <form
-            onSubmit={handleSubmit(onSubmit)}
-            className="flex flex-col gap-4"
-          >
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium text-emd-text/80">Name</span>
-              <input
-                {...register("name", { required: true })}
-                placeholder="Support questions v1"
-                className="rounded-lg border border-emd-border/25 bg-white px-3 py-2 text-emd-text outline-none focus:border-emd-primary"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium text-emd-text/80">
-                Prepared Dataset
-              </span>
-              <select
-                {...register("datasetId", { required: true })}
-                className="rounded-lg border border-emd-border/25 bg-white px-3 py-2 text-emd-text outline-none focus:border-emd-primary"
-              >
-                {datasets.map((dataset) => (
-                  <option key={dataset.id} value={dataset.id}>
-                    {dataset.name}
-                  </option>
-                ))}
-              </select>
-              <span className="text-xs text-emd-placeholder">
-                The set pins this Dataset's corpus as it is now. Chosen once —
-                every query in the set annotates the same corpus.
-              </span>
-            </label>
-
-            <label className="flex flex-col gap-1.5 text-sm">
-              <span className="font-medium text-emd-text/80">Description</span>
-              <textarea
-                {...register("description")}
-                rows={3}
-                className="rounded-lg border border-emd-border/25 bg-white px-3 py-2 text-emd-text outline-none focus:border-emd-primary"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={busy || datasets.length === 0}
-              className="cursor-pointer rounded-xl bg-emd-primary px-4 py-2.5 font-semibold text-emd-button-text shadow-md transition-all hover:shadow-lg active:scale-[0.98] disabled:opacity-50"
+        <Panel>
+          <PanelHeader
+            title="New evaluation set"
+            description="Pin a prepared dataset's corpus as ground truth."
+          />
+          <PanelBody>
+            <form
+              onSubmit={handleSubmit(onSubmit)}
+              className="flex flex-col gap-3"
             >
-              Create set
-            </button>
-          </form>
-        </Card>
+              <Field label="Name" htmlFor="eval-set-name" required>
+                <TextInput
+                  id="eval-set-name"
+                  placeholder="Support questions v1"
+                  {...register("name", { required: true })}
+                />
+              </Field>
+
+              <Field
+                label="Prepared dataset"
+                htmlFor="eval-set-dataset"
+                required
+                description="The set pins this dataset's corpus as it is now. Chosen once — every query in the set annotates the same corpus."
+              >
+                <Select
+                  id="eval-set-dataset"
+                  options={datasets.map((dataset) => ({
+                    value: dataset.id,
+                    label: dataset.name,
+                  }))}
+                  {...register("datasetId", { required: true })}
+                />
+              </Field>
+
+              <Field label="Description" htmlFor="eval-set-description">
+                <Textarea id="eval-set-description" {...register("description")} />
+              </Field>
+
+              <Button
+                type="submit"
+                variant="primary"
+                loading={busy}
+                disabled={datasets.length === 0}
+              >
+                Create set
+              </Button>
+
+              {datasets.length === 0 && (
+                <p className="text-[11px] text-ink-muted">
+                  No prepared datasets available. Prepare a dataset first.
+                </p>
+              )}
+            </form>
+          </PanelBody>
+        </Panel>
       </div>
-    </section>
+    </Page>
   );
 };
 

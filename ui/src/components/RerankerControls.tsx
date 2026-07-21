@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { controlClass } from "./ui";
 import { useFormContext } from "./FormContext";
-import { inputStyle } from "../styles/styles";
 import { fetchProviders } from "../api/providers";
 import { Provider } from "./providers/types";
 import Checkbox from "./common/Checkbox";
@@ -62,7 +62,7 @@ const RerankerControls: React.FC = () => {
 
   return (
     <div className="flex flex-col" style={{ minWidth: 320 }}>
-      <span className="text-sm font-medium text-emd-text mb-1">Reranking</span>
+      <span className="text-sm font-medium text-ink mb-1">Reranking</span>
       <div className="py-2">
         <Checkbox
           label="Rerank with cross-encoder"
@@ -70,19 +70,18 @@ const RerankerControls: React.FC = () => {
           onChange={(e) => setUseReranking(e.target.checked)}
         />
       </div>
-      <span className="text-xs text-emd-text">
+      <span className="text-xs text-ink">
         Re-scores the fused pool with a cross-encoder, keeping the top results
       </span>
 
       {useReranking && (
         <div className="flex flex-row flex-wrap items-end gap-4 mt-3">
           <div className="flex flex-col" style={{ minWidth: 260 }}>
-            <label className="text-sm font-medium text-emd-text mb-1">
+            <label className="text-sm font-medium text-ink mb-1">
               Reranker provider
             </label>
             <div className="flex flex-row items-center gap-2">
-              <select
-                style={inputStyle}
+              <select className={controlClass}
                 value={rerankerProviderId ?? ""}
                 onChange={(e) =>
                   setRerankerProviderId(e.target.value || null)
@@ -113,10 +112,10 @@ const RerankerControls: React.FC = () => {
               </button>
             </div>
             {error && (
-              <span className="text-red-500 text-sm mt-1">{error}</span>
+              <span className="text-danger text-sm mt-1">{error}</span>
             )}
             {!loading && !error && providers.length === 0 && (
-              <span className="text-xs text-emd-text mt-1">
+              <span className="text-xs text-ink mt-1">
                 No cross-encoder providers configured
               </span>
             )}
@@ -124,7 +123,7 @@ const RerankerControls: React.FC = () => {
 
           <div className="flex flex-col" style={{ minWidth: 120 }}>
             <label
-              className="text-sm font-medium text-emd-text mb-1"
+              className="text-sm font-medium text-ink mb-1"
               htmlFor="reranker-top-k"
             >
               Reranker Top K
@@ -133,8 +132,7 @@ const RerankerControls: React.FC = () => {
               id="reranker-top-k"
               type="number"
               min={1}
-              step={1}
-              style={inputStyle}
+              step={1} className={controlClass}
               value={rerankerTopK}
               onChange={(e) => setRerankerTopK(e.target.value)}
             />

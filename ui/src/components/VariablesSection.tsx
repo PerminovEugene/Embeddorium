@@ -24,7 +24,7 @@ const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
           />
         ))
       ) : (
-        <p className="text-sm text-emd-placeholder mb-4">
+        <p className="text-sm text-ink-muted mb-4">
           No variable groups added yet.
         </p>
       )}

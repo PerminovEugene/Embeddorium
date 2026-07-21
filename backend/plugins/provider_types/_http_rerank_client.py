@@ -2,11 +2,16 @@
 
 Talks to a reranker model hosted behind an OpenAI/Jina/Cohere-compatible rerank
 endpoint over HTTP — no local model load, no torch — so it is safe to call from
-the dockerized backend, mirroring how ``OllamaEmbedClient`` reaches the embedding
-model. This is the networked counterpart of the embed clients; additional
-reranker clients (a mock, another remote API) can be added as siblings and
-dispatched on the resolved target's ``provider`` key, exactly like the embedding
-side.
+the dockerized backend, mirroring how the Ollama embed client reaches the
+embedding model.
+
+Underscore-prefixed and package-level, like ``_remote``: the Jina/Cohere rerank
+contract is a *wire protocol*, not a vendor, so any provider type that serves a
+``cross-encoder`` model type reuses this one client from its
+:meth:`~backend.plugins.provider_types.base.ModelTypeHandler.build_rerank_client`
+rather than shipping a near-identical copy. The underscore also keeps plugin
+discovery from importing it (see ``backend.plugins.provider_types.registry``), so
+the import stays lazy and on the rerank path only.
 
 The canonical scoring backend is a **vLLM** server, which exposes
 ``POST /v1/rerank`` with the Jina/Cohere payload ``{"model", "query",

@@ -62,8 +62,8 @@ interface Segment {
 }
 
 const GRADE_STYLES: Record<RelevanceGrade, string> = {
-  3: "bg-emerald-400/30 border-b-2 border-emerald-400",
-  2: "bg-amber-400/30 border-b-2 border-amber-400",
+  3: "bg-ok/25 border-b-2 border-ok",
+  2: "bg-warn/25 border-b-2 border-warn",
   1: "bg-sky-400/30 border-b-2 border-sky-400",
 };
 
@@ -220,10 +220,10 @@ const CanonicalTextViewer: React.FC<Props> = ({
   return (
     <div className="relative">
       {pending && (
-        <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-emd-primary/40 bg-emd-background/95 px-4 py-3 shadow-lg backdrop-blur">
-          <span className="text-sm text-emd-panel/80">
+        <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-accent/40 bg-surface-app/95 px-4 py-3 shadow-lg backdrop-blur">
+          <span className="text-sm text-ink-dim">
             Mark as relevant
-            <span className="ml-2 text-xs text-emd-panel/50">
+            <span className="ml-2 text-xs text-ink-muted">
               {pending.endOffset - pending.startOffset} chars @{" "}
               {pending.startOffset}–{pending.endOffset}
             </span>
@@ -234,7 +234,7 @@ const CanonicalTextViewer: React.FC<Props> = ({
                 key={grade}
                 type="button"
                 onClick={() => confirm(grade)}
-                className="cursor-pointer rounded-lg bg-emd-accent px-3 py-1.5 text-xs font-semibold text-emd-button-text transition-colors hover:bg-emd-primary"
+                className="cursor-pointer rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-app transition-colors hover:bg-accent"
               >
                 {GRADE_LABELS[grade]}
               </button>
@@ -242,7 +242,7 @@ const CanonicalTextViewer: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setPending(null)}
-              className="cursor-pointer rounded-lg px-3 py-1.5 text-xs text-emd-panel/60 hover:text-emd-panel"
+              className="cursor-pointer rounded-lg px-3 py-1.5 text-xs text-ink-dim hover:text-ink"
             >
               Cancel
             </button>
@@ -260,7 +260,7 @@ const CanonicalTextViewer: React.FC<Props> = ({
         // The reading surface stays deliberately dark: the grade highlights and
         // the selection toolbar are tinted for a dark backdrop, and an inset
         // panel separates "text being annotated" from the card around it.
-        className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-emd-border bg-emd-background p-4 font-mono text-sm leading-relaxed text-emd-panel/90 selection:bg-emd-primary/40"
+        className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-app p-4 font-mono text-sm leading-relaxed text-ink selection:bg-accent/40"
       >
         {segments.map((segment) => {
           if (!segment.judgment) {

@@ -18,7 +18,7 @@ interface ComparisonTableProps {
 // Column order mirrors the search results table: who searched, the chunk
 // text, its source document, and the rank/score last.
 const HEADER_ROW = (
-  <tr className="border-b border-emd-border/15 text-left text-xs uppercase tracking-wide text-emd-placeholder">
+  <tr className="border-b border-line/15 text-left text-xs uppercase tracking-wide text-ink-muted">
     <th className="py-3 pr-4 font-semibold first:pl-1">Search</th>
     <th className="py-3 pr-4 font-semibold">Chunk</th>
     <th className="py-3 pr-4 font-semibold">Document</th>
@@ -57,14 +57,14 @@ function DocumentCell({
   documentId: string | null;
 }) {
   const label = documentLabel(sourceUrl, documentId);
-  if (!sourceUrl) return <span className="text-emd-text/70">{label}</span>;
+  if (!sourceUrl) return <span className="text-ink/70">{label}</span>;
   return (
     <a
       href={sourceUrl}
       target="_blank"
       rel="noreferrer"
       title={sourceUrl}
-      className="text-emd-primary underline decoration-emd-primary/40 underline-offset-2 hover:decoration-emd-primary break-all"
+      className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent break-all"
     >
       {label}
     </a>
@@ -74,13 +74,13 @@ function DocumentCell({
 // Chunk text, clamped to a few lines; click toggles the full text.
 function ChunkTextCell({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
-  if (!text) return <span className="text-emd-placeholder">—</span>;
+  if (!text) return <span className="text-ink-muted">—</span>;
   return (
     <button
       type="button"
       onClick={() => setExpanded((v) => !v)}
       title={expanded ? "Click to collapse" : "Click to expand"}
-      className={`block w-full whitespace-pre-wrap text-left text-xs leading-5 text-emd-text/90 ${
+      className={`block w-full whitespace-pre-wrap text-left text-xs leading-5 text-ink/90 ${
         expanded ? "" : "line-clamp-3"
       }`}
     >
@@ -93,7 +93,7 @@ function ChunkTextCell({ text }: { text: string }) {
 // stacked line-by-line in the same order, so name and rank read as pairs.
 function ChunkRowTr({ row }: { row: ChunkRow }) {
   return (
-    <tr className="text-emd-text align-top transition-colors hover:bg-emd-primary/5">
+    <tr className="text-ink align-top transition-colors hover:bg-accent/5">
       <td className="py-3 pr-4 first:pl-1 max-w-[16rem]">
         {row.hits.map((hit) => (
           <SearchChip key={`${hit.searchId}:${hit.rank}`} hit={hit} />
@@ -109,7 +109,7 @@ function ChunkRowTr({ row }: { row: ChunkRow }) {
         {row.hits.map((hit) => (
           <span key={`${hit.searchId}:${hit.rank}`} className="block leading-6">
             #{hit.rank + 1}
-            <span className="text-xs text-emd-placeholder">
+            <span className="text-xs text-ink-muted">
               {formatScore(hit.score)}
             </span>
           </span>
@@ -122,8 +122,8 @@ function ChunkRowTr({ row }: { row: ChunkRow }) {
 // Full-width separator row used as the section header in grouped views.
 function GroupHeaderTr({ children }: { children: React.ReactNode }) {
   return (
-    <tr className="bg-emd-accent/10">
-      <td colSpan={4} className="px-1 py-2 text-xs font-semibold uppercase tracking-wide text-emd-text/70">
+    <tr className="bg-accent/10">
+      <td colSpan={4} className="px-1 py-2 text-xs font-semibold uppercase tracking-wide text-ink/70">
         {children}
       </td>
     </tr>
@@ -150,7 +150,7 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
 
   if (hits.length === 0) {
     return (
-      <p className="text-sm text-emd-placeholder">
+      <p className="text-sm text-ink-muted">
         The selected searches have no stored results.
       </p>
     );
@@ -162,7 +162,7 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
         <thead>{HEADER_ROW}</thead>
 
         {view === "chunks" && (
-          <tbody className="divide-y divide-emd-border/10">
+          <tbody className="divide-y divide-line/10">
             {chunkRows.map((row) => (
               <ChunkRowTr key={row.chunkKey} row={row} />
             ))}
@@ -173,14 +173,14 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
           documentGroups.map((group) => (
             <tbody
               key={group.documentKey}
-              className="divide-y divide-emd-border/10"
+              className="divide-y divide-line/10"
             >
               <GroupHeaderTr>
                 <DocumentCell
                   sourceUrl={group.sourceUrl}
                   documentId={group.documentId}
                 />
-                <span className="ml-2 font-normal normal-case text-emd-placeholder">
+                <span className="ml-2 font-normal normal-case text-ink-muted">
                   {group.rows.length}{" "}
                   {group.rows.length === 1 ? "chunk" : "chunks"}
                 </span>
@@ -193,12 +193,12 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
 
         {view === "ranks" &&
           rankGroups.map((group) => (
-            <tbody key={group.rank} className="divide-y divide-emd-border/10">
+            <tbody key={group.rank} className="divide-y divide-line/10">
               <GroupHeaderTr>Rank #{group.rank + 1}</GroupHeaderTr>
               {group.hits.map((hit) => (
                 <tr
                   key={`${hit.searchId}:${hit.rank}`}
-                  className="text-emd-text align-top transition-colors hover:bg-emd-primary/5"
+                  className="text-ink align-top transition-colors hover:bg-accent/5"
                 >
                   <td className="py-3 pr-4 first:pl-1 max-w-[16rem]">
                     <SearchChip hit={hit} />
@@ -214,7 +214,7 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
                   </td>
                   <td className="py-3 pl-4 last:pr-1 whitespace-nowrap tabular-nums">
                     #{hit.rank + 1}
-                    <span className="text-xs text-emd-placeholder">
+                    <span className="text-xs text-ink-muted">
                       {formatScore(hit.score)}
                     </span>
                   </td>

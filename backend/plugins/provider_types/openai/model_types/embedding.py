@@ -1,8 +1,11 @@
 """OpenAI embedding model type: call a named embeddings model over HTTP.
 
-The resolved target routes to the shared OpenAI HTTP embedding client, which is
-deliberately transport-only; configuration and endpoint assembly stay here (the
-provider's connection) and on this handler (the model).
+The resolved target routes to this provider's own HTTP embedding client
+(``openai/_embed_client.py``), which is deliberately transport-only;
+configuration and endpoint assembly stay on the provider adapter (the
+connection) and on this handler (the model). Any other OpenAI-compatible
+provider type reuses that client rather than copying it — the ``/embeddings``
+contract is a wire protocol, not a vendor.
 """
 
 from __future__ import annotations
@@ -38,7 +41,9 @@ class OpenAIEmbedding(ModelTypeHandler):
         )
 
     def build_embed_client(self) -> EmbedClient:
-        from backend.shared.clients.openai_embed_client import OpenAIEmbedClient
+        from backend.plugins.provider_types.openai._embed_client import (
+            OpenAIEmbedClient,
+        )
 
         target = self.resolve()
         if not target.base_url:

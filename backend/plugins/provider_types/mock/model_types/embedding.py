@@ -54,6 +54,6 @@ class MockEmbedding(ModelTypeHandler):
     # only thing distinguishing one mock collection from another.
 
     def build_embed_client(self) -> EmbedClient:
-        from backend.shared.clients.mock_embed_client import MockEmbedClient
+        from backend.plugins.provider_types.mock._embed_client import MockEmbedClient
 
         return MockEmbedClient(self.resolve().mock_dim)

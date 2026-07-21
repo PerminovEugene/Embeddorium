@@ -1,6 +1,6 @@
 import numpy as np
 
-from backend.shared.clients.mock_embed_client import MockEmbedClient
+from backend.plugins.provider_types.mock._embed_client import MockEmbedClient
 
 
 def test_encode_returns_one_row_per_sentence_with_configured_dimension() -> None:

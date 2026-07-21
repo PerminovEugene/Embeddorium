@@ -1,135 +1,154 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useProviders } from "../hooks/useProviders";
+import { ProviderRegistry } from "../components/providers/ProviderRegistry";
+import { ProviderDetail } from "../components/providers/ProviderDetail";
+import { ProviderFormValues } from "../components/providers/types";
 import {
-  createProvider,
-  deleteProvider,
-  fetchProviderConfigs,
-  fetchProviders,
-} from "../api/providers";
-import ProviderList from "../components/providers/ProviderList";
-import ProviderForm from "../components/providers/ProviderForm";
-import {
-  Provider,
-  ProviderFormValues,
-  ProviderTypeConfig,
-} from "../components/providers/types";
-import Card from "../components/common/Card";
+  Badge,
+  ConfirmDialog,
+  ErrorBanner,
+  ErrorState,
+  Page,
+  Panel,
+  PanelHeader,
+} from "../components/ui";
 
+/**
+ * Providers workbench: searchable registry on the left, sectioned detail form
+ * on the right.
+ *
+ * The selected provider is held in the URL (`?provider=<id>`) so a specific
+ * provider can be linked to — the command palette relies on this.
+ */
 const ProvidersPage = () => {
-  const [providers, setProviders] = useState<Provider[]>([]);
-  const [providerConfigs, setProviderConfigs] = useState<ProviderTypeConfig[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // null selection === "create new".
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const {
+    providers,
+    providerConfigs,
+    loading,
+    loadError,
+    actionError,
+    clearActionError,
+    submitting,
+    reload,
+    save,
+    remove,
+  } = useProviders();
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([fetchProviders(), fetchProviderConfigs()])
-      .then(([providerData, configData]) => {
-        if (active) {
-          setProviders(providerData);
-          setProviderConfigs(configData);
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to load providers:", err);
-        if (active) setError("Failed to load providers");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get("provider");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const selectedProvider = useMemo(
     () => providers.find((p) => p.id === selectedId) ?? null,
-    [providers, selectedId],
+    [providers, selectedId]
   );
 
-  const handleCreateNew = () => setSelectedId(null);
+  // Drop a stale ?provider= id (deleted row, or a bad link) once loading is
+  // done, so the page doesn't sit on a selection that no longer resolves.
+  useEffect(() => {
+    if (loading || !selectedId || selectedProvider) return;
+    setSearchParams({}, { replace: true });
+  }, [loading, selectedId, selectedProvider, setSearchParams]);
+
+  const select = (id: string | null) =>
+    setSearchParams(id ? { provider: id } : {}, { replace: true });
 
   const handleSubmit = async (values: ProviderFormValues) => {
-    if (selectedProvider) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      const created = await createProvider(values);
-      // list endpoint returns newest first, so prepend.
-      setProviders((prev) => [created, ...prev]);
-      setSelectedId(created.id);
-    } catch (err) {
-      console.error("Failed to save provider:", err);
-      setError("Failed to save provider");
-    } finally {
-      setSubmitting(false);
-    }
+    const saved = await save(selectedProvider?.id ?? null, values);
+    if (saved) select(saved.id);
   };
 
   const handleDelete = async () => {
     if (!selectedProvider) return;
-    if (!window.confirm(`Delete provider "${selectedProvider.name}"?`)) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await deleteProvider(selectedProvider.id);
-      setProviders((prev) => prev.filter((p) => p.id !== selectedProvider.id));
-      setSelectedId(null);
-    } catch (err) {
-      console.error("Failed to delete provider:", err);
-      setError("Failed to delete provider");
-    } finally {
-      setSubmitting(false);
-    }
+    const ok = await remove(selectedProvider.id);
+    setConfirmingDelete(false);
+    if (ok) select(null);
   };
 
   return (
-    <section>
-      {error && (
-        <p className="mb-6 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3 shadow-sm">
-          {error}
-        </p>
-      )}
+    <Page
+      title="Providers"
+      description="Embedding, reranking and cross-encoder providers available to pipelines and search."
+      badge={
+        !loading && (
+          <Badge tone="neutral" mono>
+            {providers.length}
+          </Badge>
+        )
+      }
+      layout="workspace"
+    >
+      <div className="flex h-full min-h-0 flex-col gap-3">
+        {actionError && (
+          <ErrorBanner message={actionError} onDismiss={clearActionError} />
+        )}
 
-      <div className="grid grid-cols-1 md:grid-cols-[20rem_1fr] gap-6 items-start">
-        {/* Left: list with "create new" action above it. */}
-        <aside className="flex flex-col gap-3 md:sticky md:top-32">
-          <button
-            type="button"
-            onClick={handleCreateNew}
-            className={`px-4 py-2.5 rounded-xl font-semibold shadow-md transition-all duration-200 cursor-pointer hover:shadow-lg active:scale-[0.98] ${
-              selectedId === null
-                ? "bg-emd-primary text-emd-button-text ring-2 ring-emd-primary/40"
-                : "bg-emd-accent text-emd-button-text hover:bg-emd-primary"
-            }`}
-          >
-            + Create new
-          </button>
-          <Card padding="tight">
-            <ProviderList
-              providers={providers}
-              providerConfigs={providerConfigs}
-              selectedId={selectedId}
-              onSelect={(p) => setSelectedId(p.id)}
-              loading={loading}
+        {loadError ? (
+          <Panel className="flex-1">
+            <ErrorState
+              title="Could not load providers"
+              message={loadError}
+              onRetry={reload}
             />
-          </Card>
-        </aside>
+          </Panel>
+        ) : (
+          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[18rem_1fr] xl:grid-cols-[20rem_1fr]">
+            <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
+              <ProviderRegistry
+                providers={providers}
+                providerConfigs={providerConfigs}
+                selectedId={selectedId}
+                onSelect={(p) => select(p.id)}
+                onCreateNew={() => select(null)}
+                creating={selectedId === null}
+                loading={loading}
+              />
+            </Panel>
 
-        {/* Right: form prefilled by the selection, or empty for "create new". */}
-        <Card title={selectedProvider ? "Provider details" : "New provider"}>
-          <ProviderForm
-            provider={selectedProvider}
-            providerConfigs={providerConfigs}
-            onSubmit={handleSubmit}
-            onDelete={handleDelete}
-            submitting={submitting}
-          />
-        </Card>
+            <Panel className="flex min-h-0 flex-col">
+              <PanelHeader
+                title={selectedProvider ? selectedProvider.name : "New provider"}
+                description={
+                  selectedProvider
+                    ? "Edit this provider's connection and model configuration."
+                    : "Configure a new provider from the available adapters."
+                }
+              />
+              <ProviderDetail
+                // Remount on selection change so the form re-seeds cleanly.
+                key={selectedProvider?.id ?? "new"}
+                provider={selectedProvider}
+                providerConfigs={providerConfigs}
+                onSubmit={handleSubmit}
+                onDelete={() => setConfirmingDelete(true)}
+                onCancel={() => select(null)}
+                submitting={submitting}
+              />
+            </Panel>
+          </div>
+        )}
       </div>
-    </section>
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="Delete provider"
+        message={
+          <>
+            Delete{" "}
+            <span className="font-mono text-ink">
+              {selectedProvider?.name}
+            </span>
+            ? Pipelines and searches referencing it will no longer resolve.
+            This cannot be undone.
+          </>
+        }
+        confirmLabel="Delete provider"
+        busy={submitting}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmingDelete(false)}
+      />
+    </Page>
   );
 };
 

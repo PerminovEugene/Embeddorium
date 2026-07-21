@@ -27,11 +27,11 @@ const ScoreRangeSelector: React.FC<ScoreRangeSelectorProps> = ({
   const { state } = useFormContext();
   const getLowColor = (similarity: Similarity) => {
     const useGreenForHigherScore = metricConfig[similarity].positive;
-    return useGreenForHigherScore ? "bg-red-200" : "bg-green-200";
+    return useGreenForHigherScore ? "bg-danger/20" : "bg-ok/20";
   };
   const getHighColor = (similarity: Similarity) => {
     const useGreenForHigherScore = metricConfig[similarity].positive;
-    return useGreenForHigherScore ? "bg-green-200" : "bg-red-200";
+    return useGreenForHigherScore ? "bg-ok/20" : "bg-danger/20";
   };
 
   return (
@@ -44,13 +44,13 @@ const ScoreRangeSelector: React.FC<ScoreRangeSelectorProps> = ({
             key={similarity}
             className="grid grid-cols-[250px_min-content_min-content] items-center justify-end gap-x-6 gap-y-2"
           >
-            <div className="text-md font-semibold text-emd-text">
+            <div className="text-md font-semibold text-ink">
               {simOption?.label}:
             </div>
 
             {/* Lower */}
             <div className="flex items-center gap-2">
-              {/* <span className="text-sm text-emd-text">Low</span> */}
+              {/* <span className="text-sm text-ink">Low</span> */}
               <input
                 type="number"
                 step={metricConfig[similarity].step}
@@ -64,7 +64,7 @@ const ScoreRangeSelector: React.FC<ScoreRangeSelectorProps> = ({
                     higher[similarity]
                   )
                 }
-                className={`p-1 border border-emd-border rounded-md w-24 text-right ${getLowColor(
+                className={`p-1 border border-line rounded-md w-24 text-right ${getLowColor(
                   similarity
                 )}`}
               />
@@ -85,11 +85,11 @@ const ScoreRangeSelector: React.FC<ScoreRangeSelectorProps> = ({
                     parseFloat(e.target.value)
                   )
                 }
-                className={`p-1 border border-emd-border rounded-md w-24 text-right ${getHighColor(
+                className={`p-1 border border-line rounded-md w-24 text-right ${getHighColor(
                   similarity
                 )}`}
               />
-              {/* <span className="text-sm text-emd-text">High</span> */}
+              {/* <span className="text-sm text-ink">High</span> */}
             </div>
           </div>
         );

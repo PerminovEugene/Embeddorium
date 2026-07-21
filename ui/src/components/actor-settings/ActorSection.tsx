@@ -30,22 +30,22 @@ const ActorSection: React.FC<ActorSectionProps> = ({
   return (
     <details
       open
-      className="rounded-md border border-emd-border bg-white px-4 py-3"
+      className="rounded-md border border-line bg-surface-input px-4 py-3"
     >
-      <summary className="cursor-pointer font-mono text-sm font-semibold text-emd-primary">
+      <summary className="cursor-pointer font-mono text-sm font-semibold text-accent">
         {actor.name}
       </summary>
-      <p className="text-xs text-emd-placeholder mt-1 mb-3">
+      <p className="text-xs text-ink-muted mt-1 mb-3">
         {actor.description}
       </p>
       {actor.note && (
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-3">
+        <p className="text-[11px] text-warn bg-warn/10 border border-warn/30 rounded-sm px-2 py-1 mb-3">
           {actor.note}
         </p>
       )}
       <div className="flex flex-col gap-3">
         {actor.settings.length === 0 && (
-          <p className="text-xs text-emd-placeholder">
+          <p className="text-xs text-ink-muted">
             No configurable settings.
           </p>
         )}

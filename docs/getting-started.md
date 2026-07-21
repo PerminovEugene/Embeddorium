@@ -17,7 +17,7 @@ Python and Node are not needed for the Compose path — every service runs in a 
 ### Clone and configure
 
 ```sh
-git clone https://github.com/PerminovEugene/web-knoweladge-indexer.git embeddorium
+git clone https://github.com/PerminovEugene/Embeddorium.git embeddorium
 cd embeddorium
 cat > .env <<'EOF'
 POSTGRES_USER=embeddorium_user
@@ -44,11 +44,15 @@ hostnames do not resolve outside the stack. See
 
 ```sh
 docker compose up -d --build
+scripts/migrate.sh          # first run, and after pulling a new migration
 docker compose ps
 ```
 
-The one-shot `migrate` service applies the SQL migrations before the workers start. Open
-<http://localhost:5173> once `server` and `ui` are up.
+Migrations are an explicit step, not part of `docker compose up` — that keeps everyday
+restarts fast. Run `scripts/migrate.sh` (equivalently `docker compose run --rm migrate`)
+once during setup, and again whenever a change adds a file under
+`backend/shared/storage/sql/migrations/`. Open <http://localhost:5173> once `server` and
+`ui` are up.
 
 ### Stop or remove
 

@@ -21,7 +21,8 @@ model/capability.
   target/client.
 - :func:`resolve_embed_dimension` — the vector size that triple produces, when
   the handler can state it without calling the model.
-- :func:`resolve_rerank_target` — the rerank equivalent.
+- :func:`resolve_rerank_target` / :func:`build_rerank_client` — the rerank
+  equivalents.
 
 An unknown ``provider_type`` (or a ``model_type`` the provider does not serve)
 raises ``ValueError``: Embeddorium only talks to remote (ollama/openai) and mock
@@ -48,6 +49,7 @@ from backend.plugins.provider_types.base import (
 
 if TYPE_CHECKING:
     from backend.shared.clients.embed_client import EmbedClient
+    from backend.shared.clients.rerank_client import RerankClient
 
 logger = logging.getLogger(__name__)
 
@@ -311,3 +313,16 @@ def resolve_rerank_target(
     silently degrading.
     """
     return _build_handler(provider_type, model_type, values).resolve_rerank()
+
+
+def build_rerank_client(
+    provider_type: str, model_type: str, values: dict[str, Any] | None
+) -> RerankClient:
+    """Build the rerank client for a ``(provider_type, model_type, config)`` triple.
+
+    The reranking mirror of :func:`build_embed_client`, and the single factory
+    the search path goes through: the handler that serves the ``cross-encoder``
+    capability owns how its client is built (importing it lazily inside that
+    call), so no caller dispatches on the resolved target's ``provider`` key.
+    """
+    return _build_handler(provider_type, model_type, values).build_rerank_client()

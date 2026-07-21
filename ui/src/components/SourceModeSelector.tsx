@@ -18,14 +18,14 @@ const SourceModeSelector: React.FC = () => {
         {modes.map(({ id, label }) => (
           <label
             key={id}
-            className="flex items-center gap-2 text-sm text-emd-text cursor-pointer"
+            className="flex items-center gap-2 text-sm text-ink cursor-pointer"
           >
             <input
               type="radio"
               name="sourceType"
               checked={sourceType === id}
               onChange={() => setSourceType(id)}
-              className="accent-emd-primary w-4 h-4"
+              className="accent-accent w-4 h-4"
             />
             <span>{label}</span>
           </label>

@@ -78,9 +78,9 @@ const ResultTable: React.FC = () => {
     [Similarity.MANHATTAN]: 400,
   });
 
-  const red = "bg-red-200";
-  const green = "bg-green-200";
-  const yellow = "bg-yellow-200";
+  const red = "bg-danger/20";
+  const green = "bg-ok/20";
+  const yellow = "bg-warn/20";
 
   const getRowBgColor = (similarity: Similarity, score: number) => {
     if (!useColoring) return "";
@@ -104,29 +104,18 @@ const ResultTable: React.FC = () => {
       <th
         onClick={() => handleSort(key)}
         key={key}
-        style={{
-          border: "1px solid #d1d5db",
-          padding: "0.5rem",
-          textAlign: "left",
-          cursor: "pointer",
-          userSelect: "none",
-          backgroundColor: sortKey === key ? "#e5e7eb" : "transparent",
-        }}
+        className={`border border-line p-2 text-left align-top cursor-pointer select-none ${
+          sortKey === key ? "bg-surface-panel" : "bg-transparent"
+        }`}
       >
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "0.3rem",
-          }}
-        >
+        <span className="inline-flex items-center gap-1">
           {label}
           <span
-            style={{
-              fontSize: "1rem",
-              fontWeight: sortKey === key ? "bold" : "normal",
-              color: sortKey === key ? "green" : "grey",
-            }}
+            className={
+              sortKey === key
+                ? "text-base font-bold text-accent"
+                : "text-base font-normal text-ink-muted"
+            }
           >
             {arrow}
           </span>
@@ -144,23 +133,23 @@ const ResultTable: React.FC = () => {
   return (
     <div>
       <div className="flex justify-center">
-        <div className="mb-6 border border-emd-border rounded-md bg-emd-panel shadow-sm inline-block ml-auto">
+        <div className="mb-6 border border-line rounded-md bg-surface-panel shadow-sm inline-block ml-auto">
           <div className="flex flex-row">
-            <label className="flex p-4 items-center justify-end gap-2 text-lg flex text-emd-text cursor-pointer">
+            <label className="flex p-4 items-center justify-end gap-2 text-lg flex text-ink cursor-pointer">
               <input
                 type="checkbox"
                 checked={showInputIndex}
                 onChange={() => setShowInputIndex(!showInputIndex)}
-                className="accent-emd-primary w-4 h-4 "
+                className="accent-accent w-4 h-4 "
               />
               <span>Show input numbers</span>
             </label>
-            <label className="flex p-4 items-center justify-end gap-2 text-lg flex text-emd-text cursor-pointer">
+            <label className="flex p-4 items-center justify-end gap-2 text-lg flex text-ink cursor-pointer">
               <input
                 type="checkbox"
                 checked={useColoring}
                 onChange={() => setColororingUse(!useColoring)}
-                className="accent-emd-primary w-4 h-4 "
+                className="accent-accent w-4 h-4 "
               />
               <span>Show threshold coloring</span>
             </label>
@@ -209,11 +198,7 @@ const ResultTable: React.FC = () => {
               <tr>
                 <td
                   colSpan={3 + state.similarities.length}
-                  style={{
-                    textAlign: "center",
-                    padding: "0.5rem",
-                    border: "1px solid #d1d5db",
-                  }}
+                  className="border border-line p-2 text-center"
                 >
                   No data
                 </td>
@@ -221,23 +206,17 @@ const ResultTable: React.FC = () => {
             ) : (
               sortedMatches.map((match) => (
                 <tr key={match.source_id + match.candidate_id + match.model}>
-                  <td
-                    style={{ border: "1px solid #d1d5db", padding: "0.5rem" }}
-                  >
+                  <td className="border border-line p-2 align-top whitespace-pre-wrap break-words">
                     {showInputIndex
                       ? getMatchSourceInputIndex(match, "sourceInputs")
                       : match.sourceText}
                   </td>
-                  <td
-                    style={{ border: "1px solid #d1d5db", padding: "0.5rem" }}
-                  >
+                  <td className="border border-line p-2 align-top whitespace-pre-wrap break-words">
                     {showInputIndex
                       ? getMatchSourceInputIndex(match, "candidateInputs")
                       : match.candidateText}
                   </td>
-                  <td
-                    style={{ border: "1px solid #d1d5db", padding: "0.5rem" }}
-                  >
+                  <td className="border border-line p-2 align-top whitespace-pre-wrap break-words">
                     {match.model}
                   </td>
                   {state.similarities.map((similarity) => {
@@ -245,17 +224,16 @@ const ResultTable: React.FC = () => {
                     if (score) {
                       return (
                         <td
-                          style={{
-                            border: "1px solid #d1d5db",
-                            padding: "0.5rem",
-                          }}
                           key={
                             match.candidate_id +
                             match.source_id +
                             similarity +
                             match.model
                           }
-                          className={getRowBgColor(similarity, score)}
+                          className={`border border-line p-2 align-top whitespace-nowrap tabular-nums ${getRowBgColor(
+                            similarity,
+                            score
+                          )}`}
                         >
                           {score.toFixed(4)}
                         </td>

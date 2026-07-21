@@ -238,7 +238,7 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
           disabled={disabled}
         />
         {lockedSourceType && (
-          <p className="text-xs text-emd-placeholder mt-1">
+          <p className="text-xs text-ink-muted mt-1">
             Web and file datasets can't be mixed in one pipeline. Clear the
             selection to switch source type.
           </p>
@@ -248,7 +248,7 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
       {/* A pipeline indexes a prepared corpus; launching against an unprepared
           dataset is rejected server-side, so surface it while configuring. */}
       {!disabled && unpreparedNames.length > 0 && (
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+        <p className="text-[11px] text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
           Not prepared yet: {unpreparedNames.join(", ")}. Prepare
           {unpreparedNames.length > 1 ? " these datasets" : " this dataset"} on
           the Datasets page before launching — indexing reads the parsed
@@ -259,7 +259,7 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
       {/* Indexing actors. Source fetching and parsing are configured on the
           dataset itself, so they are not part of this chain. */}
       <div className="flex flex-col gap-3">
-        <h4 className="text-emd-text font-semibold text-sm uppercase tracking-wide">
+        <h4 className="text-ink font-semibold text-sm uppercase tracking-wide">
           Indexing actors
         </h4>
         {resolvedChain.map((actor) => (
@@ -282,7 +282,7 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2 rounded-md bg-emd-accent text-emd-button-text font-semibold hover:bg-emd-primary transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-md bg-accent text-surface-app font-semibold hover:bg-accent transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {pipeline ? "Save changes" : "Create pipeline"}
           </button>
@@ -292,7 +292,7 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
               type="button"
               onClick={onDelete}
               disabled={submitting}
-              className="px-4 py-2 rounded-md border border-red-500 text-red-600 font-semibold hover:bg-red-500 hover:text-white transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 rounded-md border border-danger text-danger font-semibold hover:bg-danger/10 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Delete
             </button>

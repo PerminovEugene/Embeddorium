@@ -21,8 +21,8 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
   if (!group) return null;
 
   return (
-    <div className="mb-6 p-4 border border-emd-border rounded-md bg-emd-panel shadow-sm">
-      <span className="block mb-3 text-sm font-semibold text-emd-text">
+    <div className="mb-6 p-4 border border-line rounded-md bg-surface-panel shadow-sm">
+      <span className="block mb-3 text-sm font-semibold text-ink">
         Variable Group {groupIndex}
       </span>
 
@@ -35,11 +35,11 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
               updateVariable(type, groupId, variable.id, e.target.value)
             }
             placeholder={`{{${index}}}`}
-            className="flex-1 p-2 rounded-md border border-emd-border bg-white text-emd-text placeholder-emd-placeholder focus:outline-none focus:ring-2 focus:ring-emd-primary"
+            className="flex-1 p-2 rounded-md border border-line bg-surface-input text-ink placeholder-ink-muted focus:outline-none focus:ring-2 focus:ring-accent"
           />
           {/* <button
             onClick={() => removeVariable(type, groupId, variable.id)}
-            className="px-3 py-2 text-sm rounded-md bg-red-300 text-white hover:bg-red-500 transition-all max-h-12"
+            className="px-3 py-2 text-sm rounded-md bg-danger/15 text-ink hover:bg-danger transition-all max-h-12"
           >
             Remove
           </button> */}

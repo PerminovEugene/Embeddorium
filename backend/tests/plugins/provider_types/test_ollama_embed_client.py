@@ -2,11 +2,11 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from backend.shared.clients.ollama_embed_client import OllamaEmbedClient
+from backend.plugins.provider_types.ollama._embed_client import OllamaEmbedClient
 
 
 def _make_client(**kwargs) -> OllamaEmbedClient:
-    with patch("backend.shared.clients.ollama_embed_client.OllamaEmbeddings"):
+    with patch("backend.plugins.provider_types.ollama._embed_client.OllamaEmbeddings"):
         return OllamaEmbedClient(
             model=kwargs.get("model", "qwen3-embedding"),
             base_url=kwargs.get("base_url", "http://ollama:11434"),
@@ -14,7 +14,9 @@ def _make_client(**kwargs) -> OllamaEmbedClient:
 
 
 def test_constructs_ollama_embeddings_with_model_and_base_url() -> None:
-    with patch("backend.shared.clients.ollama_embed_client.OllamaEmbeddings") as mock_cls:
+    with patch(
+        "backend.plugins.provider_types.ollama._embed_client.OllamaEmbeddings"
+    ) as mock_cls:
         OllamaEmbedClient(model="qwen3-embedding", base_url="http://ollama:11434")
 
     mock_cls.assert_called_once_with(

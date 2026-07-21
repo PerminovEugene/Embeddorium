@@ -1,46 +1,33 @@
 import React from "react";
+import { PageHeader as UiPageHeader } from "../ui";
 
 interface PageHeaderProps {
-  // Small uppercase eyebrow shown above the title.
+  // Retained for source compatibility; the new header has no eyebrow slot.
   eyebrow?: string;
   title: string;
-  // Optional supporting copy rendered under the title.
   description?: string;
-  // Optional actions (buttons, etc.) aligned to the right on wide screens.
   actions?: React.ReactNode;
 }
 
-// Consistent page heading: accent bar + eyebrow, title and optional description.
+/**
+ * MIGRATION SHIM — delegates to the design-system `PageHeader`.
+ *
+ * The old decorative treatment (Cinzel serif, uppercase, accent bar) is gone;
+ * pages still importing this get the compact header instead. New code should
+ * use the `Page` primitive, which renders the header and content region
+ * together. Deleted once its last consumer is migrated.
+ */
 const PageHeader: React.FC<PageHeaderProps> = ({
-  eyebrow,
   title,
   description,
   actions,
 }) => (
-  <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-    <div className="flex items-start gap-4">
-      <span
-        aria-hidden
-        className="mt-1 h-10 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-emd-primary to-emd-accent"
-      />
-      <div>
-        {eyebrow && (
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emd-primary/80">
-            {eyebrow}
-          </p>
-        )}
-        <h2 className="font-display text-3xl uppercase tracking-widest text-emd-panel">
-          {title}
-        </h2>
-        {description && (
-          <p className="mt-1 max-w-prose text-sm text-emd-panel/60">
-            {description}
-          </p>
-        )}
-      </div>
-    </div>
-    {actions && <div className="shrink-0">{actions}</div>}
-  </div>
+  <UiPageHeader
+    title={title}
+    description={description}
+    actions={actions}
+    className="-mx-4 -mt-4 mb-4"
+  />
 );
 
 export default PageHeader;

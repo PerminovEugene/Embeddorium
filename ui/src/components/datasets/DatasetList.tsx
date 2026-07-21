@@ -18,7 +18,7 @@ const DatasetList: React.FC<DatasetListProps> = ({
   loading,
 }) => {
   if (loading) {
-    return <p className="text-emd-placeholder text-sm p-3">Loading…</p>;
+    return <p className="text-ink-muted text-sm p-3">Loading…</p>;
   }
 
   return (

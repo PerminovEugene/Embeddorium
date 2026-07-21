@@ -55,7 +55,7 @@ every pipeline you ever build from that dataset — including pipelines that do 
 | --- | --- |
 | Validate an ingestion pipeline end to end | Use the `mock` provider to exercise every stage without a model server |
 | Compare chunking choices | Several pipelines over one prepared dataset, differing only in `chunk_document` |
-| Compare retrieval strategies | Run semantic / keyword / hybrid / hybrid+rerank against the same pipeline, then compare in Search Lab |
+| Compare retrieval strategies | Run semantic / keyword / hybrid / hybrid+rerank against the same pipeline, then compare on the Search page's Compare tab |
 | Debug a bad result | Trace a hit back through chunk metadata, parsed text on disk, and the provider snapshot |
 | Measure a change | Annotate relevant passages once, then run an evaluation across pipelines |
 | Build domain-specific ingestion | Add a parser or chunker; the `legal_xml` chunker is a worked example |

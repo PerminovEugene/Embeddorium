@@ -208,39 +208,39 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
       <div className="flex flex-wrap items-center gap-3">
         <PreparationBadge status={dataset.preparationStatus} />
         {dataset.preparedAt && (
-          <span className="text-xs text-emd-placeholder">
+          <span className="text-xs text-ink-muted">
             Last prepared {new Date(dataset.preparedAt).toLocaleString()}
           </span>
         )}
         {dataset.preparationGeneration > 0 && (
-          <span className="text-xs text-emd-placeholder">
+          <span className="text-xs text-ink-muted">
             Generation {dataset.preparationGeneration}
           </span>
         )}
       </div>
 
       {error && (
-        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+        <p className="text-[12px] text-danger bg-danger/10 border border-danger/30 rounded-sm px-3 py-2">
           {error}
         </p>
       )}
       {notice && (
-        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+        <p className="text-[11px] text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
           {notice}
         </p>
       )}
 
       {loading ? (
-        <p className="text-sm text-emd-placeholder">
+        <p className="text-sm text-ink-muted">
           Loading preparation config…
         </p>
       ) : (
         <>
           <div className="flex flex-col gap-3">
-            <h4 className="text-emd-text font-semibold text-sm uppercase tracking-wide">
+            <h4 className="text-ink font-semibold text-sm uppercase tracking-wide">
               Preparation actors
             </h4>
-            <p className="text-xs text-emd-placeholder">
+            <p className="text-xs text-ink-muted">
               How this dataset's sources are fetched and parsed into canonical
               documents. Changing anything here invalidates the prepared corpus.
             </p>
@@ -262,7 +262,7 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
               type="button"
               onClick={handlePrepare}
               disabled={saving || isPreparing}
-              className="px-4 py-2 rounded-md bg-emd-accent text-emd-button-text font-semibold hover:bg-emd-primary transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 rounded-md bg-accent text-surface-app font-semibold hover:bg-accent transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isPreparing
                 ? "Preparing…"
@@ -274,7 +274,7 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
               type="button"
               onClick={handleSave}
               disabled={saving || isPreparing}
-              className="px-4 py-2 rounded-md border border-emd-border text-emd-text font-semibold hover:bg-emd-hover transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 rounded-md border border-line text-ink font-semibold hover:bg-surface-raised transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Save config
             </button>
@@ -296,12 +296,12 @@ const PreparationProgress: React.FC<{
 
   return (
     <div className="flex flex-col gap-2">
-      <h4 className="text-emd-text font-semibold text-sm uppercase tracking-wide">
+      <h4 className="text-ink font-semibold text-sm uppercase tracking-wide">
         Sources ({total})
       </h4>
-      <div className="overflow-x-auto rounded-md border border-emd-border">
+      <div className="overflow-x-auto rounded-md border border-line">
         <table className="min-w-full text-sm">
-          <thead className="bg-emd-surface text-left text-xs uppercase tracking-wide text-emd-placeholder">
+          <thead className="bg-surface-raised text-left text-xs uppercase tracking-wide text-ink-muted">
             <tr>
               <th className="px-3 py-2 font-semibold">Source</th>
               <th className="px-3 py-2 font-semibold">Status</th>
@@ -310,7 +310,7 @@ const PreparationProgress: React.FC<{
           </thead>
           <tbody>
             {targets.map((t) => (
-              <tr key={t.id} className="border-t border-emd-border">
+              <tr key={t.id} className="border-t border-line">
                 <td
                   className="px-3 py-2 max-w-md truncate font-mono text-xs"
                   title={t.url}
@@ -320,7 +320,7 @@ const PreparationProgress: React.FC<{
                 <td className="px-3 py-2">
                   <TargetStatus status={t.status} />
                 </td>
-                <td className="px-3 py-2 text-xs text-emd-placeholder">
+                <td className="px-3 py-2 text-xs text-ink-muted">
                   {t.error ?? t.skipReason ?? "—"}
                 </td>
               </tr>
@@ -329,7 +329,7 @@ const PreparationProgress: React.FC<{
         </table>
       </div>
       {targets.length < total && (
-        <p className="text-xs text-emd-placeholder">
+        <p className="text-xs text-ink-muted">
           Showing the first {targets.length} of {total} sources.
         </p>
       )}
@@ -340,13 +340,13 @@ const PreparationProgress: React.FC<{
 // Crawl-target statuses are a richer set than the dataset's own lifecycle, so
 // they are grouped by prefix rather than enumerated.
 const TargetStatus: React.FC<{ status: string }> = ({ status }) => {
-  let pill = "bg-blue-50 text-blue-700 border-blue-200";
+  let pill = "bg-accent/10 text-accent border-accent/30";
   if (status === "parsed" || status === "processed") {
-    pill = "bg-green-50 text-green-700 border-green-200";
+    pill = "bg-ok/10 text-ok border-ok/30";
   } else if (status.startsWith("failed")) {
-    pill = "bg-red-50 text-red-700 border-red-200";
+    pill = "bg-danger/10 text-danger border-danger/30";
   } else if (status.startsWith("skipped")) {
-    pill = "bg-amber-50 text-amber-700 border-amber-200";
+    pill = "bg-warn/10 text-warn border-warn/30";
   }
   return (
     <span

@@ -59,9 +59,22 @@ services:
       timeout: 5s
       retries: 20
 
-  # One-off migrator. Applies pending SQL migrations and exits. Workers that
-  # touch the DB wait for this to complete successfully before starting.
+  # One-off migrator. Applies pending SQL migrations and exits.
+  #
+  # Deliberately NOT a startup dependency of the services. When every DB-facing
+  # service gated on `migrate: service_completed_successfully`, each
+  # `docker compose up`/`restart` had to build the migrate image, boot a Python
+  # process, connect, and exit before anything else could start — paid on every
+  # restart even when no migration was pending. Schema changes are rare; restarts
+  # are constant, so migrations are now an explicit, independent step:
+  #
+  #   scripts/migrate.sh            (or: docker compose run --rm migrate)
+  #
+  # The `migrate` profile keeps it out of the default `docker compose up` set;
+  # `docker compose run` ignores profiles, so the command above still works.
+  # Run it after pulling a change that adds a migration, and once on first setup.
   migrate:
+    profiles: ["migrate"]
     build:
       context: .
       dockerfile: infra/docker/Dockerfile.dev
@@ -113,8 +126,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   # --- ingestion pipeline (one worker per stage) ---
@@ -145,8 +156,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-parse-source:
@@ -170,8 +179,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-chunk-document:
@@ -195,8 +202,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-schedule-embeddings:
@@ -220,8 +225,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-schedule-links:
@@ -245,8 +248,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   # --- local-file (XML) chain extras (re-joins parse_source) ---
@@ -272,8 +273,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-embed-chunks:
@@ -311,8 +310,6 @@ services:
         condition: service_started
       qdrant:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-track-pipeline-status:
@@ -336,8 +333,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-track-dataset-preparation:
@@ -363,8 +358,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   worker-outbox-dispatcher:
@@ -385,8 +378,6 @@ services:
         condition: service_healthy
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
     restart: on-failure
 
   # Embeddings tester API (backend/server/). Built with the shared Dockerfile.dev
@@ -427,8 +418,6 @@ services:
         condition: service_started
       postgres:
         condition: service_started
-      migrate:
-        condition: service_completed_successfully
 
   # MCP server (backend/mcp/). Exposes the RAG lifecycle (create knowledge base
   # → poll status → search) as MCP tools for external agents. It is a thin HTTP

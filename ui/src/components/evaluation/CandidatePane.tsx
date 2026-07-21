@@ -36,13 +36,13 @@ const CandidatePane: React.FC<Props> = ({
 }) => (
   <Card title="Suggest passages from existing pipelines (optional)">
     {pipelines.length === 0 ? (
-      <p className="text-sm text-emd-placeholder">
+      <p className="text-sm text-ink-muted">
         No completed pipelines built from this Dataset yet. Browse the corpus
         manually, or build a pipeline first.
       </p>
     ) : (
       <>
-        <p className="mb-3 text-xs text-emd-placeholder">
+        <p className="mb-3 text-xs text-ink-muted">
           Only pipelines built from this set's Dataset are listed. Suggestions
           are an annotation aid — the passages you accept are stored against the
           Dataset document, not against any pipeline or chunk.
@@ -58,8 +58,8 @@ const CandidatePane: React.FC<Props> = ({
                 onClick={() => onTogglePipeline(pipeline.id)}
                 className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs transition-colors ${
                   selected
-                    ? "border-emd-primary bg-emd-primary/20 text-emd-text"
-                    : "border-emd-border/25 text-emd-text/70 hover:text-emd-primary"
+                    ? "border-accent bg-accent/20 text-ink"
+                    : "border-line/25 text-ink/70 hover:text-accent"
                 }`}
               >
                 {pipeline.name}
@@ -72,7 +72,7 @@ const CandidatePane: React.FC<Props> = ({
           type="button"
           onClick={onSuggest}
           disabled={busy || selectedPipelineIds.length === 0}
-          className="cursor-pointer rounded-lg bg-emd-accent px-3 py-2 text-sm font-semibold text-emd-button-text transition-colors hover:bg-emd-primary disabled:opacity-50"
+          className="cursor-pointer rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-surface-app transition-colors hover:bg-accent disabled:opacity-50"
         >
           Suggest candidate passages
         </button>
@@ -82,21 +82,21 @@ const CandidatePane: React.FC<Props> = ({
             {candidates.map((candidate) => (
               <li
                 key={`${candidate.documentId}:${candidate.startOffset}`}
-                className="rounded-lg border border-emd-border/25 bg-emd-background/5 p-3"
+                className="rounded-lg border border-line/25 bg-surface-app/5 p-3"
               >
-                <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-emd-placeholder">
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                   <span>rank {candidate.bestRank}</span>
                   <span>· chars {candidate.startOffset}–{candidate.endOffset}</span>
                   <span>· suggested by {candidate.suggestedBy.join(", ")}</span>
                   <button
                     type="button"
                     onClick={() => onOpenDocument(candidate.documentId)}
-                    className="cursor-pointer text-emd-primary underline-offset-2 hover:underline"
+                    className="cursor-pointer text-accent underline-offset-2 hover:underline"
                   >
                     open document
                   </button>
                 </div>
-                <p className="mb-2 text-sm text-emd-text/80">
+                <p className="mb-2 text-sm text-ink/80">
                   {candidate.text.length > 400
                     ? `${candidate.text.slice(0, 400)}…`
                     : candidate.text}
@@ -108,12 +108,12 @@ const CandidatePane: React.FC<Props> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => onAccept(candidate, grade)}
-                      className="cursor-pointer rounded border border-emd-border/25 px-2 py-1 text-xs text-emd-text/80 hover:border-emd-primary hover:text-emd-primary disabled:opacity-50"
+                      className="cursor-pointer rounded border border-line/25 px-2 py-1 text-xs text-ink/80 hover:border-accent hover:text-accent disabled:opacity-50"
                     >
                       Mark {GRADE_LABELS[grade].toLowerCase()}
                     </button>
                   ))}
-                  <span className="self-center text-xs text-emd-placeholder/80">
+                  <span className="self-center text-xs text-ink-muted/80">
                     or open the document to select a more precise range
                   </span>
                 </div>

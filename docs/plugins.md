@@ -265,6 +265,7 @@ class ModelTypeHandler(ABC):
     def resolve(self) -> ResolvedEmbedTarget: ...        # embedding handlers
     def build_embed_client(self) -> EmbedClient: ...     # embedding handlers
     def resolve_rerank(self) -> ResolvedRerankTarget: ...# reranker handlers
+    def build_rerank_client(self) -> RerankClient: ...   # reranker handlers
 ```
 
 The base implementations raise, so a handler that implements the wrong half fails loudly.
@@ -339,7 +340,7 @@ class AcmeEmbedding(ModelTypeHandler):
         )
 
     def build_embed_client(self):
-        from backend.shared.clients.openai_embed_client import OpenAIEmbedClient
+        from backend.plugins.provider_types.openai._embed_client import OpenAIEmbedClient
 
         target = self.resolve()
         if not target.base_url or not target.model:
@@ -350,6 +351,14 @@ class AcmeEmbedding(ModelTypeHandler):
             api_key=target.api_key,
         )
 ```
+
+Concrete clients live with the provider that builds them, in an underscore-prefixed module
+inside the provider package (`ollama/_embed_client.py`, `openai/_embed_client.py`,
+`mock/_embed_client.py`). The underscore keeps discovery from importing them, and
+`backend/shared/` keeps only the `EmbedClient` / `RerankClient` protocols the clients satisfy —
+shared code never imports a plugin. A client whose wire protocol is not vendor-specific may be
+reused across providers: the example above reuses the OpenAI-compatible client, and every
+`cross-encoder` handler reuses `provider_types/_http_rerank_client.py`.
 
 Keep SDK or client imports inside `build_embed_client` so discovery stays cheap and one
 missing optional dependency does not break unrelated providers.

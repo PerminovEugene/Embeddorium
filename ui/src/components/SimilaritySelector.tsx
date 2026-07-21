@@ -20,13 +20,13 @@ const SimilaritySelector: React.FC = () => {
           <label
             key={id}
             id={id}
-            className="flex items-center gap-2 text-sm text-emd-text"
+            className="flex items-center gap-2 text-sm text-ink"
           >
             <input
               type="checkbox"
               checked={similarities.includes(id)}
               onChange={() => toggle(id)}
-              className="accent-emd-primary w-4 h-4"
+              className="accent-accent w-4 h-4"
             />
             <span> {label}</span>
           </label>

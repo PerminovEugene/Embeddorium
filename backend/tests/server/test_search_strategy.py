@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import HTTPException
 
+from backend.plugins.provider_types import _http_rerank_client
 from backend.server.search import service
 from backend.server.search.schemas import SearchRequest
 from backend.server.search.service import (
@@ -22,7 +23,6 @@ from backend.server.search.service import (
     reciprocal_rank_fusion,
     search_db,
 )
-from backend.shared.clients import http_rerank_client
 from backend.shared.models import Provider, SearchQuery
 
 # --------------------------------------------------------------------------- #
@@ -331,7 +331,7 @@ def test_hybrid_reranking_applies_and_records_marker(monkeypatch):
         }
     ]
     _patch_common(monkeypatch, dense_hits=dense_hits)
-    monkeypatch.setattr(http_rerank_client, "HttpRerankClient", _FakeReranker)
+    monkeypatch.setattr(_http_rerank_client, "HttpRerankClient", _FakeReranker)
 
     result = asyncio.run(search_db(store, MagicMock(), _rerank_request()))
 
@@ -362,7 +362,7 @@ def test_hybrid_reranking_degrades_on_client_failure(monkeypatch):
     def _boom(*args, **kwargs):
         raise RuntimeError("model download failed")
 
-    monkeypatch.setattr(http_rerank_client, "HttpRerankClient", _boom)
+    monkeypatch.setattr(_http_rerank_client, "HttpRerankClient", _boom)
 
     result = asyncio.run(search_db(store, MagicMock(), _rerank_request()))
 

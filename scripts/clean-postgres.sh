@@ -13,4 +13,4 @@ docker compose exec -T postgres \
   -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
 
 log "Re-applying migrations"
-docker compose run --rm migrate
+"$SCRIPTS_DIR/migrate.sh"

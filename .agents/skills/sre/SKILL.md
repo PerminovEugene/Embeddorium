@@ -14,7 +14,7 @@ Local-first stack: Postgres, Qdrant, RabbitMQ, and Dramatiq workers, wired by `d
 - Pin image versions in compose; don't use `latest` for stateful services.
 - Persist state via named volumes for Postgres/Qdrant; treat workers as disposable.
 - Logs to stdout, structured where possible; no logging to files inside containers.
-- Migrations run automatically via the Compose `migrate` service before workers start; by hand: `python -m backend.shared.storage.sql.migrate`.
+- Migrations are an explicit step, not part of `docker compose up` (keeps restarts fast): `scripts/migrate.sh`, or by hand `python -m backend.shared.storage.sql.migrate`. Run after adding a migration.
 
 ## Reset & rebuild helpers (`scripts/`)
 - `clean-postgres.sh` / `clean-qdrant.sh` / `purge-queues.sh` — wipe one store.

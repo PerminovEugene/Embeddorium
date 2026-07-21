@@ -119,7 +119,7 @@ const DatasetForm: React.FC<DatasetFormProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2 rounded-md bg-emd-accent text-emd-button-text font-semibold hover:bg-emd-primary transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-md bg-accent text-surface-app font-semibold hover:bg-accent transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Create dataset
           </button>
@@ -130,7 +130,7 @@ const DatasetForm: React.FC<DatasetFormProps> = ({
             type="button"
             onClick={onDelete}
             disabled={submitting}
-            className="px-4 py-2 rounded-md border border-red-500 text-red-600 font-semibold hover:bg-red-500 hover:text-white transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-md border border-danger text-danger font-semibold hover:bg-danger/10 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Delete
           </button>

@@ -73,10 +73,10 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
               <dl className="grid grid-cols-2 gap-3 text-sm">
                 {HEADLINE_METRICS.map((metric) => (
                   <div key={metric.key}>
-                    <dt className="text-xs uppercase tracking-wide text-emd-placeholder">
+                    <dt className="text-xs uppercase tracking-wide text-ink-muted">
                       {metric.label}@{k}
                     </dt>
-                    <dd className="text-lg font-semibold text-emd-text">
+                    <dd className="text-lg font-semibold text-ink">
                       {percent(metrics[`${metric.key}@${k}`] as number)}
                     </dd>
                   </div>
@@ -84,7 +84,7 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
               </dl>
               {/* Latency sits beside quality, never blended into it: a fast
                   pipeline returning the wrong passages is not a good one. */}
-              <div className="mt-4 border-t border-emd-border/15 pt-3 text-xs text-emd-placeholder">
+              <div className="mt-4 border-t border-line/15 pt-3 text-xs text-ink-muted">
                 <span>
                   mean latency {operational?.meanLatencyMs?.toFixed(0) ?? "—"} ms
                 </span>
@@ -99,7 +99,7 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                 {!!operational?.failedQueryCount && (
                   <>
                     <span className="mx-2">·</span>
-                    <span className="text-red-600">
+                    <span className="text-danger">
                       {operational.failedQueryCount} failed
                     </span>
                   </>
@@ -111,7 +111,7 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
       </div>
 
       <Card title="Per-query comparison" padding="tight">
-        <div className="flex flex-wrap items-center gap-3 border-b border-emd-border/15 p-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line/15 p-3 text-xs">
           <div className="flex gap-1">
             {(["all", "passed", "failed", "low-recall"] as CaseFilter[]).map(
               (option) => (
@@ -121,8 +121,8 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                   onClick={() => setFilter(option)}
                   className={`cursor-pointer rounded-lg px-3 py-1.5 transition-colors ${
                     filter === option
-                      ? "bg-emd-primary/20 text-emd-text"
-                      : "text-emd-placeholder hover:text-emd-primary"
+                      ? "bg-accent/20 text-ink"
+                      : "text-ink-muted hover:text-accent"
                   }`}
                 >
                   {option}
@@ -130,12 +130,12 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
               ),
             )}
           </div>
-          <label className="ml-auto flex items-center gap-2 text-emd-placeholder">
+          <label className="ml-auto flex items-center gap-2 text-ink-muted">
             K
             <select
               value={k}
               onChange={(e) => setK(Number(e.target.value))}
-              className="rounded border border-emd-border/25 bg-white px-2 py-1 text-emd-text"
+              className="rounded border border-line/25 bg-surface-input px-2 py-1 text-ink"
             >
               {kValues.map((value) => (
                 <option key={value} value={value}>
@@ -151,7 +151,7 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">
             <thead>
-              <tr className="border-b border-emd-border/15 text-left text-xs uppercase tracking-wide text-emd-placeholder">
+              <tr className="border-b border-line/15 text-left text-xs uppercase tracking-wide text-ink-muted">
                 <th className="p-3">Query</th>
                 {pipelines.map((pipeline) => (
                   <th key={pipeline.id} className="p-3">
@@ -163,8 +163,8 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
             <tbody>
               {visibleRows.map((row) => (
                 <React.Fragment key={row.key}>
-                  <tr className="border-b border-emd-border/5 align-top">
-                    <td className="max-w-xs p-3 text-emd-text">
+                  <tr className="border-b border-line/5 align-top">
+                    <td className="max-w-xs p-3 text-ink">
                       {row.queryText}
                     </td>
                     {pipelines.map((pipeline) => {
@@ -172,7 +172,7 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                       if (!result) return <td key={pipeline.id} className="p-3">—</td>;
                       if (result.error) {
                         return (
-                          <td key={pipeline.id} className="p-3 text-red-600">
+                          <td key={pipeline.id} className="p-3 text-danger">
                             failed
                           </td>
                         );
@@ -198,16 +198,16 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                           >
                             <span
                               className={
-                                hit === 1 ? "text-emerald-600" : "text-red-600"
+                                hit === 1 ? "text-ok" : "text-danger"
                               }
                             >
                               {hit === 1 ? "hit" : "miss"}
                             </span>
-                            <span className="ml-2 text-xs text-emd-placeholder">
+                            <span className="ml-2 text-xs text-ink-muted">
                               recall {percent(recall)}
                             </span>
                             {firstRelevantRank && (
-                              <span className="ml-2 text-xs text-emd-placeholder/80">
+                              <span className="ml-2 text-xs text-ink-muted/80">
                                 first @ rank {firstRelevantRank}
                               </span>
                             )}
@@ -224,9 +224,9 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                     const result = row.byPipeline.get(pipeline.id);
                     if (!result) return null;
                     return (
-                      <tr key={expandKey} className="bg-emd-background/5">
+                      <tr key={expandKey} className="bg-surface-app/5">
                         <td colSpan={pipelines.length + 1} className="p-4">
-                          <p className="mb-3 text-xs uppercase tracking-wide text-emd-placeholder">
+                          <p className="mb-3 text-xs uppercase tracking-wide text-ink-muted">
                             {pipeline.name} — retrieved results
                           </p>
                           <ul className="space-y-2">
@@ -235,12 +235,12 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                                 key={`${hit.rank}-${hit.chunkId}`}
                                 className={`rounded-lg border p-3 ${
                                   hit.match.matched
-                                    ? "border-emerald-500/40 bg-emerald-500/10"
-                                    : "border-emd-border/20"
+                                    ? "border-ok/40 bg-ok/10"
+                                    : "border-line/20"
                                 }`}
                               >
-                                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-emd-placeholder">
-                                  <span className="font-semibold text-emd-text/80">
+                                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                                  <span className="font-semibold text-ink/80">
                                     #{hit.rank}
                                   </span>
                                   <span>score {hit.score?.toFixed(4) ?? "—"}</span>
@@ -258,8 +258,8 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                                 <p
                                   className={`text-xs ${
                                     hit.match.matched
-                                      ? "text-emerald-700"
-                                      : "text-emd-placeholder"
+                                      ? "text-ok"
+                                      : "text-ink-muted"
                                   }`}
                                 >
                                   {hit.match.matched
@@ -267,7 +267,7 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                                     : `no match — ${hit.match.reason}`}
                                 </p>
                                 {hit.chunkText && (
-                                  <p className="mt-2 line-clamp-3 text-xs text-emd-text/70">
+                                  <p className="mt-2 line-clamp-3 text-xs text-ink/70">
                                     {hit.chunkText.slice(0, 300)}
                                   </p>
                                 )}
@@ -275,7 +275,7 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
                             ))}
                           </ul>
                           {result.latencyMs !== null && (
-                            <p className="mt-3 text-xs text-emd-placeholder/80">
+                            <p className="mt-3 text-xs text-ink-muted/80">
                               search latency {result.latencyMs.toFixed(0)} ms
                             </p>
                           )}
@@ -294,38 +294,38 @@ const RunResultsView: React.FC<Props> = ({ run }) => {
       <Card title="Run configuration & provenance">
         <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs uppercase tracking-wide text-emd-placeholder">
+            <dt className="text-xs uppercase tracking-wide text-ink-muted">
               Retrieval
             </dt>
-            <dd className="text-emd-text">
+            <dd className="text-ink">
               {String(run.config.searchConfig?.searchMethod ?? "semantic")} · top K{" "}
               {String(run.config.searchConfig?.topK ?? "—")}
             </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-emd-placeholder">
+            <dt className="text-xs uppercase tracking-wide text-ink-muted">
               Match policy
             </dt>
-            <dd className="text-emd-text">
+            <dd className="text-ink">
               {run.config.matchPolicy?.mode ?? "coverage"} ·{" "}
               {Math.round((run.config.matchPolicy?.minCoverage ?? 0.5) * 100)}% of
               expected passage
             </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-emd-placeholder">
+            <dt className="text-xs uppercase tracking-wide text-ink-muted">
               Corpus
             </dt>
-            <dd className="break-all font-mono text-xs text-emd-text/70">
+            <dd className="break-all font-mono text-xs text-ink/70">
               gen {run.corpusGeneration} ·{" "}
               {run.corpusFingerprint?.slice(0, 16) ?? "—"}…
             </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-emd-placeholder">
+            <dt className="text-xs uppercase tracking-wide text-ink-muted">
               Completed
             </dt>
-            <dd className="text-emd-text">
+            <dd className="text-ink">
               {run.completedAt
                 ? new Date(run.completedAt).toLocaleString()
                 : run.status}

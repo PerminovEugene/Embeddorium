@@ -10,7 +10,16 @@ import DatasetForm from "../components/datasets/DatasetForm";
 import DatasetPreparationPanel from "../components/datasets/DatasetPreparationPanel";
 import { Dataset, DatasetFormValues } from "../components/datasets/types";
 import { ActorConfigMap } from "../components/actor-settings/types";
-import Card from "../components/common/Card";
+import { Plus } from "lucide-react";
+import {
+  Badge,
+  Button,
+  ErrorBanner,
+  Page,
+  Panel,
+  PanelBody,
+  PanelHeader,
+} from "../components/ui";
 
 const DatasetsPage = () => {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -107,64 +116,88 @@ const DatasetsPage = () => {
   };
 
   return (
-    <section>
-      {error && (
-        <p className="mb-6 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3 shadow-sm">
-          {error}
-        </p>
-      )}
+    <Page
+      title="Datasets"
+      description="Sources, documents and preparation configuration for the corpora you index."
+      badge={
+        !loading && (
+          <Badge tone="neutral" mono>
+            {datasets.length}
+          </Badge>
+        )
+      }
+      actions={
+        <Button
+          variant={selectedId === null ? "primary" : "secondary"}
+          icon={<Plus size={12} />}
+          onClick={handleCreateNew}
+        >
+          New dataset
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-      <div className="grid grid-cols-1 md:grid-cols-[20rem_1fr] gap-6 items-start">
-        {/* Left: list with "create new" action above it. */}
-        <aside className="flex flex-col gap-3 md:sticky md:top-32">
-          <button
-            type="button"
-            onClick={handleCreateNew}
-            className={`px-4 py-2.5 rounded-xl font-semibold shadow-md transition-all duration-200 cursor-pointer hover:shadow-lg active:scale-[0.98] ${
-              selectedId === null
-                ? "bg-emd-primary text-emd-button-text ring-2 ring-emd-primary/40"
-                : "bg-emd-accent text-emd-button-text hover:bg-emd-primary"
-            }`}
-          >
-            + Create new
-          </button>
-          <Card padding="tight">
-            <DatasetList
-              datasets={datasets}
-              selectedId={selectedId}
-              onSelect={(d) => setSelectedId(d.id)}
-              loading={loading}
-            />
-          </Card>
-        </aside>
-
-        {/* Right: form prefilled by the selection, or empty for "create new",
-            plus the preparation workflow for an existing dataset. */}
-        <div className="flex flex-col gap-6 min-w-0">
-          <Card title={selectedDataset ? "Dataset details" : "New dataset"}>
-            <DatasetForm
-              dataset={selectedDataset}
-              onSubmit={handleSubmit}
-              onDelete={handleDelete}
-              submitting={submitting}
-            />
-          </Card>
-
-          {selectedDataset && (
-            <Card title="Preparation">
-              <DatasetPreparationPanel
-                // Remount on selection change so the panel reloads its config
-                // instead of briefly showing the previous dataset's settings.
-                key={selectedDataset.id}
-                dataset={selectedDataset}
-                actorConfigs={actorConfigs}
-                onDatasetChange={handleDatasetChange}
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[18rem_1fr] xl:grid-cols-[20rem_1fr]">
+          {/* Left: dataset registry. */}
+          <Panel className="lg:sticky lg:top-0">
+            <PanelHeader title="Registry" description={`${datasets.length} configured`} />
+            <PanelBody padding="none">
+              <DatasetList
+                datasets={datasets}
+                selectedId={selectedId}
+                onSelect={(d) => setSelectedId(d.id)}
+                loading={loading}
               />
-            </Card>
-          )}
+            </PanelBody>
+          </Panel>
+
+          {/* Right: form prefilled by the selection, or empty for "create new",
+              plus the preparation workflow for an existing dataset. */}
+          <div className="flex min-w-0 flex-col gap-3">
+            <Panel>
+              <PanelHeader
+                title={selectedDataset ? selectedDataset.name : "New dataset"}
+                description={
+                  selectedDataset
+                    ? "Source configuration for this dataset."
+                    : "Register a new local or web source."
+                }
+              />
+              <PanelBody>
+                <DatasetForm
+                  dataset={selectedDataset}
+                  onSubmit={handleSubmit}
+                  onDelete={handleDelete}
+                  submitting={submitting}
+                />
+              </PanelBody>
+            </Panel>
+
+            {selectedDataset && (
+              <Panel>
+                <PanelHeader
+                  title="Preparation"
+                  description="Parse and chunk this dataset into an indexable corpus."
+                />
+                <PanelBody>
+                  <DatasetPreparationPanel
+                    // Remount on selection change so the panel reloads its
+                    // config instead of briefly showing the previous dataset's
+                    // settings.
+                    key={selectedDataset.id}
+                    dataset={selectedDataset}
+                    actorConfigs={actorConfigs}
+                    onDatasetChange={handleDatasetChange}
+                  />
+                </PanelBody>
+              </Panel>
+            )}
+          </div>
         </div>
       </div>
-    </section>
+    </Page>
   );
 };
 

@@ -6,10 +6,27 @@ import {
   PipelineRunSummary,
   PipelineRunDocumentsPage,
 } from "../api/pipelineRuns";
-import Card from "../components/common/Card";
-import Select, { SelectOption } from "../components/common/Select";
 import StatusBadge from "../components/ingestion-pipelines/StatusBadge";
 import { PipelineStatus } from "../components/ingestion-pipelines/types";
+import {
+  Badge,
+  Button,
+  CodeValue,
+  DataTable,
+  EmptyState,
+  ErrorBanner,
+  KeyValueList,
+  LoadingState,
+  MetricCard,
+  MetricGrid,
+  Page,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  Select,
+  SelectOption,
+  SkeletonRows,
+} from "../components/ui";
 
 // Number of target rows per page.
 const PAGE_SIZE = 50;
@@ -51,17 +68,17 @@ function DocumentStatusBadge({ status }: { status: string }) {
   let pill: string;
   let dot: string;
   if (status === "embedded") {
-    pill = "bg-green-50 text-green-700 border-green-200";
-    dot = "bg-green-500";
+    pill = "bg-ok/10 text-ok border-ok/30";
+    dot = "bg-ok";
   } else if (status === "failed") {
-    pill = "bg-red-50 text-red-700 border-red-200";
-    dot = "bg-red-500";
+    pill = "bg-danger/10 text-danger border-danger/30";
+    dot = "bg-danger";
   } else if (status === "chunking" || status === "embedding") {
-    pill = "bg-blue-50 text-blue-700 border-blue-200";
-    dot = "bg-blue-500";
+    pill = "bg-accent/10 text-accent border-accent/30";
+    dot = "bg-accent";
   } else {
-    pill = "bg-slate-100 text-slate-600 border-slate-300";
-    dot = "bg-slate-400";
+    pill = "bg-surface-raised text-ink-dim border-line";
+    dot = "bg-ink-muted";
   }
   return (
     <span
@@ -207,20 +224,30 @@ const PipelineRunsPage = () => {
   const isPolling = Boolean(selectedId) && runInfo?.status === "running";
 
   return (
-    <section>
+    <Page
+      title="Indexing Runs"
+      description="Status, progress and per-document results for launched ingestion runs."
+      badge={
+        isPolling ? (
+          <Badge tone="accent" dot>
+            live
+          </Badge>
+        ) : undefined
+      }
+    >
       {/* Poll-countdown bar: fills over one poll interval, restarting on each
           poll (keyed by pollCycle), so the user can see when the next data
           refresh will happen. Hidden when the pipeline isn't in progress. */}
       {isPolling && (
         <div
-          className="mb-6 h-1.5 overflow-hidden rounded-full bg-white/10"
+          className="mb-3 h-0.5 overflow-hidden rounded-full bg-surface-raised"
           role="progressbar"
           aria-label="Time until next data refresh"
           title="Live run — the bar shows when the data refreshes next"
         >
           <div
             key={pollCycle}
-            className="h-full rounded-full bg-emd-primary"
+            className="h-full rounded-full bg-accent"
             style={{
               animation: `emd-poll-progress ${POLL_INTERVAL_MS}ms linear forwards`,
             }}
@@ -229,195 +256,188 @@ const PipelineRunsPage = () => {
       )}
 
       {error && (
-        <p className="mb-6 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3 shadow-sm">
-          {error}
-        </p>
+        <div className="mb-3">
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        </div>
       )}
 
       {/* Run selector */}
-      <div className="mb-6">
-        <Card title="Select run">
-          {runsLoading ? (
-            <p className="text-sm text-emd-placeholder">Loading runs…</p>
-          ) : runs.length === 0 ? (
-            <p className="text-sm text-emd-placeholder">No pipeline runs found.</p>
-          ) : (
-            <Select
-              options={runOptions}
-              value={selectedId ?? ""}
-              onChange={(e) => handleSelectRun(e.target.value)}
-            />
-          )}
-        </Card>
+      <div className="mb-3">
+        <Panel>
+          <PanelHeader
+            title="Select run"
+            description={`${runs.length} run${runs.length === 1 ? "" : "s"} recorded`}
+          />
+          <PanelBody>
+            {runsLoading ? (
+              <SkeletonRows rows={1} className="p-0" />
+            ) : runs.length === 0 ? (
+              <EmptyState
+                title="No indexing runs yet"
+                description="Launch a pipeline to produce a run."
+                size="inline"
+              />
+            ) : (
+              <Select
+                options={runOptions}
+                value={selectedId ?? ""}
+                onChange={(e) => handleSelectRun(e.target.value)}
+                aria-label="Select run"
+              />
+            )}
+          </PanelBody>
+        </Panel>
       </div>
 
       {/* Initial loading state before the first fetch resolves */}
       {selectedId && loading && !runInfo && (
-        <p className="mb-6 text-sm text-emd-placeholder">Loading run details…</p>
+        <Panel className="mb-3">
+          <LoadingState label="Loading run details…" />
+        </Panel>
       )}
 
-      {/* Run info card — shown as soon as we have run data */}
+      {/* Run summary — shown as soon as we have run data.
+          Only fields the run endpoint actually returns are shown; the API
+          reports no worker identity, throughput or per-stage timeline, so
+          those columns are absent rather than filled with placeholders. */}
       {selectedId && runInfo && (
-        <div className="mb-6">
-          <Card title="Run details">
-            <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3">
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.15em] text-emd-placeholder">
-                  Name
-                </dt>
-                <dd className="mt-0.5 text-sm text-emd-text">
-                  {runInfo.name ?? "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.15em] text-emd-placeholder">
-                  Status
-                </dt>
-                <dd className="mt-0.5">
-                  <StatusBadge status={runInfo.status as PipelineStatus} />
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.15em] text-emd-placeholder">
-                  Launched
-                </dt>
-                <dd className="mt-0.5 text-sm text-emd-text">
-                  {formatDateTime(runInfo.startedAt)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.15em] text-emd-placeholder">
-                  Finished
-                </dt>
-                <dd className="mt-0.5 text-sm text-emd-text">
-                  {formatDateTime(runInfo.finishedAt)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.15em] text-emd-placeholder">
-                  Working time
-                </dt>
-                <dd className="mt-0.5 text-sm text-emd-text">
-                  {formatDuration(runInfo.startedAt, runInfo.finishedAt)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.15em] text-emd-placeholder">
-                  Chunks
-                </dt>
-                <dd className="mt-0.5 text-sm text-emd-text tabular-nums">
-                  {runInfo.chunksEmbedded} chunks processed / {runInfo.chunksPending}{" "}
-                  chunks in progress
-                </dd>
-              </div>
-            </dl>
-          </Card>
-        </div>
+        <Panel className="mb-3">
+          <PanelHeader
+            title="Run details"
+            description={runInfo.name ?? undefined}
+            actions={<StatusBadge status={runInfo.status as PipelineStatus} />}
+          />
+          <PanelBody>
+            <MetricGrid className="mb-3">
+              <MetricCard
+                label="chunks_embedded"
+                value={runInfo.chunksEmbedded}
+                tone="ok"
+              />
+              <MetricCard
+                label="chunks_pending"
+                value={runInfo.chunksPending}
+                tone={runInfo.chunksPending > 0 ? "warn" : "neutral"}
+              />
+              <MetricCard
+                label="duration"
+                value={formatDuration(runInfo.startedAt, runInfo.finishedAt)}
+              />
+              <MetricCard label="documents" value={total || null} />
+            </MetricGrid>
+            <KeyValueList
+              entries={[
+                { label: "Run ID", value: <CodeValue value={selectedId} copyable /> },
+                {
+                  label: "Launched",
+                  value: <CodeValue value={formatDateTime(runInfo.startedAt)} />,
+                },
+                {
+                  label: "Finished",
+                  value: <CodeValue value={formatDateTime(runInfo.finishedAt)} />,
+                },
+              ]}
+            />
+          </PanelBody>
+        </Panel>
       )}
 
       {/* Indexed-documents table — rendered once a run is selected (uses
           loading/empty states internally to avoid a layout shift on first load).
           Fetch/parse progress lives on the dataset's preparation panel. */}
       {selectedId && (runInfo || loading) && (
-        <Card
-          title={
-            total > 0 ? `Indexed documents (${total})` : "Indexed documents"
-          }
-        >
-          {loading && !docsPage ? (
-            <p className="text-sm text-emd-placeholder">Loading…</p>
-          ) : !docsPage || docsPage.items.length === 0 ? (
-            <p className="text-sm text-emd-placeholder">
-              No documents indexed yet. A run only picks up documents once its
-              dataset has been prepared.
-            </p>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-emd-border/15 text-left text-xs uppercase tracking-wide text-emd-placeholder">
-                      <th className="py-3 pr-4 font-semibold first:pl-1">
-                        Document
-                      </th>
-                      <th className="py-3 pr-4 font-semibold">Status</th>
-                      <th className="py-3 pr-4 font-semibold">Detail</th>
-                      <th className="py-3 pr-4 font-semibold text-right">Chunks</th>
-                      <th className="py-3 pl-4 font-semibold text-right last:pr-1">
-                        Indexing time
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-emd-border/10">
-                    {docsPage.items.map((t) => (
-                      <tr
-                        key={t.id}
-                        className="text-emd-text transition-colors hover:bg-emd-primary/5"
-                      >
-                        <td className="py-3 pr-4 first:pl-1 max-w-xs align-top">
-                          <span
-                            className="block truncate font-mono text-xs"
-                            title={t.sourceUrl}
-                          >
-                            {t.sourceUrl}
-                          </span>
-                        </td>
-                        <td className="py-3 pr-4 whitespace-nowrap align-top">
-                          <DocumentStatusBadge status={t.status} />
-                        </td>
-                        <td className="py-3 pr-4 max-w-xs align-top">
-                          <span
-                            className="block truncate text-xs text-emd-text/70"
-                            title={t.error ?? ""}
-                          >
-                            {t.error ?? "—"}
-                          </span>
-                        </td>
-                        <td className="py-3 pr-4 text-right align-top tabular-nums">
-                          {t.chunkCount}
-                        </td>
-                        <td className="py-3 pl-4 last:pr-1 text-right align-top tabular-nums">
-                          {formatDuration(t.createdAt, t.completedAt)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Pagination controls */}
-              <div className="mt-5 flex items-center justify-between gap-4">
-                <span className="text-xs text-emd-placeholder">
-                  {total === 0
-                    ? "No results"
-                    : `Showing ${rangeStart}–${rangeEnd} of ${total}`}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
+        <Panel>
+          <PanelHeader
+            title="Indexed documents"
+            description={total > 0 ? `${total} total` : undefined}
+            actions={
+              total > PAGE_SIZE && (
+                <>
+                  <span className="font-mono text-[10px] text-ink-muted">
+                    {rangeStart}–{rangeEnd} / {total}
+                  </span>
+                  <Button
+                    size="sm"
                     disabled={offset === 0}
                     onClick={() =>
                       setOffset((prev) => Math.max(0, prev - PAGE_SIZE))
                     }
-                    className="px-3 py-1 rounded-md border border-emd-border text-xs font-semibold transition hover:bg-emd-accent/10 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Prev
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="sm"
                     disabled={offset + PAGE_SIZE >= total}
                     onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
-                    className="px-3 py-1 rounded-md border border-emd-border text-xs font-semibold transition hover:bg-emd-accent/10 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Next
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-        </Card>
+                  </Button>
+                </>
+              )
+            }
+          />
+          <DataTable
+            rows={docsPage?.items ?? []}
+            getRowKey={(t) => t.id}
+            loading={loading && !docsPage}
+            empty={
+              <EmptyState
+                title="No documents indexed yet"
+                description="A run only picks up documents once its dataset has been prepared."
+                size="inline"
+              />
+            }
+            columns={[
+              {
+                key: "document",
+                header: "Document",
+                width: "40%",
+                render: (t) => <CodeValue value={t.sourceUrl} copyable />,
+                sortValue: (t) => t.sourceUrl,
+              },
+              {
+                key: "status",
+                header: "Status",
+                render: (t) => <DocumentStatusBadge status={t.status} />,
+                sortValue: (t) => t.status,
+              },
+              {
+                key: "detail",
+                header: "Detail",
+                secondary: true,
+                render: (t) =>
+                  t.error ? (
+                    <span
+                      className="block max-w-xs truncate text-danger"
+                      title={t.error}
+                    >
+                      {t.error}
+                    </span>
+                  ) : (
+                    <span className="text-ink-muted">—</span>
+                  ),
+              },
+              {
+                key: "chunks",
+                header: "Chunks",
+                align: "right",
+                render: (t) => t.chunkCount,
+                sortValue: (t) => t.chunkCount,
+              },
+              {
+                key: "duration",
+                header: "Indexing time",
+                align: "right",
+                render: (t) => (
+                  <CodeValue value={formatDuration(t.createdAt, t.completedAt)} />
+                ),
+                sortValue: (t) => t.createdAt,
+              },
+            ]}
+          />
+        </Panel>
       )}
-    </section>
+    </Page>
   );
 };
 

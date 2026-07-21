@@ -26,7 +26,7 @@ function ScrollableList<T>({
   className = "",
 }: ScrollableListProps<T>) {
   if (items.length === 0) {
-    return <p className="text-emd-placeholder text-sm p-3">{emptyMessage}</p>;
+    return <p className="text-ink-muted text-sm p-3">{emptyMessage}</p>;
   }
 
   return (
@@ -41,8 +41,8 @@ function ScrollableList<T>({
               onClick={() => onSelect?.(item)}
               className={`w-full text-left px-3 py-2 rounded-md transition-colors cursor-pointer ${
                 isSelected
-                  ? "bg-emd-primary text-emd-button-text"
-                  : "text-emd-text hover:bg-emd-accent/20"
+                  ? "bg-accent text-surface-app"
+                  : "text-ink hover:bg-accent/20"
               }`}
             >
               {renderItem(item)}

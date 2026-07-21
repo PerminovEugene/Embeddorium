@@ -12,7 +12,7 @@ import pytest
 
 import backend.actors.embed_chunks_actor.handler as handler_module
 from backend.actors.embed_chunks_actor.handler import get_embed_client_and_size
-from backend.shared.clients.mock_embed_client import MockEmbedClient
+from backend.plugins.provider_types.mock._embed_client import MockEmbedClient
 
 
 @pytest.fixture(autouse=True)

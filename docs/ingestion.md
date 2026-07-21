@@ -234,7 +234,7 @@ curl -sS -X POST http://localhost:8000/pipeline-runs \
 
 Create several pipelines over the **same prepared dataset**, differing only in the
 `chunk_document` block. Each records its chunker and settings in its snapshot, so results
-stay attributable. Compare them in [Search Lab](retrieval.md#comparing-searches) or score
+stay attributable. Compare them on the [Compare tab](retrieval.md#comparing-searches) or score
 them with an [evaluation run](retrieval.md#retrieval-evaluation).
 
 Because the Qdrant collection is named per dataset, this works only while the embedding
@@ -360,7 +360,7 @@ Either the pipeline is already `running`, or its dataset is not prepared. Check
 ### Keyword search returns nothing
 
 If the migration that builds the BM25 extension and index failed, keyword search cannot run.
-Inspect the `migrate` and `postgres` service logs.
+Re-run `scripts/migrate.sh` and inspect its output and the `postgres` service logs.
 
 ### Inspect artifacts
 

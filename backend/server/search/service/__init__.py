@@ -60,7 +60,7 @@ from backend.server.search.service.params import (
 )
 from backend.server.search.service.reranker import (
     rerank_results,
-    resolve_reranker_target,
+    resolve_reranker_selection,
 )
 from backend.server.search.service.rrf import RRF_K, reciprocal_rank_fusion
 from backend.server.search.service.semantic import semantic_search
@@ -80,7 +80,7 @@ __all__ = [
     "parse_top_k",
     "reciprocal_rank_fusion",
     "rerank_results",
-    "resolve_reranker_target",
+    "resolve_reranker_selection",
     "search_db",
     "semantic_search",
 ]
@@ -106,7 +106,7 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
     # pool is re-scored and cut to ``rerankerTopK``. The provider selection is
     # hard-validated here (unknown id / wrong capability -> HTTP 400); the
     # model load/predict itself degrades gracefully at call time.
-    reranker_target = None
+    reranker_selection = None
     reranker_provider_id: str | None = None
     reranker_top_k = 0
     if strategy == "hybrid" and request.configuration.get("useReranking"):
@@ -122,7 +122,9 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
                 status_code=400, detail="rerankerTopK must be a positive integer"
             )
         try:
-            reranker_target = resolve_reranker_target(store_sql, reranker_provider_id)
+            reranker_selection = resolve_reranker_selection(
+                store_sql, reranker_provider_id
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -234,10 +236,10 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
                 pipeline_id,
                 dataset_name,
             )
-            if reranker_target is not None:
+            if reranker_selection is not None:
                 # Rerank the full fused pool, then keep the best ``rerankerTopK``.
                 query_results = await rerank_results(
-                    reranker_target, query, query_results, reranker_top_k
+                    reranker_selection, query, query_results, reranker_top_k
                 )
 
         results.extend(query_results)
@@ -249,9 +251,9 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
             top_k,
             strategy,
             reranker_provider_id=(
-                reranker_provider_id if reranker_target is not None else None
+                reranker_provider_id if reranker_selection is not None else None
             ),
-            reranker_top_k=reranker_top_k if reranker_target is not None else None,
+            reranker_top_k=reranker_top_k if reranker_selection is not None else None,
         )
 
     return {"status": "success", "results": results}

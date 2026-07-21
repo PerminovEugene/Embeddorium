@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { controlClass } from "./ui";
 import { useFormContext } from "./FormContext";
-import { inputStyle } from "../styles/styles";
 import { fetchProviders } from "../api/providers";
 import { Provider } from "./providers/types";
 
@@ -57,10 +57,9 @@ const ProviderSelector: React.FC = () => {
 
   return (
     <div className="flex flex-col mr-5" style={{ minWidth: 320 }}>
-      <label className="text-sm font-medium text-emd-text mb-1">Provider</label>
+      <label className="text-sm font-medium text-ink mb-1">Provider</label>
       <div className="flex flex-row items-center gap-2">
-        <select
-          style={inputStyle}
+        <select className={controlClass}
           value={selectedProvider?.id ?? ""}
           onChange={handleChange}
         >
@@ -88,7 +87,7 @@ const ProviderSelector: React.FC = () => {
           ↻
         </button>
       </div>
-      {error && <span className="text-red-500 text-sm mt-1">{error}</span>}
+      {error && <span className="text-danger text-sm mt-1">{error}</span>}
     </div>
   );
 };

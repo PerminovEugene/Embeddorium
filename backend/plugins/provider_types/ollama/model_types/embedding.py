@@ -1,7 +1,8 @@
 """Ollama embedding model type: pull and run a named embedding model.
 
 Uses the provider's resolved connection (``base_url``) and its own ``model_name``
-to build the shared Ollama embed client (imported lazily).
+to build this provider's own embed client (``ollama/_embed_client.py``, imported
+lazily so ``langchain_ollama`` never loads during plugin discovery).
 """
 
 from __future__ import annotations
@@ -39,7 +40,9 @@ class OllamaEmbedding(ModelTypeHandler):
 
     def build_embed_client(self) -> EmbedClient:
         # Deferred import: pulls langchain_ollama/ollama only on this path.
-        from backend.shared.clients.ollama_embed_client import OllamaEmbedClient
+        from backend.plugins.provider_types.ollama._embed_client import (
+            OllamaEmbedClient,
+        )
 
         target = self.resolve()
         return OllamaEmbedClient(model=target.model, base_url=target.base_url)

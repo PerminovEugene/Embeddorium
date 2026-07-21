@@ -1,6 +1,6 @@
 """Async embedding helper for the compare/search API layers.
 
-Reuses ``backend.shared``'s embed clients (the same ones the ingestion pipeline
+Reuses the provider plugins' embed clients (the same ones the ingestion pipeline
 uses) so the API scores vectors produced exactly like the pipeline's. Provider
 selection is *not* handled here: callers resolve the run/provider snapshot into a
 concrete :class:`~backend.shared.clients.embed_client.EmbedClient` via the

@@ -60,7 +60,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
   return (
     <div className="flex flex-col gap-2">
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1 text-sm text-emd-text flex-wrap">
+      <div className="flex items-center gap-1 text-sm text-ink flex-wrap">
         <button
           type="button"
           className="hover:underline cursor-pointer"
@@ -70,7 +70,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
         </button>
         {crumbs.map((seg, i) => (
           <React.Fragment key={crumbPath(i)}>
-            <span className="text-emd-placeholder">/</span>
+            <span className="text-ink-muted">/</span>
             <button
               type="button"
               className="hover:underline cursor-pointer"
@@ -83,12 +83,12 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
       </div>
 
       {/* Directory listing */}
-      <div className="border border-emd-border rounded-md max-h-56 overflow-y-auto">
+      <div className="border border-line rounded-md max-h-56 overflow-y-auto">
         {loading && (
-          <p className="px-3 py-2 text-sm text-emd-placeholder">Loading…</p>
+          <p className="px-3 py-2 text-sm text-ink-muted">Loading…</p>
         )}
         {error && (
-          <p className="px-3 py-2 text-sm text-red-500">{error}</p>
+          <p className="px-3 py-2 text-sm text-danger">{error}</p>
         )}
         {!loading && !error && listing && (
           <ul className="flex flex-col">
@@ -96,7 +96,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
               <li>
                 <button
                   type="button"
-                  className="w-full text-left px-3 py-1.5 text-sm text-emd-text hover:bg-emd-accent/10 cursor-pointer"
+                  className="w-full text-left px-3 py-1.5 text-sm text-ink hover:bg-accent/10 cursor-pointer"
                   onClick={() => load(listing.parent ?? "")}
                 >
                   📁 ..
@@ -104,14 +104,14 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
               </li>
             )}
             {listing.entries.length === 0 && (
-              <li className="px-3 py-2 text-sm text-emd-placeholder">
+              <li className="px-3 py-2 text-sm text-ink-muted">
                 Empty folder.
               </li>
             )}
             {listing.entries.map((entry) => (
               <li
                 key={entry.path}
-                className="flex items-center gap-2 px-3 py-1.5 hover:bg-emd-accent/10"
+                className="flex items-center gap-2 px-3 py-1.5 hover:bg-accent/10"
               >
                 <input
                   type="checkbox"
@@ -123,7 +123,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
                 {entry.type === "dir" ? (
                   <button
                     type="button"
-                    className="flex-1 text-left text-sm text-emd-text cursor-pointer truncate"
+                    className="flex-1 text-left text-sm text-ink cursor-pointer truncate"
                     onClick={() => openDir(entry)}
                     title={entry.name}
                   >
@@ -131,7 +131,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
                   </button>
                 ) : (
                   <span
-                    className="flex-1 text-sm text-emd-text truncate"
+                    className="flex-1 text-sm text-ink truncate"
                     title={entry.name}
                   >
                     📄 {entry.name}
@@ -149,7 +149,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
           {value.map((path) => (
             <li
               key={path}
-              className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white text-emd-text text-sm"
+              className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface-input text-ink text-sm"
             >
               <span className="truncate" title={path}>
                 {path}
@@ -157,7 +157,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
               <button
                 type="button"
                 onClick={() => removePath(path)}
-                className="text-red-500 hover:text-red-600 cursor-pointer shrink-0"
+                className="text-danger hover:text-danger cursor-pointer shrink-0"
                 aria-label={`Remove ${path}`}
               >
                 ✕
@@ -166,7 +166,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
           ))}
         </ul>
       ) : (
-        <p className="text-emd-placeholder text-sm">
+        <p className="text-ink-muted text-sm">
           No files or folders selected.
         </p>
       )}

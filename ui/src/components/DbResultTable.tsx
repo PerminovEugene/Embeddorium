@@ -13,11 +13,33 @@ const columns: { key: SortKey; label: string }[] = [
   { key: "chunkText", label: "Chunk Text" },
 ];
 
-const cellStyle = { border: "1px solid #d1d5db", padding: "0.5rem" } as const;
+// Cells align to the top so a tall chunk cell doesn't float its neighbours
+// (query, metadata, score) into the vertical middle of the row.
+const cellClass = "border border-line p-2 align-top";
 
 // For a local dataset source_url is an absolute filesystem path; show just the
 // file name (full path stays available as a tooltip).
 const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
+
+// Chunk text is raw document text: newlines and indentation are meaningful, so
+// render it preformatted rather than letting HTML collapse it to one line.
+// Clamped to a few lines by default; click toggles the full text.
+const ChunkTextCell: React.FC<{ text: string | null }> = ({ text }) => {
+  const [expanded, setExpanded] = useState(false);
+  if (!text) return <span className="text-ink-muted">—</span>;
+  return (
+    <button
+      type="button"
+      onClick={() => setExpanded((v) => !v)}
+      title={expanded ? "Click to collapse" : "Click to expand"}
+      className={`block w-full whitespace-pre-wrap break-words text-left font-mono text-xs leading-5 text-ink/90 ${
+        expanded ? "max-h-[60vh] overflow-y-auto" : "line-clamp-6"
+      }`}
+    >
+      {text}
+    </button>
+  );
+};
 
 const DbResultTable: React.FC = () => {
   // Default to the order the backend returned (best-first rank order). Score
@@ -65,23 +87,18 @@ const DbResultTable: React.FC = () => {
       <th
         onClick={() => handleSort(key)}
         key={key}
-        style={{
-          border: "1px solid #d1d5db",
-          padding: "0.5rem",
-          textAlign: "left",
-          cursor: "pointer",
-          userSelect: "none",
-          backgroundColor: sortKey === key ? "#e5e7eb" : "transparent",
-        }}
+        className={`border border-line p-2 text-left align-top cursor-pointer select-none ${
+          sortKey === key ? "bg-surface-panel" : "bg-transparent"
+        }`}
       >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+        <span className="inline-flex items-center gap-1">
           {label}
           <span
-            style={{
-              fontSize: "1rem",
-              fontWeight: sortKey === key ? "bold" : "normal",
-              color: sortKey === key ? "green" : "grey",
-            }}
+            className={
+              sortKey === key
+                ? "text-base font-bold text-accent"
+                : "text-base font-normal text-ink-muted"
+            }
           >
             {arrow}
           </span>
@@ -110,7 +127,7 @@ const DbResultTable: React.FC = () => {
         href={match.sourceUrl}
         target="_blank"
         rel="noreferrer"
-        className="text-emd-primary underline break-all"
+        className="text-accent underline break-all"
       >
         {match.sourceUrl}
       </a>
@@ -123,14 +140,7 @@ const DbResultTable: React.FC = () => {
         <thead>
           <tr>
             {columns.map((c) => renderHeader(c.label, c.key))}
-            <th
-              style={{
-                border: "1px solid #d1d5db",
-                padding: "0.5rem",
-                textAlign: "left",
-                userSelect: "none",
-              }}
-            >
+            <th className="border border-line p-2 text-left align-top select-none">
               Chunk metadata
             </th>
             {renderHeader("Score", "score")}
@@ -139,17 +149,21 @@ const DbResultTable: React.FC = () => {
         <tbody>
           {!sortedMatches.length ? (
             <tr>
-              <td colSpan={colCount} style={{ ...cellStyle, textAlign: "center" }}>
+              <td colSpan={colCount} className={`${cellClass} text-center`}>
                 No data
               </td>
             </tr>
           ) : (
             sortedMatches.map((match, index) => (
               <tr key={`${match.source_id}-${match.chunkId}-${index}`}>
-                <td style={cellStyle}>{match.queryText}</td>
-                <td style={cellStyle}>{match.chunkText ?? "—"}</td>
-                <td style={cellStyle}>
-                  <div className="flex flex-col gap-0.5 text-xs text-emd-text">
+                <td className={`${cellClass} w-[18%] break-words`}>
+                  {match.queryText}
+                </td>
+                <td className={`${cellClass} w-[52%]`}>
+                  <ChunkTextCell text={match.chunkText ?? null} />
+                </td>
+                <td className={cellClass}>
+                  <div className="flex flex-col gap-0.5 text-xs text-ink">
                     <span className="inline-flex items-baseline gap-1 max-w-[240px]">
                       <span className="font-medium shrink-0">{sourceLabel}:</span>{" "}
                       {renderSource(match)}
@@ -180,7 +194,7 @@ const DbResultTable: React.FC = () => {
                     </span>
                   </div>
                 </td>
-                <td style={cellStyle}>
+                <td className={`${cellClass} whitespace-nowrap tabular-nums`}>
                   {typeof match.score === "number" ? match.score.toFixed(4) : "—"}
                 </td>
               </tr>
