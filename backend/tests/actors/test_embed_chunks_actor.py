@@ -226,13 +226,13 @@ def test_batch_payloads_reference_correct_chunks() -> None:
     ]
 
 
-# --- chunk status + target finalization ---
+# --- chunk status + pipeline-document finalization ---
 
 
-def test_marks_embedded_chunks_and_attempts_target_finalization() -> None:
-    # Chunk-status writes and target finalization are unconditional (not
-    # gated behind pipeline_id) — the target's own status machine must stay
-    # correct even for direct/untracked embed calls.
+def test_marks_embedded_chunks_without_pipeline_scope() -> None:
+    # Marking chunks embedded is unconditional so a direct/untracked embed call
+    # still leaves chunk status correct. Finalization, however, is inherently
+    # pipeline-scoped and is skipped when there is no pipeline.
     doc_id = uuid.uuid4()
     chunks = _make_chunks(2, doc_id)
 
@@ -240,7 +240,27 @@ def test_marks_embedded_chunks_and_attempts_target_finalization() -> None:
 
     uow = uow_of(store)
     uow.mark_chunks_embedded.assert_called_once_with([c.id for c in chunks])
-    uow.finalize_target_if_all_chunks_embedded.assert_called_once_with(doc_id)
+    uow.finalize_pipeline_document_if_all_chunks_embedded.assert_not_called()
+
+
+def test_finalizes_only_this_pipelines_document_row() -> None:
+    """Finalization is scoped to (pipeline, document).
+
+    Another pipeline's un-embedded chunks for the same canonical document must
+    never hold this pipeline back, and this pipeline must never finalize
+    another's row.
+    """
+    doc_id = uuid.uuid4()
+    pipeline_id = uuid.uuid4()
+    chunks = _make_chunks(2, doc_id)
+
+    store, _, _ = _call(chunks=chunks, document_id=doc_id, pipeline_id=str(pipeline_id))
+
+    uow = uow_of(store)
+    uow.mark_chunks_embedded.assert_called_once_with([c.id for c in chunks])
+    uow.finalize_pipeline_document_if_all_chunks_embedded.assert_called_once_with(
+        pipeline_id=pipeline_id, document_id=doc_id
+    )
 
 
 def test_empty_chunk_list_skips_marking_and_finalizing() -> None:
@@ -324,3 +344,46 @@ def test_redelivered_batch_does_not_double_count() -> None:
     )
 
     uow.increment_embeddings_completed.assert_not_called()
+
+
+# --- redelivery / idempotency ---
+
+
+def test_already_embedded_chunks_are_not_re_encoded() -> None:
+    """A redelivered batch must not pay to embed what is already embedded.
+
+    Publishes are at-least-once, so a publish retried after a broker connection
+    reset can deliver a batch twice. Only the still-pending chunks should reach
+    the model.
+    """
+    doc_id = uuid.uuid4()
+    chunks = _make_chunks(4, doc_id)
+    for chunk in chunks[:3]:
+        chunk.status = "embedded"
+
+    _, vector_store, model = _call(chunks=chunks, document_id=doc_id)
+
+    encoded = [text for call in model.encode.call_args_list for text in call.args[0]]
+    assert encoded == [chunks[3].text]
+    upserted = [
+        i for call in vector_store.upsert.call_args_list for i in call.kwargs["ids"]
+    ]
+    assert upserted == [str(chunks[3].id)]
+
+
+def test_fully_embedded_batch_skips_the_model_entirely() -> None:
+    # The duplicate-delivery case: nothing left to do, but the finalize/outbox
+    # tail still runs so a first delivery that died after upserting can settle.
+    doc_id = uuid.uuid4()
+    pipeline_id = str(uuid.uuid4())
+    chunks = _make_chunks(3, doc_id)
+    for chunk in chunks:
+        chunk.status = "embedded"
+
+    store, vector_store, model = _call(
+        chunks=chunks, document_id=doc_id, pipeline_id=pipeline_id
+    )
+
+    model.encode.assert_not_called()
+    vector_store.upsert.assert_not_called()
+    uow_of(store).mark_chunks_embedded.assert_called_once_with([c.id for c in chunks])

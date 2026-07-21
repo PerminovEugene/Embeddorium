@@ -182,7 +182,7 @@ def test_local_file_saves_fetch_and_enqueues_filter(
 ) -> None:
     import backend.shared.pipeline.source_files as sf
 
-    monkeypatch.setattr(sf, "PIPELINE_RUNS_DIR", tmp_path)
+    monkeypatch.setattr(sf, "DATASETS_DIR", tmp_path)
 
     file_path = tmp_path / "501012020001.xml"
     content = "<doc><pealkiri>Sample Document</pealkiri></doc>"

@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock, patch
+
 import pytest
 
+from backend.plugins.provider_types.ollama.model_types.embedding import (
+    OllamaEmbedding,
+)
+from backend.plugins.provider_types.openai.model_types.embedding import (
+    OpenAIEmbedding,
+)
 from backend.plugins.provider_types.registry import (
     build_embed_client,
     list_provider_type_configs,
+    resolve_embed_dimension,
     resolve_embed_target,
     resolve_rerank_target,
     validate_provider,
@@ -130,3 +139,76 @@ def test_openai_resolves_connection_settings() -> None:
     assert target.model == "embed-v1"
     assert target.base_url == "https://example.test/v1"
     assert target.api_key == "secret"
+
+
+# --- vector dimension ------------------------------------------------------
+#
+# The handler owns its own dimension: it is what names a run's collection, so a
+# model of a different size never lands in an existing collection it cannot fit.
+
+
+def test_mock_reports_its_configured_dimension() -> None:
+    """ "mock" names no vector space, so only mock_dim distinguishes two of them."""
+    assert resolve_embed_dimension("mock", "embedding", {"mock_dim": 1024}) == 1024
+    assert resolve_embed_dimension("mock", "embedding", {"mock_dim": 4096}) == 4096
+
+
+def test_mock_falls_back_to_its_field_default() -> None:
+    assert resolve_embed_dimension("mock", "embedding", {}) is not None
+
+
+# The remote handlers are patched at their own class, not at ModelTypeHandler:
+# each overrides build_embed_client, so a base-class patch would not intercept
+# them and the test would embed against a real server.
+_REMOTE_HANDLERS = [
+    (
+        "ollama",
+        OllamaEmbedding,
+        {"model_name": "bge-m3"},
+    ),
+    (
+        "openai",
+        OpenAIEmbedding,
+        {"url": "https://x.test", "model_name": "embed-v1"},
+    ),
+]
+
+
+@pytest.mark.parametrize(("provider_type", "handler_cls", "config"), _REMOTE_HANDLERS)
+def test_remote_providers_measure_the_model(provider_type, handler_cls, config) -> None:
+    """The size comes from the model itself, not from its name.
+
+    An Ollama tag can be re-pulled onto a different model and an
+    OpenAI-compatible server can serve several sizes under one name, so the
+    dimension that ends up in the collection name has to be measured.
+    """
+    client = MagicMock()
+    client.get_embedding_dimension.return_value = 1024
+
+    with patch.object(handler_cls, "build_embed_client", return_value=client) as build:
+        assert resolve_embed_dimension(provider_type, "embedding", config) == 1024
+
+    build.assert_called_once()
+
+
+@pytest.mark.parametrize(("provider_type", "handler_cls", "config"), _REMOTE_HANDLERS)
+def test_an_unreachable_provider_raises_rather_than_guessing(
+    provider_type, handler_cls, config
+) -> None:
+    """A guessed size would name a second collection for one model's vectors."""
+    client = MagicMock()
+    client.get_embedding_dimension.side_effect = ConnectionError("provider down")
+
+    with patch.object(handler_cls, "build_embed_client", return_value=client):
+        with pytest.raises(ConnectionError):
+            resolve_embed_dimension(provider_type, "embedding", config)
+
+
+def test_resolve_embed_dimension_rejects_unknown_type() -> None:
+    with pytest.raises(ValueError, match="Unknown provider type"):
+        resolve_embed_dimension("legacy_type", "embedding", {})
+
+
+def test_a_reranker_capability_has_no_embedding_dimension() -> None:
+    with pytest.raises(NotImplementedError, match="does not support embedding"):
+        resolve_embed_dimension("ollama", "cross-encoder", {})

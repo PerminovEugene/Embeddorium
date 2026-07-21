@@ -263,6 +263,29 @@ class ModelTypeHandler(ABC):
             f"Model type {self.config.model_type!r} does not support embedding"
         )
 
+    def embedding_dimension(self) -> int:
+        """The vector size this model produces.
+
+        The handler is the source of truth for its own dimension, and every
+        embedding client already knows how to answer: the mock returns its
+        configured ``mock_dim``, while the remote clients probe their server once
+        and cache the result. So the default implementation simply asks the
+        client, and no embedding handler needs to override it.
+
+        This is deliberately *measured* rather than inferred from the model name.
+        A name is not a reliable proxy for a vector space: an Ollama tag can be
+        re-pulled to point at a different model, and OpenAI-compatible servers
+        serve several sizes under one name. Since the dimension goes into the
+        collection name, taking it from the model itself is what stops two
+        different vector spaces from ever landing in one collection.
+
+        Raises whatever the client raises when the provider cannot be reached —
+        callers must treat that as a hard failure rather than falling back, since
+        a guessed dimension would produce a *differently named* collection and
+        silently split one model's vectors across two.
+        """
+        return self.build_embed_client().get_embedding_dimension()
+
     def build_embed_client(self) -> EmbedClient:
         """Build the embed client this model type embeds with.
 

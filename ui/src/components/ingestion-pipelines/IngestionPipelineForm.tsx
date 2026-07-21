@@ -1,29 +1,28 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Field from "../common/Field";
 import TextInput from "../common/TextInput";
-import Select from "../common/Select";
-import Checkbox from "../common/Checkbox";
 import MultiSelectDropdown from "../common/MultiSelectDropdown";
-import { Provider } from "../providers/types";
-import { Dataset, DatasetSourceType } from "../datasets/types";
+import ActorSection from "../actor-settings/ActorSection";
+import { providerOptions } from "../actor-settings/SettingControl";
 import {
+  ActorConfigMap,
   ActorDef,
-  DEFAULT_CHUNKER,
+  ActorSettings,
   SettingField,
+  SettingValue,
+} from "../actor-settings/types";
+import { Provider } from "../providers/types";
+import { Dataset, DatasetSourceType, isIndexable } from "../datasets/types";
+import {
+  DEFAULT_CHUNKER,
   chunkDocumentFields,
   chunkerRestrictions,
   embedChunksFields,
-  isPluginActor,
-  pluginActorFields,
-  providerOptions,
-  resolveActorChain,
+  indexingActorChain,
 } from "./actors";
 import {
-  ActorConfigMap,
-  ActorSettings,
   IngestionPipeline,
   IngestionPipelineFormValues,
-  SettingValue,
 } from "./types";
 
 interface IngestionPipelineFormProps {
@@ -107,8 +106,9 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
     });
   }, [pipeline, providers, disabled]);
 
-  // Source types of the selected datasets — drives both which actors are in
-  // the chain and which strategy (web/local) a plugin actor's fields come from.
+  // Source types of the selected datasets. Indexing itself doesn't vary by
+  // source type (it reads canonical documents either way), but the form still
+  // refuses to mix web and local datasets in one pipeline.
   const sourceTypes = useMemo<Set<DatasetSourceType>>(() => {
     const types = new Set<DatasetSourceType>();
     for (const id of values.datasetIds) {
@@ -118,11 +118,20 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
     return types;
   }, [values.datasetIds, datasets]);
 
-  // The actor chain is derived from the source types of the selected datasets.
-  const actorChain = useMemo<ActorDef[]>(
-    () => resolveActorChain(sourceTypes),
-    [sourceTypes]
+  // Datasets that are selected but not prepared. Launching such a pipeline is
+  // rejected by the server (409), so warn at configure time rather than letting
+  // the user discover it on launch.
+  const unpreparedNames = useMemo<string[]>(
+    () =>
+      values.datasetIds
+        .map((id) => datasets.find((d) => d.id === id))
+        .filter((d): d is Dataset => d != null && !isIndexable(d))
+        .map((d) => d.name),
+    [values.datasetIds, datasets]
   );
+
+  // Indexing actors only; preparation actors are configured on the dataset.
+  const actorChain = useMemo<ActorDef[]>(() => indexingActorChain(), []);
 
   // Currently-selected chunker (defaults to the backend default). Drives which
   // dynamic settings fields the chunk_document actor renders.
@@ -132,10 +141,9 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
 
   // Actor settings are discovered at runtime, so replace each actor's static
   // (empty) settings with its resolved fields: chunk_document gets the chunker
-  // picker + the selected chunker's fields; every other plugin-backed actor
-  // gets its strategy's fields from GET /actor-configs. Non-plugin actors pass
-  // through unchanged. Used for both rendering and submit so the persisted
-  // payload matches exactly what's shown.
+  // picker + the selected chunker's fields, embed_chunks its plugin-declared
+  // provider field. Non-plugin actors pass through unchanged. Used for both
+  // rendering and submit so the persisted payload matches exactly what's shown.
   const resolvedChain = useMemo<ActorDef[]>(
     () =>
       actorChain.map((actor) => {
@@ -150,15 +158,9 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
         if (actor.key === "embed_chunks") {
           return { ...actor, settings: embedChunksFields(actorConfigs) };
         }
-        if (isPluginActor(actor.key)) {
-          return {
-            ...actor,
-            settings: pluginActorFields(actorConfigs, actor.key, sourceTypes),
-          };
-        }
         return actor;
       }),
-    [actorChain, selectedChunker, actorConfigs, sourceTypes]
+    [actorChain, selectedChunker, actorConfigs]
   );
 
   const getSetting = (actorKey: string, field: SettingField): SettingValue =>
@@ -243,29 +245,35 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
         )}
       </Field>
 
-      {/* Actor config — the chain is selected from the datasets' source types. */}
+      {/* A pipeline indexes a prepared corpus; launching against an unprepared
+          dataset is rejected server-side, so surface it while configuring. */}
+      {!disabled && unpreparedNames.length > 0 && (
+        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+          Not prepared yet: {unpreparedNames.join(", ")}. Prepare
+          {unpreparedNames.length > 1 ? " these datasets" : " this dataset"} on
+          the Datasets page before launching — indexing reads the parsed
+          documents preparation produces.
+        </p>
+      )}
+
+      {/* Indexing actors. Source fetching and parsing are configured on the
+          dataset itself, so they are not part of this chain. */}
       <div className="flex flex-col gap-3">
         <h4 className="text-emd-text font-semibold text-sm uppercase tracking-wide">
-          Pipeline actors
+          Indexing actors
         </h4>
-        {resolvedChain.length === 0 ? (
-          <p className="text-emd-placeholder text-sm">
-            Select at least one dataset to configure its actor chain.
-          </p>
-        ) : (
-          resolvedChain.map((actor) => (
-            <ActorSection
-              key={actor.key}
-              actor={actor}
-              providers={providers}
-              disabled={disabled}
-              getSetting={(field) => getSetting(actor.key, field)}
-              setSetting={(field, value) =>
-                setSetting(actor.key, field.key, value)
-              }
-            />
-          ))
-        )}
+        {resolvedChain.map((actor) => (
+          <ActorSection
+            key={actor.key}
+            actor={actor}
+            providers={providers}
+            disabled={disabled}
+            getSetting={(field) => getSetting(actor.key, field)}
+            setSetting={(field, value) =>
+              setSetting(actor.key, field.key, value)
+            }
+          />
+        ))}
       </div>
 
       {/* Existing pipelines are read-only, so the action row is create-only. */}
@@ -292,166 +300,6 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
         </div>
       )}
     </form>
-  );
-};
-
-// A single actor's collapsible config block. Settings are mock for now.
-interface ActorSectionProps {
-  actor: ActorDef;
-  // Available providers — passed through to SettingControl for "provider" fields.
-  providers: Provider[];
-  // When true the settings are shown read-only.
-  disabled?: boolean;
-  getSetting: (field: SettingField) => SettingValue;
-  setSetting: (field: SettingField, value: SettingValue) => void;
-}
-
-const ActorSection: React.FC<ActorSectionProps> = ({
-  actor,
-  providers,
-  disabled = false,
-  getSetting,
-  setSetting,
-}) => {
-  // Build a snapshot of current values for all fields so hidden predicates
-  // can inspect sibling field values (e.g. hide chunkSize when strategy=section).
-  const currentValues: Record<string, SettingValue> = Object.fromEntries(
-    actor.settings.map((f) => [f.key, getSetting(f)])
-  );
-
-  return (
-    <details
-      open
-      className="rounded-md border border-emd-border bg-white px-4 py-3"
-    >
-      <summary className="cursor-pointer font-mono text-sm font-semibold text-emd-primary">
-        {actor.name}
-      </summary>
-      <p className="text-xs text-emd-placeholder mt-1 mb-3">{actor.description}</p>
-      {actor.note && (
-        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-3">
-          {actor.note}
-        </p>
-      )}
-      <div className="flex flex-col gap-3">
-        {actor.settings
-          .filter((field) => !field.hidden?.(currentValues))
-          .map((field) => (
-            <SettingControl
-              key={field.key}
-              field={field}
-              value={getSetting(field)}
-              providers={providers}
-              disabled={disabled}
-              onChange={(value) => setSetting(field, value)}
-            />
-          ))}
-      </div>
-    </details>
-  );
-};
-
-// Renders the right control for a single setting field.
-interface SettingControlProps {
-  field: SettingField;
-  value: SettingValue;
-  // Providers list, needed to build options for "provider" type fields.
-  providers: Provider[];
-  // When true the control is shown read-only.
-  disabled?: boolean;
-  onChange: (value: SettingValue) => void;
-}
-
-const SettingControl: React.FC<SettingControlProps> = ({
-  field,
-  value,
-  providers,
-  disabled = false,
-  onChange,
-}) => {
-  const id = `setting-${field.key}`;
-
-  if (field.type === "checkbox") {
-    return (
-      <div className="flex flex-col gap-1">
-        <Checkbox
-          label={field.label}
-          checked={Boolean(value)}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.checked)}
-        />
-        {field.description && (
-          <span className="text-xs text-emd-placeholder">
-            {field.description}
-          </span>
-        )}
-      </div>
-    );
-  }
-
-  if (field.type === "provider") {
-    // Options are resolved at render time from the live providers list.
-    // Only embedding providers are relevant here.
-    const opts = providerOptions(providers);
-    return (
-      <Field label={field.label} htmlFor={id} description={field.description}>
-        <Select
-          id={id}
-          options={
-            opts.length > 0
-              ? // Lead with an explicit empty placeholder so the default ""
-                // value renders as "unselected" instead of silently showing
-                // (but not selecting) the first provider.
-                [{ value: "", label: "Select an embedding provider…" }, ...opts]
-              : [{ value: "", label: "No embedding providers yet — create one first." }]
-          }
-          value={String(value)}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </Field>
-    );
-  }
-
-  if (field.type === "select") {
-    return (
-      <Field label={field.label} htmlFor={id} description={field.description}>
-        <Select
-          id={id}
-          options={field.options}
-          value={String(value)}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </Field>
-    );
-  }
-
-  if (field.type === "number") {
-    return (
-      <Field label={field.label} htmlFor={id} description={field.description}>
-        <TextInput
-          id={id}
-          type="number"
-          min={field.min}
-          value={Number(value)}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.valueAsNumber)}
-        />
-      </Field>
-    );
-  }
-
-  return (
-    <Field label={field.label} htmlFor={id} description={field.description}>
-      <TextInput
-        id={id}
-        placeholder={field.placeholder}
-        value={String(value)}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </Field>
   );
 };
 

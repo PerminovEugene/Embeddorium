@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterable, List, Optional
 
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import Engine
@@ -13,23 +13,19 @@ from backend.shared.models.crawl_target import (
     CrawlTargetStatus,
     TERMINAL_OR_ACTIVE_STATUSES,
 )
-from backend.shared.storage.sql.models.chunk import DocumentChunkORM
 from backend.shared.storage.sql.models.crawl_target import CrawlTargetORM
 
-# Statuses from which a target will never again change the run's embed
-# progress: either no further embed batch will ever be scheduled for it
-# (skipped/failed), or — PROCESSED only — every chunk it ever scheduled has
-# already been embedded (see UnitOfWork.finalize_target_if_all_chunks_embedded,
-# the only place that sets PROCESSED for a target with chunks). EMBEDDING is
-# deliberately excluded: a target there has already had its batches scheduled
-# but is still waiting on embed_chunks to finish and finalize it, so
-# track_pipeline_status must keep treating it as active.
+# Statuses from which a target will never again produce Dataset-preparation
+# work: it either finished (PROCESSED — parsed and its discovered links
+# scheduled) or will never finish (skipped/failed). Crawl targets no longer
+# carry chunk/embed progress at all — that is pipeline-owned state on
+# pipeline_documents — so preparation terminality is purely about fetch/parse.
 #
-# This set is also deliberately narrower than TERMINAL_OR_ACTIVE_STATUSES
-# (which governs re-queue dedup): here FAILED_TRANSIENT/FAILED are counted as
-# terminal too, because track_pipeline_status only cares whether a target can
-# still *produce* work, not whether the frontier manager would re-queue it.
-_EMBEDDING_TERMINAL_STATUSES = frozenset(
+# This set is deliberately narrower than TERMINAL_OR_ACTIVE_STATUSES (which
+# governs re-queue dedup): here FAILED_TRANSIENT/FAILED count as terminal too,
+# because track_dataset_preparation only cares whether a target can still
+# *produce* work, not whether the frontier manager would re-queue it.
+_PREPARATION_TERMINAL_STATUSES = frozenset(
     {
         CrawlTargetStatus.PROCESSED,
         CrawlTargetStatus.SKIPPED,
@@ -181,30 +177,64 @@ class CrawlTargetRepository:
         self,
         normalized_url: str,
         *,
-        pipeline_id: Optional[uuid.UUID] = None,
+        dataset_id: Optional[uuid.UUID] = None,
     ) -> Optional[CrawlTarget]:
-        """Return an existing active target for this (pipeline, URL) pair, or None.
+        """Return an existing active target for this (dataset, URL) pair, or None.
 
-        Dedup is scoped to ``pipeline_id`` so that different pipeline runs may
-        re-process the same source URL independently.  Within a single run the
-        same source is still processed only once.
+        Dedup is scoped to ``dataset_id``: sources belong to a Dataset, so within
+        one Dataset a source is prepared exactly once, and different Datasets may
+        cover the same URL independently. Crucially, dedup is *not* scoped to a
+        pipeline any more — preparing once is the whole point of the Dataset
+        boundary, and pipelines never fetch.
 
         Transient failures (and the legacy ``FAILED``) are treated as
         re-queueable, so they are excluded; everything else (including permanent
         failures and skips) counts as "active" and blocks re-queueing.
 
-        A NULL ``pipeline_id`` (legacy rows) will never match a call that
-        supplies a non-None ``pipeline_id``, so old rows never block new runs.
+        A NULL ``dataset_id`` (pre-split rows) never matches a call supplying a
+        non-None ``dataset_id``, so old rows never block new preparations.
         """
         active = [str(s) for s in TERMINAL_OR_ACTIVE_STATUSES]
         with Session(self.engine) as session:
             stmt = select(CrawlTargetORM).where(
-                CrawlTargetORM.pipeline_id == pipeline_id,
+                CrawlTargetORM.dataset_id == dataset_id,
                 CrawlTargetORM.normalized_url == normalized_url,
                 CrawlTargetORM.status.in_(active),
             )
             orm = session.scalars(stmt).first()
             return _to_crawl_target(orm) if orm else None
+
+    def count_active_for_dataset(self, dataset_id: uuid.UUID) -> int:
+        """Count targets for *dataset_id* that can still produce preparation work.
+
+        ``track_dataset_preparation`` waits for this to reach zero before marking
+        the Dataset prepared: a target still in e.g. ``fetching`` or ``parsing``
+        may yet produce a canonical document or enqueue more frontier entries.
+        """
+        terminal = [str(s) for s in _PREPARATION_TERMINAL_STATUSES]
+        with Session(self.engine) as session:
+            stmt = select(func.count(CrawlTargetORM.id)).where(
+                CrawlTargetORM.dataset_id == dataset_id,
+                CrawlTargetORM.status.notin_(terminal),
+            )
+            return int(session.scalar(stmt) or 0)
+
+    def count_failed_for_dataset(self, dataset_id: uuid.UUID) -> int:
+        """Count targets for *dataset_id* that failed permanently.
+
+        A non-zero count is what turns a finished preparation into
+        ``prepared_with_errors`` rather than ``prepared``.
+        """
+        failed = [
+            str(CrawlTargetStatus.FAILED_PERMANENT),
+            str(CrawlTargetStatus.FAILED),
+        ]
+        with Session(self.engine) as session:
+            stmt = select(func.count(CrawlTargetORM.id)).where(
+                CrawlTargetORM.dataset_id == dataset_id,
+                CrawlTargetORM.status.in_(failed),
+            )
+            return int(session.scalar(stmt) or 0)
 
     def get_by_normalized_url(self, normalized_url: str) -> Optional[CrawlTarget]:
         with Session(self.engine) as session:
@@ -223,63 +253,34 @@ class CrawlTargetRepository:
             )
             return [_to_crawl_target(orm) for orm in session.scalars(stmt).all()]
 
-    def count_by_pipeline(self, pipeline_id: uuid.UUID) -> int:
-        """Total number of ``crawl_targets`` rows belonging to *pipeline_id*."""
+    def count_by_dataset(self, dataset_id: uuid.UUID) -> int:
+        """Total number of ``crawl_targets`` rows belonging to *dataset_id*."""
         with Session(self.engine) as session:
             stmt = select(func.count(CrawlTargetORM.id)).where(
-                CrawlTargetORM.pipeline_id == pipeline_id,
+                CrawlTargetORM.dataset_id == dataset_id,
             )
             return int(session.scalar(stmt) or 0)
 
-    def list_by_pipeline(
+    def list_by_dataset(
         self,
-        pipeline_id: uuid.UUID,
+        dataset_id: uuid.UUID,
         *,
         limit: int,
         offset: int,
-    ) -> List[Tuple[CrawlTarget, int]]:
-        """Return a paginated page of targets for *pipeline_id*, oldest first.
+    ) -> List[CrawlTarget]:
+        """Return a paginated page of preparation targets, oldest first.
 
-        Each element is a ``(CrawlTarget, chunk_count)`` tuple. The chunk count
-        is computed in a single LEFT JOIN against ``document_chunks`` (keyed on
-        ``document_id``) so the method never issues N+1 queries. Targets whose
-        ``document_id`` is NULL produce a chunk count of 0.
-
-        Ordering by ``created_at ASC`` gives a stable, deterministic page order
-        that reflects the sequence in which the frontier discovered URLs.
+        Unlike :meth:`list_by_pipeline` this carries no chunk count: chunks are
+        produced by pipeline indexing, not by preparation, so a preparation
+        target has nothing to count. Ordering by ``created_at ASC`` reflects the
+        sequence in which the frontier discovered sources.
         """
         stmt = (
-            select(
-                CrawlTargetORM,
-                func.count(DocumentChunkORM.id).label("chunk_count"),
-            )
-            .outerjoin(
-                DocumentChunkORM,
-                CrawlTargetORM.document_id == DocumentChunkORM.document_id,
-            )
-            .where(CrawlTargetORM.pipeline_id == pipeline_id)
-            .group_by(CrawlTargetORM.id)
+            select(CrawlTargetORM)
+            .where(CrawlTargetORM.dataset_id == dataset_id)
             .order_by(CrawlTargetORM.created_at.asc())
             .limit(limit)
             .offset(offset)
         )
         with Session(self.engine) as session:
-            rows = session.execute(stmt).all()
-            return [(_to_crawl_target(row[0]), int(row[1])) for row in rows]
-
-    def count_active_for_pipeline(self, pipeline_id: uuid.UUID) -> int:
-        """Count targets for *pipeline_id* that can still produce embed work.
-
-        "Active" means not yet in one of ``_EMBEDDING_TERMINAL_STATUSES`` — a
-        target sitting in e.g. ``chunked`` or ``scheduling`` may still cause
-        ``schedule_embeddings`` to emit more batches, so ``track_pipeline_status``
-        must wait for this to reach zero before it can safely compare the
-        embed counters.
-        """
-        terminal = [str(s) for s in _EMBEDDING_TERMINAL_STATUSES]
-        with Session(self.engine) as session:
-            stmt = select(func.count(CrawlTargetORM.id)).where(
-                CrawlTargetORM.pipeline_id == pipeline_id,
-                CrawlTargetORM.status.notin_(terminal),
-            )
-            return int(session.scalar(stmt) or 0)
+            return [_to_crawl_target(orm) for orm in session.scalars(stmt).all()]

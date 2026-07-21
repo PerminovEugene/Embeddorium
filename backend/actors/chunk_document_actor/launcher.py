@@ -99,21 +99,17 @@ def _load_chunk_settings(pipeline_id: Optional[str]) -> Tuple[str, dict]:
     actor_name=CHUNK_DOCUMENT_ACTOR,
     max_retries=3,
 )
-def chunk_document(
-    *, crawl_target_id: str, pipeline_id: Optional[str] = None
-) -> None:
-    target = sql_store.crawl_targets.get(uuid.UUID(crawl_target_id))
-    log_dir = target.log_dir if target is not None else None
-
+def chunk_document(*, document_id: str, pipeline_id: str) -> None:
     # Chunker + its settings come from this run's recorded pipeline_run
     # actor_configs, not global config, so the run is honored even if env
     # config changes later.
     chunker_name, chunker_settings = _load_chunk_settings(pipeline_id)
     chunker = _chunker_for(chunker_name, chunker_settings)
 
-    with log_to(log_dir, pipeline_id=pipeline_id):
+    # Indexing is not tied to any crawl target, so logs go to this run's root.
+    with log_to(None, pipeline_id=pipeline_id):
         _chunk_document(
-            crawl_target_id=crawl_target_id,
+            document_id=document_id,
             pipeline_id=pipeline_id,
             store=sql_store,
             chunker=chunker,

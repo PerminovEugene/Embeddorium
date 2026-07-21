@@ -41,14 +41,14 @@ sql_store = SqlStore(
     max_retries=3,
 )
 def schedule_discovered_links(
-    *, crawl_target_id: str, pipeline_id: Optional[str] = None
+    *, crawl_target_id: str, dataset_id: Optional[str] = None
 ) -> None:
     target = sql_store.crawl_targets.get(uuid.UUID(crawl_target_id))
     log_dir = target.log_dir if target is not None else None
 
-    with log_to(log_dir, pipeline_id=pipeline_id):
+    with log_to(log_dir):
         _schedule_discovered_links(
             crawl_target_id=crawl_target_id,
-            pipeline_id=pipeline_id,
+            dataset_id=dataset_id,
             store=sql_store,
         )

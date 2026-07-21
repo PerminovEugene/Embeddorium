@@ -7,7 +7,10 @@ import pytest
 
 import backend.actors.parse_source_actor.handler as _parse_handler
 from backend.actors.parse_source_actor import parse_source
-from backend.shared.clients.queue.queue_names import CHUNK_DOCUMENT_QUEUE
+from backend.shared.clients.queue.queue_names import (
+    CHUNK_DOCUMENT_QUEUE,
+    SCHEDULE_DISCOVERED_LINKS_QUEUE,
+)
 from backend.shared.models import CrawlTargetStatus, Document, SourceFetch
 from backend.tests.actors.pipeline_helpers import (
     make_store,
@@ -98,10 +101,12 @@ def test_filtered_target_is_acquired_for_the_file_chain(tmp_path: Path, monkeypa
     assert uow.set_status.call_args.args[1] == CrawlTargetStatus.PARSED
 
 
-def test_happy_path_saves_document_and_enqueues_chunk(tmp_path: Path, monkeypatch):
+def test_happy_path_saves_document_and_does_not_enqueue_chunk(
+    tmp_path: Path, monkeypatch
+):
     import backend.shared.pipeline.source_files as sf
 
-    monkeypatch.setattr(sf, "PIPELINE_RUNS_DIR", tmp_path)
+    monkeypatch.setattr(sf, "DATASETS_DIR", tmp_path)
     monkeypatch.setattr(
         _parse_handler, "read_source_file", lambda p: "Some statute text."
     )
@@ -122,12 +127,56 @@ def test_happy_path_saves_document_and_enqueues_chunk(tmp_path: Path, monkeypatc
     assert saved_doc.language == "unknown"
     assert saved_doc.text_hash
     assert saved_doc.text_path is not None
-    assert (tmp_path / saved_doc.text_path).read_text(encoding="utf-8") == "Some statute text."
+    assert (tmp_path / saved_doc.text_path).read_text(
+        encoding="utf-8"
+    ) == "Some statute text."
 
     uow.set_status.assert_called_once()
     assert uow.set_status.call_args.args[1] == CrawlTargetStatus.PARSED
     assert uow.set_status.call_args.kwargs["document_id"] == doc_id
 
-    chunk_events = outbox_for_queue(uow, CHUNK_DOCUMENT_QUEUE)
-    assert len(chunk_events) == 1
-    assert chunk_events[0].dedup_key == f"chunk:{target.id}"
+    # Parsing must NOT start chunking: chunking belongs to a pipeline's
+    # indexing workflow, triggered separately once the Dataset is prepared.
+    # This is what lets one prepared corpus back many pipelines.
+    assert outbox_for_queue(uow, CHUNK_DOCUMENT_QUEUE) == []
+
+    # Preparation continues with discovered-link processing only.
+    links_events = outbox_for_queue(uow, SCHEDULE_DISCOVERED_LINKS_QUEUE)
+    assert len(links_events) == 1
+    assert links_events[0].dedup_key == f"sched_links:{target.id}"
+
+    # Discovered-link extraction is now a parse-time (Dataset-preparation)
+    # concern: it runs with no chunker involved.
+    uow.upsert_discovered_links.assert_called_once()
+
+
+def test_parse_extracts_discovered_links_without_a_chunker(tmp_path: Path, monkeypatch):
+    """Discovered-link processing works from the canonical parsed text alone —
+    no chunker participates. Links are keyed to the document, not a chunk."""
+    import backend.shared.pipeline.source_files as sf
+
+    monkeypatch.setattr(sf, "DATASETS_DIR", tmp_path)
+    monkeypatch.setattr(
+        _parse_handler,
+        "read_source_file",
+        lambda p: "See [Decl](https://emta.ee/decl) and [Dup](https://emta.ee/decl)",
+    )
+
+    target = make_target(status=CrawlTargetStatus.FETCHED)
+    store = make_store(acquired=target)
+    store.source_fetches.get_by_crawl_target.return_value = _fetch(target.id)
+    doc_id = uuid.uuid4()
+    uow = uow_of(store)
+    uow.upsert_document.return_value = Document(
+        id=doc_id, source_url=target.original_url
+    )
+
+    parse_source(crawl_target_id=str(target.id), store=store)
+
+    links = uow.upsert_discovered_links.call_args.args[0]
+    assert links, "parse must extract links from the canonical parsed text"
+    # Links are keyed to the canonical document, never to a pipeline chunk
+    # (dedup by (source_document_id, normalized_url) is the UnitOfWork's job).
+    assert all(link.source_document_id == doc_id for link in links)
+    assert all(link.source_chunk_id is None for link in links)
+    assert {link.normalized_url for link in links} == {"https://emta.ee/decl"}

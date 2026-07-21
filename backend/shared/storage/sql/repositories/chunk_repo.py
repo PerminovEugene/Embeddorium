@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from backend.shared.models import DocumentChunk
 from backend.shared.storage.sql.model_to_dto import _to_chunk, _to_document
 from backend.shared.storage.sql.models.chunk import DocumentChunkORM
-from backend.shared.storage.sql.models.crawl_target import CrawlTargetORM
+from backend.shared.storage.sql.models.document import DocumentORM
 
 
 class ChunkRepository:
@@ -102,6 +102,44 @@ class ChunkRepository:
             )
             return [_to_chunk(orm) for orm in session.scalars(statement).all()]
 
+    def list_by_document_for_pipeline(
+        self, document_id: uuid.UUID, pipeline_id: uuid.UUID
+    ) -> list[DocumentChunk]:
+        """Chunks one pipeline produced for one canonical Dataset document.
+
+        Chunks are pipeline-owned, so indexing stages must always scope by
+        ``pipeline_id``: another pipeline's chunks for the same document are a
+        separate, independent set and must never be embedded, counted, or
+        finalized as part of this pipeline's run.
+        """
+        with Session(self.engine) as session:
+            statement = (
+                select(DocumentChunkORM)
+                .where(
+                    DocumentChunkORM.document_id == document_id,
+                    DocumentChunkORM.pipeline_id == pipeline_id,
+                )
+                .order_by(DocumentChunkORM.chunk_index)
+            )
+            return [_to_chunk(orm) for orm in session.scalars(statement).all()]
+
+    def list_ids_by_dataset(self, dataset_id: uuid.UUID) -> list[uuid.UUID]:
+        """Every chunk id derived from *dataset_id*'s canonical documents.
+
+        Chunks are pipeline-owned but are reached through the Dataset's
+        documents, so this spans **all** pipelines that indexed the Dataset —
+        which is exactly the set that becomes orphaned when the corpus is
+        re-prepared. Ids only: the caller uses them as Qdrant point ids, and
+        loading chunk text for a corpus-sized delete would be pointless I/O.
+        """
+        stmt = (
+            select(DocumentChunkORM.id)
+            .join(DocumentORM, DocumentORM.id == DocumentChunkORM.document_id)
+            .where(DocumentORM.dataset_id == dataset_id)
+        )
+        with Session(self.engine) as session:
+            return list(session.scalars(stmt).all())
+
     def get_many(self, chunk_ids: list[uuid.UUID]) -> list[DocumentChunk]:
         if not chunk_ids:
             return []
@@ -128,16 +166,19 @@ class ChunkRepository:
             return result
 
     def status_counts_for_pipeline(self, pipeline_id: uuid.UUID) -> dict[str, int]:
-        """Aggregate chunk-status counts across every target in *pipeline_id*.
+        """Aggregate chunk-status counts for the chunks written by *pipeline_id*.
 
-        Joins ``document_chunks`` to ``crawl_targets`` on ``document_id`` and
-        groups by ``status`` in a single query, rather than maintaining a
-        mutable counter column — the same "derive it from a join" approach
-        ``CrawlTargetRepository.list_by_pipeline`` already uses for its
-        per-target ``chunk_count``. This keeps the numbers always consistent
-        with the live chunk table (no separate counter to keep in sync as
-        chunks are re-chunked/re-embedded) at the cost of one aggregate query
-        per read, which is cheap relative to a pipeline's write volume.
+        Groups ``document_chunks`` by ``status`` in a single query, rather than
+        maintaining a mutable counter column. This keeps the numbers always
+        consistent with the live chunk table (no separate counter to keep in
+        sync as chunks are re-chunked/re-embedded) at the cost of one aggregate
+        query per read, which is cheap relative to a pipeline's write volume.
+
+        Scoped via ``document_chunks.pipeline_id``, which the chunk actor
+        stamps on every row it writes. Do not scope this through
+        ``crawl_targets`` instead: crawl targets are created during dataset
+        preparation, which happens before any run exists, so their
+        ``pipeline_id`` is NULL and joining through them counts nothing.
 
         Returns a dict keyed by ``document_chunks.status`` (e.g.
         ``{"pending": 3, "embedded": 12}``); a status with zero matching
@@ -145,11 +186,7 @@ class ChunkRepository:
         """
         stmt = (
             select(DocumentChunkORM.status, func.count(DocumentChunkORM.id))
-            .join(
-                CrawlTargetORM,
-                CrawlTargetORM.document_id == DocumentChunkORM.document_id,
-            )
-            .where(CrawlTargetORM.pipeline_id == pipeline_id)
+            .where(DocumentChunkORM.pipeline_id == pipeline_id)
             .group_by(DocumentChunkORM.status)
         )
         with Session(self.engine) as session:

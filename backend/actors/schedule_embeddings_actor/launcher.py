@@ -1,8 +1,6 @@
 """Dramatiq launcher for the schedule_embeddings worker (pipeline stage 4)."""
 
 import logging
-import uuid
-from typing import Optional
 
 import dramatiq
 
@@ -40,15 +38,11 @@ sql_store = SqlStore(
     actor_name=SCHEDULE_EMBEDDINGS_ACTOR,
     max_retries=3,
 )
-def schedule_embeddings(
-    *, crawl_target_id: str, pipeline_id: Optional[str] = None
-) -> None:
-    target = sql_store.crawl_targets.get(uuid.UUID(crawl_target_id))
-    log_dir = target.log_dir if target is not None else None
-
-    with log_to(log_dir, pipeline_id=pipeline_id):
+def schedule_embeddings(*, document_id: str, pipeline_id: str) -> None:
+    # Indexing is not tied to any crawl target, so logs go to this run's root.
+    with log_to(None, pipeline_id=pipeline_id):
         _schedule_embeddings(
-            crawl_target_id=crawl_target_id,
+            document_id=document_id,
             pipeline_id=pipeline_id,
             store=sql_store,
         )

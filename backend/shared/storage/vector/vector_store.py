@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from qdrant_client import QdrantClient
@@ -6,13 +7,14 @@ from qdrant_client.models import (
     FieldCondition,
     Filter,
     MatchValue,
+    PointIdsList,
     PointStruct,
     VectorParams,
 )
 
 from backend.shared import config
 
-VECTOR_SIZE = 1536  # change to match your embedding model output dimension
+logger = logging.getLogger(__name__)
 
 # Maps the persisted similarity name (see VectorStoreSettings) to a Qdrant
 # distance, so a run's recorded similarity drives how its collection is created.
@@ -26,6 +28,17 @@ _SIMILARITY_TO_DISTANCE = {
 def similarity_to_distance(similarity: str) -> Distance:
     """Resolve a stored similarity name to a Qdrant ``Distance`` (default cosine)."""
     return _SIMILARITY_TO_DISTANCE.get(similarity, Distance.COSINE)
+
+
+class VectorDimensionMismatch(RuntimeError):
+    """An existing collection's dimension disagrees with the embedding model's.
+
+    Qdrant fixes a collection's vector size at creation time, so this is not
+    recoverable by retrying: either the collection was built by a different
+    model, or the run's provider config changed under it. Raised at
+    collection-setup time rather than letting the mismatch surface as an opaque
+    ``400 Vector dimension error`` from the first upsert.
+    """
 
 
 class VectorStore:
@@ -43,14 +56,50 @@ class VectorStore:
         self.collection = collection
 
     def create_collection(
-        self, vector_size: int = VECTOR_SIZE, distance: Distance = Distance.COSINE
+        self, vector_size: int, distance: Distance = Distance.COSINE
     ) -> None:
+        """Create the collection at *vector_size*, or verify an existing one matches.
+
+        ``vector_size`` is required and must come from the embedding model that
+        will actually write here (``EmbedClient.get_embedding_dimension``) —
+        there is no sensible default, since assuming one is precisely how a
+        collection ends up sized for a model other than the one indexing into
+        it.
+
+        A collection that already exists is *not* recreated (that would silently
+        drop every vector in it), but its dimension is checked: a disagreement
+        raises :class:`VectorDimensionMismatch` here, where the cause is still
+        visible, instead of failing later inside :meth:`upsert` with Qdrant's
+        bare ``expected dim`` error.
+        """
         existing = [c.name for c in self.client.get_collections().collections]
         if self.collection not in existing:
             self.client.create_collection(
                 collection_name=self.collection,
                 vectors_config=VectorParams(size=vector_size, distance=distance),
             )
+            return
+
+        self._assert_dimension(vector_size)
+
+    def _assert_dimension(self, vector_size: int) -> None:
+        """Raise if the existing collection was created for a different dimension."""
+        info = self.client.get_collection(self.collection)
+        params = info.config.params.vectors
+        # Named-vector collections map name -> VectorParams; Embeddorium only
+        # writes the unnamed default, so anything else is not ours to validate.
+        actual = getattr(params, "size", None)
+        if actual is None or actual == vector_size:
+            return
+
+        raise VectorDimensionMismatch(
+            f"Qdrant collection {self.collection!r} stores {actual}-dimensional "
+            f"vectors but the run's embedding model produces {vector_size}. "
+            "A collection's dimension is fixed when it is created, so the "
+            "model that built this collection and the model embedding into it "
+            "must match. Create the run with the original model, or delete the "
+            "collection and re-index."
+        )
 
     def upsert(
         self,
@@ -102,6 +151,47 @@ class VectorStore:
             query_filter=query_filter,
         )
         return [{"score": hit.score, **hit.payload} for hit in results.points]
+
+    def delete_points(self, ids: list[str], *, batch_size: int = 512) -> int:
+        """Delete points by id; returns the number of ids submitted.
+
+        Points are keyed by ``chunk_id`` (see ``embed_chunks``), so passing the
+        chunk ids that are about to be dropped from Postgres is what keeps the
+        two stores consistent. Deleting by explicit id — rather than by payload
+        filter or by dropping the collection — is the only selector that stays
+        strictly scoped: one collection can hold vectors from several pipeline
+        runs, and a collection name is derived from the dataset *name*, which two
+        datasets may share.
+
+        A missing collection is a no-op (nothing was ever written to it); every
+        other Qdrant error propagates, since silently leaving orphan vectors
+        behind is exactly the failure this method exists to prevent.
+        """
+        if not ids:
+            return 0
+
+        if not self.client.collection_exists(self.collection):
+            logger.info(
+                "vector_delete_skipped collection=%s reason=collection_missing points=%d",
+                self.collection,
+                len(ids),
+            )
+            return 0
+
+        for start in range(0, len(ids), batch_size):
+            batch = ids[start : start + batch_size]
+            self.client.delete(
+                collection_name=self.collection,
+                points_selector=PointIdsList(points=list(batch)),
+                wait=True,
+            )
+
+        logger.info(
+            "vector_points_deleted collection=%s points=%d",
+            self.collection,
+            len(ids),
+        )
+        return len(ids)
 
     def delete_collection(self) -> None:
         self.client.delete_collection(self.collection)

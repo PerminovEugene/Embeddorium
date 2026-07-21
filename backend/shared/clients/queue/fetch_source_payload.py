@@ -12,13 +12,13 @@ from uuid import UUID
 @dataclass(frozen=True)
 class FetchSourcePayload:
     crawl_target_id: UUID
-    # Propagated from the seed message so actors read config by run id.
-    pipeline_id: Optional[str] = None
+    # Scopes preparation to the owning Dataset (prep_config + artifact storage).
+    dataset_id: Optional[str] = None
 
     def to_actor_kwargs(self) -> dict:
         return {
             "crawl_target_id": str(self.crawl_target_id),
-            "pipeline_id": self.pipeline_id,
+            "dataset_id": self.dataset_id,
         }
 
     @classmethod
@@ -26,9 +26,9 @@ class FetchSourcePayload:
         cls,
         *,
         crawl_target_id: str,
-        pipeline_id: Optional[str] = None,
+        dataset_id: Optional[str] = None,
     ) -> "FetchSourcePayload":
         return cls(
             crawl_target_id=UUID(crawl_target_id),
-            pipeline_id=pipeline_id,
+            dataset_id=dataset_id,
         )

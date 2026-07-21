@@ -34,6 +34,17 @@ SQL_DATABASE: str = _require("POSTGRES_DB")
 # Qdrant
 QDRANT_URL: str = os.getenv("QDRANT_URL", "http://localhost:6333")
 
+# Prefix every pipeline-created collection name starts with. Only the *base* is
+# global: the rest of a collection name (dataset name + the selected model's
+# identity) is per-run and is derived at run-creation time — see
+# backend.shared.storage.vector.collection_naming.
+QDRANT_COLLECTION_BASE: str = os.getenv("QDRANT_COLLECTION_BASE", "BASE")
+
+# Distance metric a collection is created with when the run does not pick one.
+# Mirrors Distance.COSINE in VectorStore.create_collection and is stored as the
+# run's persisted similarity name.
+QDRANT_DEFAULT_SIMILARITY: str = os.getenv("QDRANT_DEFAULT_SIMILARITY", "cosine")
+
 # Domains explicitly allowed to skip TLS verification (comma-separated).
 # Empty by default — TLS is verified everywhere unless a domain is listed here.
 INSECURE_TLS_DOMAINS: FrozenSet[str] = frozenset(
@@ -58,6 +69,13 @@ LOG_DIR: str = os.getenv("LOG_DIR", "logs")
 # structure as LOG_DIR. Defaults to /tmp/pipeline_runs so run logs are
 # transient and don't fill persistent storage.
 PIPELINE_RUNS_DIR: str = os.getenv("PIPELINE_RUNS_DIR", "/tmp/pipeline_runs")
+
+# Dataset-owned artifact root. Canonical parsed documents (and the raw fetched
+# bytes they were parsed from) live under <DATASETS_DIR>/<dataset_uuid>/<kind>/
+# so a prepared corpus is reusable by any number of pipelines and is never
+# duplicated per pipeline run. Sibling of PIPELINE_RUNS_DIR (which keeps only
+# run-specific logs/diagnostics). See backend.shared.pipeline.source_files.
+DATASETS_DIR: str = os.getenv("DATASETS_DIR", "/tmp/datasets")
 
 # JSON plugin output limits. Structured data is rejected, never truncated.
 PARSER_METADATA_MAX_BYTES: int = int(os.getenv("PARSER_METADATA_MAX_BYTES", "262144"))

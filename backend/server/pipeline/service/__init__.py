@@ -18,7 +18,7 @@ from backend.server.pipeline.service.launch import launch_pipeline_run
 from backend.server.pipeline.service.lifecycle import (
     delete_pipeline_run,
     get_pipeline_run,
-    list_pipeline_run_targets,
+    list_pipeline_run_documents,
     list_pipeline_runs,
     update_pipeline_run_status,
 )
@@ -28,7 +28,7 @@ __all__ = [
     "delete_pipeline_run",
     "get_pipeline_run",
     "launch_pipeline_run",
-    "list_pipeline_run_targets",
+    "list_pipeline_run_documents",
     "list_pipeline_runs",
     "update_pipeline_run_status",
 ]

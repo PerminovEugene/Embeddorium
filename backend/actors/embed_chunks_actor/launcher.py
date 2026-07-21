@@ -59,7 +59,7 @@ _embed_config: dict[str, tuple] = {}
 
 
 def _load_embed_config(pipeline_id: Optional[str]):
-    """Return ``(provider_type, model_type, provider_config, collection, distance)``.
+    """Return the run's ``(provider_type, model_type, config, collection, distance, dim)``.
 
     Reads the run's ``actor_configs.embed_chunks.provider`` snapshot and
     ``actor_configs.vector_store``, caching the result by ``pipeline_id`` so the
@@ -105,8 +105,7 @@ def _load_embed_config(pipeline_id: Optional[str]):
     provider_type = provider_snap.get("provider_type") or ""
     if not provider_type:
         raise EmbedConfigError(
-            "No embedding provider recorded in "
-            f"actor_configs.embed_chunks.provider for pipeline_id={pipeline_id}"
+            f"No embedding provider recorded in actor_configs.embed_chunks.provider for pipeline_id={pipeline_id}"
         )
     model_type = provider_snap.get("model_type") or "embedding"
     provider_config = provider_snap.get("config") or provider_snap
@@ -117,6 +116,7 @@ def _load_embed_config(pipeline_id: Optional[str]):
         provider_config,
         actor_cfg.vector_store.collection,
         similarity_to_distance(actor_cfg.vector_store.similarity),
+        actor_cfg.vector_store.dimension,
     )
     _embed_config[pipeline_id] = result
     return result
@@ -136,13 +136,25 @@ def embed_chunks(
     # Collection, embedding provider/model and similarity all come from this
     # run's recorded pipeline_run config, not global config, so the query side
     # (DB search) and the index side agree on exactly one configuration.
-    provider_type, model_type, provider_config, collection, distance = (
+    provider_type, model_type, provider_config, collection, distance, recorded_dim = (
         _load_embed_config(pipeline_id)
     )
 
+    # The client is the authority on its own vector size; the recorded dimension
+    # is only what the collection was *named* for. If they disagree the
+    # provider's config was edited after the run was created, so this run would
+    # write vectors of one size into a collection sized for another — fail here
+    # rather than let Qdrant reject the upsert with no explanation of why.
     model, model_size = get_embed_client_and_size(
         provider_type, model_type, provider_config
     )
+    if recorded_dim is not None and recorded_dim != model_size:
+        raise EmbedConfigError(
+            f"Pipeline {pipeline_id} recorded collection {collection!r} for "
+            f"{recorded_dim}-dimensional vectors, but its embedding provider "
+            f"now produces {model_size}. Create a new run so the collection "
+            "matches the model."
+        )
 
     target = sql_store.crawl_targets.get_by_document_id(uuid.UUID(document_id))
     log_dir = target.log_dir if target is not None else None

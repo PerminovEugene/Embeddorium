@@ -1,21 +1,36 @@
 """Launch / relaunch a pipeline run (``POST /pipeline-runs/{id}/launch``).
 
 Orchestrates the run-status side of launching: it guards the current status,
-publishes seed messages via ``seed_pipeline`` (the low-level publisher in
-``pipeline/launch.py``), then advances the run to ``"running"``.
+verifies the selected Dataset is actually prepared, enqueues indexing work via
+``launch_pipeline_index`` (the low-level publisher in ``pipeline/launch.py``),
+then advances the run to ``"running"``.
 """
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 
 from dramatiq.brokers.rabbitmq import RabbitmqBroker
 from fastapi import HTTPException
 
-from backend.server.pipeline.launch import seed_pipeline
+from backend.server.pipeline.launch import launch_pipeline_index
 from backend.server.pipeline.schemas import PipelineRunOut, pipeline_run_to_out
 from backend.server.pipeline.service.common import parse_run_id
+from backend.shared.models import INDEXABLE_PREPARATION_STATUSES
 from backend.shared.storage.sql.sql_store import SqlStore
+
+
+def _dataset_id_of(run) -> uuid.UUID | None:
+    """Resolve the Dataset a run indexes, from its stored dataset snapshot."""
+    snapshot = run.dataset if isinstance(run.dataset, dict) else {}
+    raw = snapshot.get("id")
+    if not raw:
+        return None
+    try:
+        return uuid.UUID(str(raw))
+    except (ValueError, TypeError):
+        return None
 
 
 def launch_pipeline_run(
@@ -41,19 +56,36 @@ def launch_pipeline_run(
             detail="Pipeline run is already running",
         )
 
-    # Publish seed messages on the shared broker — pipeline_id flows into
-    # every actor message. ``seed_pipeline`` raises ``ValueError`` if the run's
-    # stored dataset snapshot has an unsupported ``source_type``; map it to a
-    # 400 rather than letting it fall through as an opaque 500 (see the error
-    # handling section in this package's README).
-    try:
-        seed_pipeline(
-            pipeline_id=run.id,
-            dataset_snapshot=run.dataset,
-            broker=broker,
+    # A pipeline indexes an already-prepared corpus; it cannot fetch or parse.
+    # Resolve the selected Dataset and refuse to start unless it is prepared, so
+    # an index is never built from a missing, half-prepared, or stale corpus.
+    dataset_id = _dataset_id_of(run)
+    if dataset_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Pipeline run has no resolvable dataset.",
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    dataset = store.datasets.get(dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    if dataset.preparation_status not in INDEXABLE_PREPARATION_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Dataset '{dataset.name}' is not prepared "
+                f"(preparation_status='{dataset.preparation_status}'). "
+                "Prepare the dataset before building an index from it."
+            ),
+        )
+
+    launch_pipeline_index(
+        pipeline_id=run.id,
+        dataset_id=dataset_id,
+        store=store,
+        broker=broker,
+    )
 
     # Advance to "running"; clear finished_at so a relaunch starts clean.
     updated = store.pipeline_runs.update_status(

@@ -1,14 +1,21 @@
-"""Load a pipeline run's per-actor settings at actor runtime.
+"""Load per-actor settings at actor runtime, for both workflows.
 
-Mirrors the caching pattern already used by the chunk/embed launchers: a
-``PipelineRun`` snapshot is immutable after creation, so each actor process
-loads a run's ``actor_configs`` from the DB once per ``pipeline_id`` and reuses
-the parsed :class:`PipelineActorConfigs` for every subsequent message of that
-run instead of re-querying.
+There are two config scopes, matching the two workflows:
 
-Returns ``None`` when ``pipeline_id`` is absent (legacy messages), the run row
-is missing, or the snapshot can't be parsed — callers then fall back to the
-settings models' own defaults, so an actor never hard-fails on config loading.
+* **Dataset preparation** — :func:`load_prep_config` reads the Dataset's
+  ``prep_config`` (validate/fetch/parse/filter/discovered-links) by
+  ``dataset_id``. :func:`load_dataset_source_type` reads the Dataset's
+  ``source_type`` the same way.
+* **Pipeline indexing** — :func:`load_actor_configs` reads a run's
+  ``actor_configs`` (chunk/embed/vector/schedule_embeddings) by ``pipeline_id``.
+
+Both cache per-process: a ``PipelineRun`` snapshot is immutable after creation,
+and a Dataset's ``prep_config`` is invalidated (status reset to
+``not_prepared``) rather than mutated mid-preparation, so a cached value is
+never stale within a single preparation/indexing run.
+
+Loading never hard-fails: a missing/unparseable config returns ``None`` (or
+model defaults), so an actor degrades to defaults instead of crashing.
 """
 
 from __future__ import annotations
@@ -17,18 +24,18 @@ import logging
 import uuid
 from typing import Optional
 
-from backend.shared.models import PipelineActorConfigs
+from backend.shared.models import DatasetPreparationConfig, PipelineActorConfigs
 from backend.shared.storage.sql.sql_store import SqlStore
 
 logger = logging.getLogger(__name__)
 
-# Parsed configs cached by pipeline_id. Per-process and never stale within a
-# run (the snapshot is immutable once created).
+# Parsed indexing configs cached by pipeline_id.
 _configs: dict[str, PipelineActorConfigs] = {}
 
-# Dataset source types ("web" / "local") cached by pipeline_id — same
-# immutability argument as _configs (the dataset snapshot never changes after
-# run creation).
+# Parsed preparation configs cached by dataset_id.
+_prep_configs: dict[str, DatasetPreparationConfig] = {}
+
+# Dataset source types ("web" / "local") cached by dataset_id.
 _source_types: dict[str, str] = {}
 
 
@@ -37,6 +44,7 @@ def load_actor_configs(
 ) -> Optional[PipelineActorConfigs]:
     """Return this run's parsed ``PipelineActorConfigs`` (cached), or ``None``.
 
+    Indexing concerns only (chunker, embeddings, vector store, batching).
     ``None`` signals "no run-specific config" so the caller uses defaults.
     """
     if not pipeline_id:
@@ -57,43 +65,75 @@ def load_actor_configs(
     try:
         cfg = PipelineActorConfigs.model_validate(run.actor_configs)
     except Exception:
-        logger.warning(
-            "could not parse actor_configs for pipeline_id=%s", key
-        )
+        logger.warning("could not parse actor_configs for pipeline_id=%s", key)
         return None
 
     _configs[key] = cfg
     return cfg
 
 
-def load_dataset_source_type(
-    store: SqlStore, pipeline_id: Optional[str]
-) -> Optional[str]:
-    """Return this run's dataset ``source_type`` ("web"/"local"), cached.
+def load_prep_config(
+    store: SqlStore, dataset_id: Optional[str]
+) -> DatasetPreparationConfig:
+    """Return the Dataset's parsed ``DatasetPreparationConfig`` (cached).
 
-    ``None`` signals "no run-specific config" (legacy message, missing run or
-    malformed snapshot); callers then fall back to inferring the source type
-    from the message itself (URL scheme / ``file://`` prefix).
+    Source-preparation concerns only (validation, fetching, filtering, parser
+    selection, discovered-link processing). Unlike the indexing loader this
+    always returns a config: every block has defaults, so an absent or
+    unparseable snapshot degrades to "all defaults" rather than ``None``.
     """
-    if not pipeline_id:
+    if not dataset_id:
+        return DatasetPreparationConfig()
+
+    key = str(dataset_id)
+    cached = _prep_configs.get(key)
+    if cached is not None:
+        return cached
+
+    try:
+        raw = store.datasets.get_prep_config(uuid.UUID(key))
+    except (ValueError, TypeError):
+        return DatasetPreparationConfig()
+    if raw is None:
+        return DatasetPreparationConfig()
+
+    try:
+        cfg = DatasetPreparationConfig.model_validate(raw)
+    except Exception:
+        logger.warning("could not parse prep_config for dataset_id=%s", key)
+        return DatasetPreparationConfig()
+
+    _prep_configs[key] = cfg
+    return cfg
+
+
+def load_dataset_source_type(
+    store: SqlStore, dataset_id: Optional[str]
+) -> Optional[str]:
+    """Return the Dataset's ``source_type`` ("web"/"local"), cached.
+
+    ``None`` signals "unresolvable" (absent id or missing row); callers then
+    fall back to inferring the source type from the message itself (URL scheme
+    / ``file://`` prefix).
+    """
+    if not dataset_id:
         return None
 
-    key = str(pipeline_id)
+    key = str(dataset_id)
     cached = _source_types.get(key)
     if cached is not None:
         return cached
 
     try:
-        run = store.pipeline_runs.get(uuid.UUID(key))
+        dataset = store.datasets.get(uuid.UUID(key))
     except (ValueError, TypeError):
         return None
-    if run is None:
+    if dataset is None:
         return None
 
-    dataset = run.dataset if isinstance(run.dataset, dict) else {}
-    source_type = dataset.get("source_type")
+    source_type = getattr(dataset, "source_type", None)
     if not isinstance(source_type, str) or not source_type:
-        logger.warning("dataset snapshot has no source_type for pipeline_id=%s", key)
+        logger.warning("dataset has no source_type for dataset_id=%s", key)
         return None
 
     _source_types[key] = source_type

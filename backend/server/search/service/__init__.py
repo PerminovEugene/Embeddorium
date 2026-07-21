@@ -64,7 +64,7 @@ from backend.server.search.service.reranker import (
 )
 from backend.server.search.service.rrf import RRF_K, reciprocal_rank_fusion
 from backend.server.search.service.semantic import semantic_search
-from backend.shared.models import Search, SearchInput
+from backend.shared.models import Search, SearchQuery
 from backend.shared.storage.sql.sql_store import SqlStore
 from backend.shared.storage.vector.vector_store import VectorStore
 
@@ -178,8 +178,7 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
         model_name = target.model
 
         logging.info(
-            "DB search: run=%s strategy=%s collection=%s provider=%s model=%s "
-            "pipeline=%s queries=%d top_k=%d",
+            "DB search: run=%s strategy=%s collection=%s provider=%s model=%s pipeline=%s queries=%d top_k=%d",
             run_id,
             strategy,
             collection,
@@ -258,6 +257,44 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
     return {"status": "success", "results": results}
 
 
+def _resolve_query(store_sql: SqlStore, query) -> SearchQuery | None:
+    """Resolve the request's query item to the ``SearchQuery`` row to reference.
+
+    Three paths, matching the three ways a user can search (see ``TextItem``):
+
+    1. ``queryId`` given — execute that existing saved query.
+    2. ``saveQuery`` true — create a saved query inline, reusing an existing
+       saved one with identical text so repeatedly saving the same question does
+       not litter the picker with duplicates.
+    3. neither — record an unsaved row. History keeps working exactly as it did
+       before Search Queries existed, without polluting the saved library.
+
+    Returns ``None`` only if persistence fails; the caller still records the
+    execution, because a search's history must not depend on query bookkeeping.
+    """
+    query_id = getattr(query, "query_id", None)
+    if query_id is not None:
+        existing = store_sql.search_queries.get(query_id)
+        if existing is not None:
+            return existing
+        # A query deleted between page load and search: fall through and record
+        # the execution as ad-hoc rather than failing the user's search.
+
+    if getattr(query, "save_query", False):
+        existing = store_sql.search_queries.find_saved_by_text(query.text)
+        if existing is not None:
+            return existing
+        return store_sql.search_queries.create(
+            SearchQuery(
+                text=query.text,
+                label=getattr(query, "query_label", None),
+                is_saved=True,
+            )
+        )
+
+    return store_sql.search_queries.create(SearchQuery(text=query.text, is_saved=False))
+
+
 def _persist_search(
     store_sql: SqlStore,
     query,
@@ -269,7 +306,11 @@ def _persist_search(
     reranker_provider_id: str | None = None,
     reranker_top_k: int | None = None,
 ) -> None:
-    """Save one query launch (input text + results) to Postgres.
+    """Save one query execution (query reference + text snapshot + results).
+
+    ``query_text`` is written as an immutable snapshot of what was actually
+    executed. That is what lets a Search Query be renamed, re-worded or deleted
+    later without rewriting this execution's history.
 
     ``search_method`` records the strategy actually used
     (``semantic``/``keyword``/``hybrid``) so the history endpoints report how a
@@ -282,7 +323,7 @@ def _persist_search(
     so any error is logged and swallowed.
     """
     try:
-        search_input = store_sql.search_inputs.create(SearchInput(text=query.text))
+        search_query = _resolve_query(store_sql, query)
         search_config: dict = {"top_n": top_k, "search_method": search_method}
         if reranker_provider_id is not None:
             search_config["reranked"] = True
@@ -291,7 +332,8 @@ def _persist_search(
         store_sql.searches.create(
             Search(
                 pipeline_id=pipeline_id,
-                user_input_id=search_input.id,
+                query_id=search_query.id if search_query else None,
+                query_text=query.text,
                 search_config=search_config,
                 results=query_results,
             )

@@ -1,22 +1,29 @@
-"""Keep large raw/parsed text off the Postgres heap; land it as files under the
-per-pipeline-run directory instead.
+"""Land large raw/parsed source text as files under the **Dataset**-owned
+artifact tree, not on the Postgres heap and not under any pipeline run.
 
-Each pipeline run already owns a directory at
-``{PIPELINE_RUNS_DIR}/{run-folder}/`` — logs go under ``logs/``, source
-artifacts under ``sources/``.  ``{run-folder}`` is ``{pipeline_id}`` optionally
-suffixed with the run's slugified name (``{pipeline_id}__{name}``; see
-:func:`backend.shared.log_routing.run_folder_name`), so a run's whole tree is
-identifiable by name rather than a bare UUID.  Storing text in files rather
-than DB columns:
+Canonical parsed documents (and the raw bytes they were parsed from) belong to
+the Dataset — the reusable corpus boundary — so they live under::
 
-- Avoids bloating the DB with multi-megabyte blobs (raw XML can be several MB
-  per document; parsed text is smaller but still non-trivial).
-- Keeps all debug/audit artefacts (raw XML, plain-text parse output, per-URL
-  log files) together under one run-scoped directory tree that is deleted when
-  the run is deleted (``delete_run_files``).
+    {DATASETS_DIR}/{dataset_uuid}/{kind}/{source_id}/content.{ext}
+
+where ``{kind}`` is ``"raw"`` (fetched bytes) or ``"parsed"`` (normalised text).
+A single prepared Dataset is therefore consumed by any number of pipelines
+without the corpus ever being copied into a pipeline-run directory. Storing text
+in files rather than DB columns:
+
+- Avoids bloating the DB with multi-megabyte blobs (raw XML can be several MB).
+- Keeps the canonical corpus together under one dataset-scoped tree, deleted
+  when the Dataset is deleted (:func:`delete_dataset_files`).
 - Survives host/container mount differences because the DB stores only the
-  *relative* path (relative to ``PIPELINE_RUNS_DIR``), which resolves
-  correctly on any host that mounts the same base directory.
+  *relative* path, resolved against the artifact roots below.
+
+Backward compatibility
+----------------------
+Before the dataset/pipeline split, these files lived under the per-pipeline-run
+tree (``{PIPELINE_RUNS_DIR}/{run-folder}/sources/{source_id}/{kind}/...``).
+:func:`read_source_file` resolves a stored relative path against the Dataset root
+first and transparently falls back to the legacy pipeline-run root, so existing
+rows keep resolving during and after migration without a destructive move.
 """
 
 from __future__ import annotations
@@ -25,41 +32,40 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
+from backend.shared.config import DATASETS_DIR as _DATASETS_DIR_STR
 from backend.shared.config import PIPELINE_RUNS_DIR as _PIPELINE_RUNS_DIR_STR
-from backend.shared.log_routing import run_folder_name
 
-# Module-level variable so tests can monkeypatch it:
-#   monkeypatch.setattr(backend.shared.pipeline.source_files, "PIPELINE_RUNS_DIR", tmp_path)
+# Module-level so tests can monkeypatch:
+#   monkeypatch.setattr(backend.shared.pipeline.source_files, "DATASETS_DIR", tmp)
+DATASETS_DIR: Path = Path(_DATASETS_DIR_STR)
+# Legacy root, kept only so read_source_file can resolve pre-split rows.
 PIPELINE_RUNS_DIR: Path = Path(_PIPELINE_RUNS_DIR_STR)
 
-# Sentinel bucket used when pipeline_id is None (legacy web crawls with no
-# associated pipeline run).
-_NO_RUN = "_no_run"
+# Sentinel bucket used when dataset_id is unexpectedly absent (defensive; the
+# preparation flow always has a dataset).
+_NO_DATASET = "_no_dataset"
 
 
 def write_source_file(
     *,
-    pipeline_id: Optional[str],
+    dataset_id: Optional[str],
     source_id: str,
     kind: str,
     content: str,
     extension: str,
 ) -> str:
-    """Write *content* to disk and return the path relative to PIPELINE_RUNS_DIR.
+    """Write *content* to the Dataset artifact tree; return its relative path.
 
     The on-disk layout is::
 
-        {PIPELINE_RUNS_DIR}/{run-folder}/sources/{source_id}/{kind}/content.{ext}
+        {DATASETS_DIR}/{dataset_id}/{kind}/{source_id}/content.{ext}
 
-    where ``{run-folder}`` is the run's named folder (``{pipeline_id}`` or
-    ``{pipeline_id}__{name}``; see
-    :func:`backend.shared.log_routing.run_folder_name`).  The returned relative
-    path is captured at write time and stored verbatim, so it keeps resolving
-    even if the folder-name mapping is unavailable later (e.g. on delete).
+    The returned relative path (``"{dataset_id}/{kind}/{source_id}/content.{ext}"``)
+    is captured at write time and stored verbatim in the DB.
 
     Args:
-        pipeline_id: The pipeline run ID, or ``None`` for legacy no-run crawls
-            (routed to the ``_no_run`` sentinel bucket).
+        dataset_id: The owning Dataset's UUID (string). ``None`` routes to the
+            ``_no_dataset`` sentinel bucket (defensive only).
         source_id: Unique identifier for the source, typically
             ``str(crawl_target_id)``.
         kind: Artifact kind — ``"raw"`` (fetched bytes) or ``"parsed"``
@@ -68,34 +74,36 @@ def write_source_file(
         extension: File extension **without** a leading dot (e.g. ``"xml"``).
 
     Returns:
-        Relative path string suitable for storage in the DB, e.g.
-        ``"{pipeline_id}/sources/{source_id}/raw/content.xml"``.
+        Relative path string suitable for storage in the DB.
     """
-    bucket = run_folder_name(pipeline_id) if pipeline_id else _NO_RUN
-    rel_path = f"{bucket}/sources/{source_id}/{kind}/content.{extension}"
-    abs_path = PIPELINE_RUNS_DIR / rel_path
+    bucket = dataset_id if dataset_id else _NO_DATASET
+    rel_path = f"{bucket}/{kind}/{source_id}/content.{extension}"
+    abs_path = DATASETS_DIR / rel_path
     abs_path.parent.mkdir(parents=True, exist_ok=True)
     abs_path.write_text(content, encoding="utf-8")
     return rel_path
 
 
 def read_source_file(relative_path: str) -> str:
-    """Read and return the content of a previously-written source file.
+    """Read a previously-written source file, resolving new **or** legacy paths.
 
-    Args:
-        relative_path: The path relative to ``PIPELINE_RUNS_DIR`` as stored
-            in the DB (e.g.
-            ``"{pipeline_id}/sources/{source_id}/raw/content.xml"``).
-            A falsy value (``None``, ``""``) returns ``""`` immediately.
+    The stored *relative_path* is resolved against the Dataset root first and,
+    only if that file does not exist, against the legacy pipeline-run root — so
+    rows written before the dataset/pipeline split keep resolving. A falsy value
+    returns ``""`` immediately.
 
     Returns:
-        The file's text content decoded as UTF-8 (with ``errors="replace"``),
-        or ``""`` when *relative_path* is falsy.
+        The file's text content decoded as UTF-8 (``errors="replace"``), or
+        ``""`` when *relative_path* is falsy.
     """
     if not relative_path:
         return ""
-    abs_path = PIPELINE_RUNS_DIR / relative_path
-    return abs_path.read_text(encoding="utf-8", errors="replace")
+    dataset_path = DATASETS_DIR / relative_path
+    if dataset_path.exists():
+        return dataset_path.read_text(encoding="utf-8", errors="replace")
+    # Legacy fallback: pre-split artifacts under the pipeline-run tree.
+    legacy_path = PIPELINE_RUNS_DIR / relative_path
+    return legacy_path.read_text(encoding="utf-8", errors="replace")
 
 
 def extension_for_content_type(content_type: Optional[str]) -> str:
@@ -117,25 +125,29 @@ def extension_for_content_type(content_type: Optional[str]) -> str:
     return "txt"
 
 
-def run_dir(pipeline_id: str) -> Path:
-    """Return the absolute path to a run's root directory.
+def dataset_dir(dataset_id: str) -> Path:
+    """Return the absolute path to a Dataset's artifact root."""
+    return DATASETS_DIR / dataset_id
 
-    Both ``logs/`` and ``sources/`` subdirectories live here. Uses the run's
-    named folder when known (``{pipeline_id}__{name}``), else the bare
-    ``{pipeline_id}``.
+
+def delete_dataset_files(dataset_id: str) -> None:
+    """Delete all on-disk artefacts (raw + parsed) owned by a Dataset.
+
+    ``ignore_errors=True`` keeps the call safe when the directory does not exist
+    (dataset created but never prepared, or already cleaned).
     """
-    return PIPELINE_RUNS_DIR / run_folder_name(pipeline_id)
+    shutil.rmtree(DATASETS_DIR / dataset_id, ignore_errors=True)
 
 
 def delete_run_files(pipeline_id: str) -> None:
-    """Delete all on-disk artefacts for a pipeline run (logs + sources).
+    """Delete a pipeline run's on-disk artefacts (logs/diagnostics only).
 
-    The run folder may be named ``{pipeline_id}__{name}``, and the caller (the
-    API server) does not resolve run names, so every ``{pipeline_id}*`` sibling
-    is removed — this also sweeps up any bare-UUID folder left by a process that
-    never registered the name. ``ignore_errors=True`` keeps the call safe when a
-    directory does not exist (run created but never launched, or already
-    cleaned).
+    The canonical corpus is Dataset-owned and lives elsewhere
+    (:func:`delete_dataset_files`), so deleting a run only sweeps its
+    run-specific tree under ``PIPELINE_RUNS_DIR``. The run folder may be named
+    ``{pipeline_id}__{name}``, and the caller does not resolve run names, so
+    every ``{pipeline_id}*`` sibling is removed. ``ignore_errors=True`` keeps
+    the call safe when the directory does not exist.
     """
     for path in PIPELINE_RUNS_DIR.glob(f"{pipeline_id}*"):
         shutil.rmtree(path, ignore_errors=True)

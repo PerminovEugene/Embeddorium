@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from backend.server.dependencies import get_sql_store
 from backend.server.search.router import router
-from backend.shared.models import PipelineRun, Search, SearchInput
+from backend.shared.models import PipelineRun, Search, SearchQuery
 
 _app = FastAPI()
 _app.include_router(router)
@@ -33,9 +33,10 @@ def _override_store(store: MagicMock):
     finally:
         _app.dependency_overrides.pop(get_sql_store, None)
 
+
 _SEARCH_ID = uuid.uuid4()
 _RUN_ID = uuid.uuid4()
-_INPUT_ID = uuid.uuid4()
+_QUERY_ID = uuid.uuid4()
 
 
 def _make_run() -> PipelineRun:
@@ -52,7 +53,9 @@ def _make_search(results: list[dict] | None = None) -> Search:
     return Search(
         id=_SEARCH_ID,
         pipeline_id=_RUN_ID,
-        user_input_id=_INPUT_ID,
+        query_id=_QUERY_ID,
+        # History reads this immutable snapshot, never the live query's text.
+        query_text="my query",
         search_config={"top_n": 5, "search_method": "embedding"},
         results=results if results is not None else [{"chunkId": "c1", "score": 0.9}],
         created_at=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc),
@@ -63,7 +66,11 @@ def _mock_store(search: Search | None) -> MagicMock:
     store = MagicMock()
     store.searches.list_recent.return_value = [search] if search else []
     store.searches.get.return_value = search
-    store.search_inputs.get.return_value = SearchInput(id=_INPUT_ID, text="my query")
+    # Only the label is joined from the live query; the text comes from the
+    # execution's own snapshot.
+    store.search_queries.get_many.return_value = [
+        SearchQuery(id=_QUERY_ID, text="edited later", label="my label")
+    ]
     store.pipeline_runs.get.return_value = _make_run()
     return store
 

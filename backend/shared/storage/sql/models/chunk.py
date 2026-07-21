@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+
 if TYPE_CHECKING:
     from backend.shared.storage.sql.models.document import DocumentORM
     from backend.shared.storage.sql.models.crawl_target import CrawlTargetORM
@@ -24,6 +25,7 @@ from sqlalchemy.orm import (
 )
 from backend.shared.storage.sql.models.base import Base
 
+
 class DocumentChunkORM(Base):
     __tablename__ = "document_chunks"
 
@@ -36,6 +38,14 @@ class DocumentChunkORM(Base):
         UUID(as_uuid=True),
         ForeignKey("documents.id", ondelete="CASCADE"),
         nullable=False,
+    )
+    # Owning pipeline (migration 033). Chunks are pipeline-owned; the same
+    # document is chunked independently per pipeline, unique on
+    # (pipeline_id, document_id, chunk_index). Nullable for pre-split rows.
+    pipeline_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("pipeline_runs.id", ondelete="CASCADE"),
+        nullable=True,
     )
     text: Mapped[str] = mapped_column(
         Text,

@@ -47,24 +47,11 @@ interface PipelineRunOut {
         config?: { model_name?: string };
       };
     };
-    // Plugin-backed actors: their settings are stored verbatim under the
-    // strategy's snake_case field keys and read back into the form under the
-    // same keys (the form renders those keys directly from GET /actor-configs).
-    validate_source?: { normalize_urls?: boolean; dedup?: boolean };
-    fetch_source?: {
-      verify_tls?: boolean;
-      timeout_seconds?: number;
-      allowed_content_types?: string;
-    };
-    parse_source?: { parser?: string };
-    filter_documents?: { enabled?: boolean; keywords?: string };
-    // Non-plugin actors: still hardcoded in the form under camelCase keys.
     schedule_embeddings?: { batch_size?: number };
-    schedule_discovered_links?: {
-      follow_child_links?: boolean;
-      follow_cross_domain?: boolean;
-      max_depth?: number;
-    };
+    // Note: validate_source / fetch_source / parse_source / filter_documents /
+    // schedule_discovered_links are deliberately absent. Those are Dataset
+    // preparation settings (`datasets.prep_config`), not pipeline settings —
+    // the create endpoint no longer records them on a run.
   };
   status: IngestionPipeline["status"];
   startedAt: string | null;
@@ -86,9 +73,9 @@ function definedBlock(
 }
 
 // Map a backend run onto the UI's IngestionPipeline shape. Actor settings are
-// reconstructed from the stored snapshot (snake_case → the form's camelCase
-// keys) so the read-only form/list can display exactly what the run was built
-// with. Keys absent from a given run fall back to the form-field defaults.
+// reconstructed from the stored indexing snapshot so the read-only form/list
+// can display exactly what the run was built with. Keys absent from a given run
+// fall back to the form-field defaults.
 function toPipeline(run: PipelineRunOut): IngestionPipeline {
   const cfg = run.actorConfigs;
   const chunk = cfg.chunk_document ?? {};
@@ -108,35 +95,8 @@ function toPipeline(run: PipelineRunOut): IngestionPipeline {
       similarity: vector.similarity ?? "",
     },
   };
-  // Plugin-backed actors — stored under the strategy's snake_case field keys
-  // and read back under the same keys (the form renders those keys directly
-  // from GET /actor-configs). Values pass through verbatim; the form fills any
-  // gaps from each field's declared default.
-  if (cfg.validate_source) {
-    actorSettings.validate_source = definedBlock(cfg.validate_source);
-  }
-  if (cfg.fetch_source) {
-    actorSettings.fetch_source = definedBlock(cfg.fetch_source);
-  }
-  if (cfg.parse_source) {
-    actorSettings.parse_source = definedBlock(cfg.parse_source);
-  }
-  if (cfg.filter_documents) {
-    actorSettings.filter_documents = definedBlock(cfg.filter_documents);
-  }
-  // Non-plugin actors — still hardcoded in the form under camelCase keys.
   if (cfg.schedule_embeddings) {
-    actorSettings.schedule_embeddings = {
-      batchSize: cfg.schedule_embeddings.batch_size ?? 32,
-    };
-  }
-  if (cfg.schedule_discovered_links) {
-    const s = cfg.schedule_discovered_links;
-    actorSettings.schedule_discovered_links = {
-      followChildLinks: s.follow_child_links ?? true,
-      followCrossDomain: s.follow_cross_domain ?? false,
-      maxDepth: s.max_depth ?? 3,
-    };
+    actorSettings.schedule_embeddings = definedBlock(cfg.schedule_embeddings);
   }
   return {
     id: run.id,

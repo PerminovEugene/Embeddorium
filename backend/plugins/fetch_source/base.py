@@ -66,7 +66,8 @@ class FetchContext:
     """
 
     settings: FetchSourceSettings
-    pipeline_id: str | None = None
+    # Fetching is Dataset-preparation work, so the scope is the owning Dataset.
+    dataset_id: str | None = None
     fetcher: "HttpFetcher | None" = None
     insecure_tls_policy: Callable[[str], bool] | None = None
 
@@ -114,7 +115,7 @@ class SourceFetchStrategy(ABC):
         raise NotImplementedError
 
     def next_outbox_event(
-        self, *, target_id: UUID, pipeline_id: str | None
+        self, *, target_id: UUID, dataset_id: str | None
     ) -> OutboxEvent:
         """Build the outbox event that triggers this chain's next stage.
 
@@ -124,7 +125,7 @@ class SourceFetchStrategy(ABC):
         a future strategy that needs different routing can override it.
         """
         payload = FilterDocumentsPayload(
-            crawl_target_id=target_id, pipeline_id=pipeline_id
+            crawl_target_id=target_id, dataset_id=dataset_id
         )
         return OutboxEvent(
             queue_name=FILTER_DOCUMENTS_QUEUE,

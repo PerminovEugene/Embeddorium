@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
+
 if TYPE_CHECKING:
     from backend.shared.storage.sql.models.chunk import DocumentChunkORM
     from backend.shared.storage.sql.models.document import DocumentORM
@@ -34,6 +35,14 @@ class CrawlTargetORM(Base):
         primary_key=True,
         default=uuid.uuid4,
     )
+    # Owning Dataset (migration 032). Sources and their fetch/parse progress are
+    # Dataset-owned; the preparation crawl is scoped by dataset_id.
+    dataset_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("datasets.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    # Legacy pre-split scope, kept nullable for backward compatibility.
     pipeline_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("pipeline_runs.id", ondelete="CASCADE"),

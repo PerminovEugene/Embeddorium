@@ -1,5 +1,6 @@
 import React from "react";
 import ScrollableList from "../common/ScrollableList";
+import PreparationBadge from "./PreparationBadge";
 import { Dataset } from "./types";
 
 interface DatasetListProps {
@@ -29,11 +30,14 @@ const DatasetList: React.FC<DatasetListProps> = ({
       emptyMessage="No datasets yet."
       className="max-h-[60vh]"
       renderItem={(d) => (
-        <div className="flex flex-col">
-          <span className="font-medium">{d.name}</span>
+        <div className="flex flex-col gap-1 min-w-0">
+          <span className="font-medium truncate">{d.name}</span>
           <span className="text-xs opacity-70 uppercase tracking-wide">
             {d.sourceType}
           </span>
+          {/* Preparation state decides whether a pipeline can index this
+              dataset at all, so it belongs in the list, not just the detail. */}
+          <PreparationBadge status={d.preparationStatus} />
         </div>
       )}
     />

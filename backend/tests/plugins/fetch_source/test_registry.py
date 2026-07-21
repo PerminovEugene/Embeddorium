@@ -48,7 +48,7 @@ def test_strategies_route_to_filter_documents(name: str):
     # parse); the routing default lives on SourceFetchStrategy.
     target_id = uuid.uuid4()
     event = build_fetch_strategy(name).next_outbox_event(
-        target_id=target_id, pipeline_id=None
+        target_id=target_id, dataset_id=None
     )
     assert event.queue_name == FILTER_DOCUMENTS_QUEUE
     assert event.dedup_key == f"filter:{target_id}"

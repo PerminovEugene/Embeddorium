@@ -48,15 +48,15 @@ def validate_source(
     url: str,
     parent_document_id: Optional[str] = None,
     parent_chunk_id: Optional[str] = None,
-    pipeline_id: Optional[str] = None,
+    dataset_id: Optional[str] = None,
 ) -> None:
-    logger.info("received source url=%s pipeline_id=%s", url, pipeline_id)
+    logger.info("received source url=%s dataset_id=%s", url, dataset_id)
 
     handle(
         url=url,
         parent_document_id=parent_document_id,
         parent_chunk_id=parent_chunk_id,
-        pipeline_id=pipeline_id,
+        dataset_id=dataset_id,
         store=sql_store,
         broker=rabbitmq_broker,
     )

@@ -2,7 +2,7 @@
 
 The short CRUD-ish operations that don't warrant a module each: listing runs,
 fetching one run (with live chunk-progress counts), manual status updates,
-deletion (plus on-disk file cleanup), and the paginated crawl-targets view.
+deletion (plus on-disk file cleanup), and the paginated per-document view.
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from backend.server.pipeline.schemas import (
+    PipelineRunDocumentsPage,
     PipelineRunOut,
     PipelineRunStatusIn,
-    PipelineRunTargetsPage,
-    pipeline_run_target_to_out,
+    pipeline_run_document_to_out,
     pipeline_run_to_out,
 )
 from backend.server.pipeline.service.common import TERMINAL_STATUSES, parse_run_id
@@ -76,15 +76,19 @@ def update_pipeline_run_status(
     return pipeline_run_to_out(updated)
 
 
-def list_pipeline_run_targets(
+def list_pipeline_run_documents(
     store: SqlStore, run_id: str, limit: int, offset: int
-) -> PipelineRunTargetsPage:
-    """Paginated list of crawl targets (processed files/URLs) for a run.
+) -> PipelineRunDocumentsPage:
+    """Paginated per-document indexing progress for a run.
 
     ``limit`` is clamped to 200 (default 50 at the route); ``offset`` is floored
-    at 0. Each item includes the source URL, its pipeline status, any skip/error
-    detail, and the number of document chunks produced. A chunk count of 0 means
-    the target was skipped, failed, or is still in flight.
+    at 0. Each item carries the canonical document's source URL, its indexing
+    status for this pipeline, any error, and the number of chunks this pipeline
+    produced for it. A chunk count of 0 means the document is still pending,
+    failed, or produced no chunks.
+
+    Fetch/parse progress is not here: it belongs to the Dataset's preparation
+    stage (``GET /datasets/{id}/targets``).
     """
     limit = min(max(limit, 1), 200)
     offset = max(offset, 0)
@@ -93,10 +97,15 @@ def list_pipeline_run_targets(
     if run is None:
         raise HTTPException(status_code=404, detail="Pipeline run not found")
 
-    total = store.crawl_targets.count_by_pipeline(parsed)
-    pairs = store.crawl_targets.list_by_pipeline(parsed, limit=limit, offset=offset)
-    items = [pipeline_run_target_to_out(t, n) for t, n in pairs]
-    return PipelineRunTargetsPage(
+    total = store.pipeline_documents.count_by_pipeline(parsed)
+    rows = store.pipeline_documents.list_by_pipeline_page(
+        parsed, limit=limit, offset=offset
+    )
+    items = [
+        pipeline_run_document_to_out(doc, source_url, chunk_count)
+        for doc, source_url, chunk_count in rows
+    ]
+    return PipelineRunDocumentsPage(
         items=items,
         total=total,
         limit=limit,

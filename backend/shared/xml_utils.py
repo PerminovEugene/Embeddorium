@@ -15,7 +15,12 @@ from xml.etree import ElementTree
 _TITLE_TAG = "pealkiri"
 
 
-def _strip_namespace(tag: str) -> str:
+def strip_namespace(tag: str) -> str:
+    """Return *tag* without its ``{namespace}`` prefix.
+
+    ``ElementTree`` reports namespaced tags as ``{uri}local``; every consumer
+    here cares about the local name only.
+    """
     return tag.rsplit("}", 1)[-1]
 
 
@@ -34,7 +39,7 @@ def extract_act_title(content: str) -> str:
         return ""
 
     for elem in root.iter():
-        if _strip_namespace(elem.tag) == _TITLE_TAG:
+        if strip_namespace(elem.tag) == _TITLE_TAG:
             return "".join(elem.itertext()).strip()
 
     return ""

@@ -47,6 +47,12 @@ class MockEmbedding(ModelTypeHandler):
             mock_dim=int(self._get("mock_dim")),
         )
 
+    # embedding_dimension() is not overridden: the base implementation asks the
+    # built client, and MockEmbedClient reports exactly the mock_dim it was
+    # constructed with. That matters here more than for a real provider —
+    # "mock" names no vector space of its own, so the chosen dimension is the
+    # only thing distinguishing one mock collection from another.
+
     def build_embed_client(self) -> EmbedClient:
         from backend.shared.clients.mock_embed_client import MockEmbedClient
 

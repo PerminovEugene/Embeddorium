@@ -40,15 +40,13 @@ sql_store = SqlStore(
     actor_name=FILTER_DOCUMENTS_ACTOR,
     max_retries=3,
 )
-def filter_documents(
-    *, crawl_target_id: str, pipeline_id: Optional[str] = None
-) -> None:
+def filter_documents(*, crawl_target_id: str, dataset_id: Optional[str] = None) -> None:
     target = sql_store.crawl_targets.get(uuid.UUID(crawl_target_id))
     log_dir = target.log_dir if target is not None else None
 
-    with log_to(log_dir, pipeline_id=pipeline_id):
+    with log_to(log_dir):
         _filter_documents(
             crawl_target_id=crawl_target_id,
-            pipeline_id=pipeline_id,
+            dataset_id=dataset_id,
             store=sql_store,
         )

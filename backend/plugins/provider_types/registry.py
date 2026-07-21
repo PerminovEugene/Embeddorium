@@ -19,6 +19,8 @@ model/capability.
 - :func:`resolve_embed_target` / :func:`build_embed_client` — turn a
   ``(provider_type, model_type, config)`` triple into a concrete embed
   target/client.
+- :func:`resolve_embed_dimension` — the vector size that triple produces, when
+  the handler can state it without calling the model.
 - :func:`resolve_rerank_target` — the rerank equivalent.
 
 An unknown ``provider_type`` (or a ``model_type`` the provider does not serve)
@@ -170,8 +172,7 @@ def _discover() -> dict[str, _ProviderEntry]:
                 existing = registry[name].handlers.get(model_type)
                 if existing is not None and existing is not handler_cls:
                     logger.warning(
-                        "model type %r for provider %r registered by both %s and "
-                        "%s; keeping the first discovered",
+                        "model type %r for provider %r registered by both %s and %s; keeping the first discovered",
                         model_type,
                         name,
                         existing.__module__,
@@ -267,6 +268,23 @@ def resolve_embed_target(
 ) -> ResolvedEmbedTarget:
     """Resolve a ``(provider_type, model_type, config)`` triple into an embed target."""
     return _build_handler(provider_type, model_type, values).resolve()
+
+
+def resolve_embed_dimension(
+    provider_type: str, model_type: str, values: dict[str, Any] | None
+) -> int:
+    """The vector size a ``(provider_type, model_type, config)`` triple produces.
+
+    Delegates to the model-type handler, which owns its own dimension and takes
+    it from the model itself (see :meth:`ModelTypeHandler.embedding_dimension`).
+    Used at run-creation time to name the collection, so a run whose vector size
+    differs gets its own collection instead of colliding with an existing one.
+
+    Raises ``ValueError`` for an unknown provider type or unsupported model type,
+    and propagates the client's own error when a remote provider cannot be
+    reached — a dimension is never guessed.
+    """
+    return _build_handler(provider_type, model_type, values).embedding_dimension()
 
 
 def build_embed_client(

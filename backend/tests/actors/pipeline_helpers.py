@@ -13,7 +13,12 @@ from unittest.mock import MagicMock
 
 import dramatiq
 
-from backend.shared.models import CrawlTarget, CrawlTargetStatus
+from backend.shared.models import (
+    CrawlTarget,
+    CrawlTargetStatus,
+    PipelineDocument,
+    PipelineDocumentStatus,
+)
 
 
 def make_target(
@@ -35,6 +40,37 @@ def make_store(*, acquired: CrawlTarget | None = None) -> MagicMock:
     (None simulates losing the processing lock)."""
     store = MagicMock()
     store.crawl_targets.acquire.return_value = acquired
+
+    uow = MagicMock()
+    cm = store.unit_of_work.return_value
+    cm.__enter__.return_value = uow
+    cm.__exit__.return_value = False
+    return store
+
+
+def make_pipeline_document(
+    *,
+    pipeline_id: uuid.UUID,
+    document_id: uuid.UUID,
+    status: PipelineDocumentStatus = PipelineDocumentStatus.PENDING,
+) -> PipelineDocument:
+    return PipelineDocument(
+        id=uuid.uuid4(),
+        pipeline_id=pipeline_id,
+        document_id=document_id,
+        status=status,
+    )
+
+
+def make_indexing_store(*, acquired: PipelineDocument | None = None) -> MagicMock:
+    """Mock store for the pipeline-indexing workflow.
+
+    Indexing stages lock a ``pipeline_documents`` row rather than a crawl
+    target, so ``acquired`` is what ``pipeline_documents.acquire`` returns
+    (None simulates losing the lock to another delivery).
+    """
+    store = MagicMock()
+    store.pipeline_documents.acquire.return_value = acquired
 
     uow = MagicMock()
     cm = store.unit_of_work.return_value

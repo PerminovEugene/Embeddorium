@@ -27,6 +27,7 @@ from backend.shared.models import (
     Document,
     DocumentChunk,
     OutboxEvent,
+    PipelineDocumentStatus,
     SourceFetch,
 )
 from backend.shared.storage.sql.model_to_dto import (
@@ -40,6 +41,7 @@ from backend.shared.storage.sql.models.crawl_target import CrawlTargetORM
 from backend.shared.storage.sql.models.discovered_link import DiscoveredLinkORM
 from backend.shared.storage.sql.models.document import DocumentORM
 from backend.shared.storage.sql.models.outbox_event import OutboxEventORM
+from backend.shared.storage.sql.models.pipeline_document import PipelineDocumentORM
 from backend.shared.storage.sql.models.pipeline_run import PipelineRunORM
 from backend.shared.storage.sql.models.source_fetch import SourceFetchORM
 
@@ -90,25 +92,6 @@ class UnitOfWork:
             .values(**values)
         )
 
-    def document_all_chunks_embedded(self, document_id: uuid.UUID) -> bool:
-        """True if *document_id* has no chunk left in a non-``embedded`` status.
-
-        Vacuously true for a document with zero chunks (e.g. content that
-        chunked down to nothing) — exactly the "no embed work is coming"
-        state a target needs to finalize immediately in
-        ``schedule_discovered_links`` instead of waiting on an
-        ``embed_chunks`` batch that will never be scheduled for it.
-        """
-        stmt = (
-            select(DocumentChunkORM.id)
-            .where(
-                DocumentChunkORM.document_id == document_id,
-                DocumentChunkORM.status != "embedded",
-            )
-            .limit(1)
-        )
-        return self._session.execute(stmt).first() is None
-
     def mark_chunks_embedded(self, chunk_ids: list[uuid.UUID]) -> None:
         """Flip *chunk_ids* to ``embedded`` after their vectors are upserted.
 
@@ -123,52 +106,82 @@ class UnitOfWork:
             .values(status="embedded")
         )
 
-    def finalize_target_if_all_chunks_embedded(
-        self, document_id: uuid.UUID
+    # --- pipeline documents (indexing state) -----------------------------
+
+    def set_pipeline_document_status(
+        self,
+        *,
+        pipeline_id: uuid.UUID,
+        document_id: uuid.UUID,
+        status: PipelineDocumentStatus,
+        stamp_completed_at: bool = False,
+    ) -> None:
+        """Advance one pipeline's indexing state for one Dataset document.
+
+        Scoped to ``(pipeline_id, document_id)``, so it can never disturb
+        another pipeline's row for the same document, nor the Dataset's
+        canonical document itself.
+        """
+        values: dict = {"status": status, "updated_at": func.now()}
+        if stamp_completed_at:
+            values["completed_at"] = func.now()
+        self._session.execute(
+            update(PipelineDocumentORM)
+            .where(
+                PipelineDocumentORM.pipeline_id == pipeline_id,
+                PipelineDocumentORM.document_id == document_id,
+            )
+            .values(**values)
+        )
+
+    def finalize_pipeline_document_if_all_chunks_embedded(
+        self, *, pipeline_id: uuid.UUID, document_id: uuid.UUID
     ) -> Optional[uuid.UUID]:
-        """Atomically move *document_id*'s crawl target to ``PROCESSED``.
+        """Atomically move this pipeline's row for *document_id* to ``EMBEDDED``.
 
-        This is the terminal transition ``embed_chunks`` performs once a
-        document's last chunk is embedded — the fix for the target being
-        marked ``PROCESSED`` too early (previously set unconditionally by
-        ``schedule_discovered_links`` right after batches were merely
-        *scheduled*, not embedded).
+        The terminal transition ``embed_chunks`` performs once the last chunk
+        *this pipeline* produced for the document is embedded. Both the "any
+        chunk still pending?" check and the status guard are evaluated inside
+        the same ``UPDATE``, so concurrent ``embed_chunks`` batches race
+        safely: whichever call's ``mark_chunks_embedded`` makes the "no pending
+        chunks" condition true wins the transition — exactly once. Every other
+        caller, including a redelivery landing after the row is already
+        ``EMBEDDED``, updates zero rows.
 
-        Only transitions a target sitting in ``SCHEDULING`` (this batch's
-        embed finished before ``schedule_discovered_links`` even ran) or
-        ``EMBEDDING`` (the normal case), and only when no chunk of the
-        document is left in a non-``embedded`` status. Both the "any chunk
-        still pending?" check and the status guard are evaluated inside the
-        same ``UPDATE``, so concurrent ``embed_chunks`` batches for the same
-        document race safely: whichever call's ``mark_chunks_embedded`` is
-        the one that makes the "no pending chunks" condition true is the one
-        that wins the transition — exactly once. Every other caller,
-        including a redelivery that lands after the target is already
-        ``PROCESSED``, updates zero rows.
+        Crucially the pending-chunk check is scoped by ``pipeline_id``: another
+        pipeline's not-yet-embedded chunks for the same document must never
+        hold this pipeline back, and vice versa.
 
-        Returns the target's id if this call performed the transition, or
-        ``None`` if the target wasn't eligible (wrong status) or chunks are
-        still pending.
+        Returns the row id if this call performed the transition, else ``None``.
         """
         pending_exists = (
             select(DocumentChunkORM.id)
             .where(
                 DocumentChunkORM.document_id == document_id,
+                DocumentChunkORM.pipeline_id == pipeline_id,
                 DocumentChunkORM.status != "embedded",
             )
             .exists()
         )
         stmt = (
-            update(CrawlTargetORM)
+            update(PipelineDocumentORM)
             .where(
-                CrawlTargetORM.document_id == document_id,
-                CrawlTargetORM.status.in_(
-                    [CrawlTargetStatus.SCHEDULING, CrawlTargetStatus.EMBEDDING]
+                PipelineDocumentORM.pipeline_id == pipeline_id,
+                PipelineDocumentORM.document_id == document_id,
+                PipelineDocumentORM.status.in_(
+                    [
+                        PipelineDocumentStatus.CHUNKED,
+                        PipelineDocumentStatus.EMBEDDING,
+                    ]
                 ),
                 ~pending_exists,
             )
-            .values(status=CrawlTargetStatus.PROCESSED, processed_at=func.now())
-            .returning(CrawlTargetORM.id)
+            .values(
+                status=PipelineDocumentStatus.EMBEDDED,
+                completed_at=func.now(),
+                updated_at=func.now(),
+            )
+            .returning(PipelineDocumentORM.id)
         )
         return self._session.execute(stmt).scalar()
 
@@ -208,6 +221,7 @@ class UnitOfWork:
 
         orm.source_url = document.source_url
         orm.language = document.language
+        orm.dataset_id = document.dataset_id
         orm.crawl_target_id = document.crawl_target_id
         orm.normalized_url = document.normalized_url
         orm.final_url = document.final_url
@@ -234,6 +248,7 @@ class UnitOfWork:
         rows = [
             {
                 "document_id": c.document_id,
+                "pipeline_id": c.pipeline_id,
                 "text": c.text,
                 "chunk_index": c.chunk_index,
                 "chunk_type": c.chunk_type,
@@ -244,8 +259,12 @@ class UnitOfWork:
             for c in chunks
         ]
         stmt = pg_insert(DocumentChunkORM).values(rows)
+        # Chunks are pipeline-owned: unique on (pipeline_id, document_id,
+        # chunk_index) so two pipelines chunking the same document never collide
+        # (migration 033).
         stmt = stmt.on_conflict_do_update(
             index_elements=[
+                DocumentChunkORM.pipeline_id,
                 DocumentChunkORM.document_id,
                 DocumentChunkORM.chunk_index,
             ],
@@ -274,10 +293,12 @@ class UnitOfWork:
         # Postgres rejects ON CONFLICT DO UPDATE when the same conflict key
         # appears twice in one statement. URLs that differ only by fragment
         # normalize to the same value, so collapse duplicate
-        # (source_chunk_id, normalized_url) pairs, keeping the first.
+        # (source_document_id, normalized_url) pairs, keeping the first. Links
+        # are document-scoped now that discovery runs at parse time, not per
+        # chunk (migration 035).
         deduped: dict[tuple, DiscoveredLink] = {}
         for link in links:
-            deduped.setdefault((link.source_chunk_id, link.normalized_url), link)
+            deduped.setdefault((link.source_document_id, link.normalized_url), link)
         rows = [
             {
                 "source_document_id": link.source_document_id,
@@ -293,7 +314,7 @@ class UnitOfWork:
         stmt = pg_insert(DiscoveredLinkORM).values(rows)
         stmt = stmt.on_conflict_do_update(
             index_elements=[
-                DiscoveredLinkORM.source_chunk_id,
+                DiscoveredLinkORM.source_document_id,
                 DiscoveredLinkORM.normalized_url,
             ],
             set_={"raw_url": stmt.excluded.raw_url},

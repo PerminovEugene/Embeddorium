@@ -36,11 +36,10 @@ from backend.shared.log_routing import build_log_dir, log_to
 from backend.shared.models import (
     CrawlTarget,
     CrawlTargetStatus,
-    ValidateSourceSettings,
 )
 from backend.shared.pipeline.actor_config import (
-    load_actor_configs,
     load_dataset_source_type,
+    load_prep_config,
 )
 from backend.shared.storage.sql.sql_store import SqlStore
 
@@ -81,7 +80,7 @@ def handle(
     url: str,
     parent_document_id: Optional[str] = None,
     parent_chunk_id: Optional[str] = None,
-    pipeline_id: Optional[str] = None,
+    dataset_id: Optional[str] = None,
     store: SqlStore,
     broker,
 ) -> None:
@@ -89,30 +88,31 @@ def handle(
         url=url,
         parent_document_id=parent_document_id,
         parent_chunk_id=parent_chunk_id,
-        pipeline_id=pipeline_id,
+        dataset_id=dataset_id,
     )
 
-    # Convert once; None for legacy messages without a pipeline_id.
-    run_uuid = uuid.UUID(payload.pipeline_id) if payload.pipeline_id else None
+    # Convert once; None for messages without a dataset scope.
+    dataset_uuid = uuid.UUID(payload.dataset_id) if payload.dataset_id else None
 
-    cfg = load_actor_configs(store, payload.pipeline_id)
-    settings = cfg.validate_source if cfg else ValidateSourceSettings()
+    # Validation settings are Dataset-owned preparation config.
+    settings = load_prep_config(store, payload.dataset_id).validate_source
 
     source_type = load_dataset_source_type(
-        store, payload.pipeline_id
+        store, payload.dataset_id
     ) or _infer_source_type(payload.url)
     strategy = build_validation_strategy(source_type)
 
     source = strategy.normalize(payload=payload, settings=settings)
     log_dir = _resolve_log_dir(payload=payload, source=source, store=store)
 
-    with log_to(log_dir, pipeline_id=pipeline_id):
+    with log_to(log_dir):
         # Shared dedup gate: when on, an already-active target with the same
-        # normalized identity swallows the message.
+        # normalized identity swallows the message. Scoped to the Dataset, so a
+        # source is prepared exactly once per corpus.
         existing_target = (
             store.crawl_targets.find_active_by_normalized_url(
                 normalized_url=source.normalized_url,
-                pipeline_id=run_uuid,
+                dataset_id=dataset_uuid,
             )
             if settings.dedup
             else None
@@ -142,7 +142,7 @@ def handle(
 
         target = store.crawl_targets.save(
             CrawlTarget(
-                pipeline_id=run_uuid,
+                dataset_id=dataset_uuid,
                 original_url=source.original_url,
                 normalized_url=source.normalized_url,
                 status=CrawlTargetStatus.QUEUED,
@@ -162,7 +162,7 @@ def handle(
 
         fetch_payload = FetchSourcePayload(
             crawl_target_id=target.id,
-            pipeline_id=payload.pipeline_id,
+            dataset_id=payload.dataset_id,
         )
         broker.enqueue(
             dramatiq.Message(

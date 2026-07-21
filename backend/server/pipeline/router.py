@@ -35,7 +35,7 @@ from backend.server.pipeline.schemas import (
     PipelineRunIn,
     PipelineRunOut,
     PipelineRunStatusIn,
-    PipelineRunTargetsPage,
+    PipelineRunDocumentsPage,
 )
 from backend.shared.storage.sql.sql_store import SqlStore
 
@@ -51,10 +51,15 @@ async def list_pipeline_runs(
 
 
 @router.post("", response_model=PipelineRunOut, response_model_by_alias=True)
-async def create_pipeline_run(
+def create_pipeline_run(
     payload: PipelineRunIn, store: SqlStore = Depends(get_sql_store)
 ) -> PipelineRunOut:
-    """Create a pipeline run row with ``status="pending"``; do not launch yet."""
+    """Create a pipeline run row with ``status="pending"``; do not launch yet.
+
+    Declared ``def``, not ``async def``: creation is entirely blocking I/O — the
+    SQL reads plus a probe of the embedding provider for its vector dimension —
+    so FastAPI must run it in a threadpool rather than on the event loop.
+    """
     return service.create_pipeline_run(store, payload)
 
 
@@ -87,18 +92,23 @@ async def update_pipeline_run_status(
 
 
 @router.get(
-    "/{run_id}/targets",
-    response_model=PipelineRunTargetsPage,
+    "/{run_id}/documents",
+    response_model=PipelineRunDocumentsPage,
     response_model_by_alias=True,
 )
-async def list_pipeline_run_targets(
+async def list_pipeline_run_documents(
     run_id: str,
     limit: int = 50,
     offset: int = 0,
     store: SqlStore = Depends(get_sql_store),
-) -> PipelineRunTargetsPage:
-    """Paginated list of crawl targets (processed files/URLs) for a run."""
-    return service.list_pipeline_run_targets(store, run_id, limit, offset)
+) -> PipelineRunDocumentsPage:
+    """Paginated per-document indexing progress for a run.
+
+    A run indexes an already-prepared corpus, so its unit of progress is a
+    canonical document being chunked and embedded — not a URL being fetched.
+    Fetch/parse progress belongs to the Dataset (``/datasets/{id}/targets``).
+    """
+    return service.list_pipeline_run_documents(store, run_id, limit, offset)
 
 
 @router.get("/{run_id}", response_model=PipelineRunOut, response_model_by_alias=True)

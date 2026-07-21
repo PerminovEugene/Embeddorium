@@ -49,7 +49,6 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
       - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
-      - ./infra/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
@@ -72,6 +71,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -93,11 +93,16 @@ services:
     command: dramatiq backend.actors.validate_source_actor --queues ingest.crawl.source.validate.v1 --processes 1 --threads 1
     volumes:
       - .:/app
-      # Per-pipeline-run artefacts (PIPELINE_RUNS_DIR, default /tmp/pipeline_runs)
-      # are written *inside* the container. Bind-mount a shared host folder so
-      # logs and source files (raw XML, parsed text) land in ./tmp/pipeline_run
-      # on the host and survive container restarts.
+      # Artefacts are written *inside* the container, so both roots are
+      # bind-mounted to shared host folders that survive container restarts:
+      #   PIPELINE_RUNS_DIR (default /tmp/pipeline_runs) — per-run logs and
+      #     diagnostics only.
+      #   DATASETS_DIR (default /tmp/datasets) — the Dataset-owned canonical
+      #     corpus (raw XML + parsed text). This one MUST be shared by every
+      #     service: preparation writes it once and every pipeline that indexes
+      #     the Dataset reads the same files.
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
       # Local source-files mount: the local-file validation strategy checks
       # that each seeded .xml file exists and is readable.
       - ./sources:/app/sources
@@ -129,6 +134,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
       # Local source-files mount: XML dumps read by the local-file fetch
       # strategy (each .xml file's content is read from here).
       - ./sources:/app/sources
@@ -156,6 +162,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -180,6 +187,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -204,6 +212,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -228,6 +237,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -254,6 +264,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -290,6 +301,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -316,6 +328,34 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
+    env_file:
+      - .env.docker
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  worker-track-dataset-preparation:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.dev
+      args:
+        EXTRAS: ""
+    # Preparation-side counterpart of worker-track-pipeline-status: detects that
+    # a Dataset's crawl frontier has drained and marks the corpus prepared.
+    # --processes/--threads pinned explicitly (dramatiq otherwise defaults to
+    # one process per CPU core x 8 threads each) so the SqlStore pool size in
+    # the launcher can be sized against a known, bounded concurrency.
+    command: dramatiq backend.actors.track_dataset_preparation_actor --queues prepare.dataset.status.track.v1 --processes 1 --threads 1
+    volumes:
+      - .:/app
+      - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -337,6 +377,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
     env_file:
       - .env.docker
     depends_on:
@@ -369,6 +410,7 @@ services:
     volumes:
       - .:/app
       - ./tmp/pipeline_run:/tmp/pipeline_runs
+      - ./tmp/datasets:/tmp/datasets
       # Local source-files mount: XML dumps read by the file-ingestion chain
       # (pipeline_launch.py::_seed_local enumerates *.xml files from dataset paths here).
       - ./sources:/app/sources

@@ -14,8 +14,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from backend.shared.models import PipelineRun
-from backend.shared.models.crawl_target import CrawlTarget
+from backend.shared.models import PipelineDocument, PipelineRun
 
 
 class _CamelModel(BaseModel):
@@ -56,7 +55,7 @@ class PipelineRunOut(_CamelModel):
     ``chunks_embedded`` / ``chunks_pending`` are derived at read time from a
     ``document_chunks`` aggregate (see ``ChunkRepository.status_counts_for_pipeline``)
     rather than stored counters — consistent with how ``chunk_count`` on
-    ``PipelineRunTargetOut`` is already computed via a join — so they always
+    ``PipelineRunDocumentOut`` is already computed via a join — so they always
     reflect the live chunk table. They default to 0 for callers that don't
     populate them (e.g. the run list), where per-run chunk progress isn't
     shown.
@@ -85,58 +84,53 @@ class PipelineRunStatusIn(_CamelModel):
     status: Literal["pending", "running", "completed", "failed"]
 
 
-class PipelineRunTargetOut(_CamelModel):
-    """One crawl target row in a pipeline run's processed-files response.
+class PipelineRunDocumentOut(_CamelModel):
+    """One document's indexing progress within a pipeline run.
 
-    ``url`` is mapped from ``original_url`` on the domain model; the alias
-    generator produces camelCase wire names for all multi-word fields
-    (e.g. ``normalizedUrl``, ``skipReason``, ``chunkCount``).
+    A run indexes canonical Dataset documents, so this — not a crawl target —
+    is its unit of progress. ``sourceUrl`` comes from the canonical document
+    (a pipeline document has no URL of its own) and ``chunkCount`` is scoped to
+    this pipeline, so two pipelines indexing the same document report their own
+    chunk counts.
     """
 
     id: uuid.UUID
-    # original_url is exposed as the shorter "url" key to keep the wire schema
-    # clean; normalizedUrl carries the full canonical form.
-    url: str
-    normalized_url: str
+    document_id: uuid.UUID
+    source_url: str
     status: str
-    skip_reason: Optional[str] = None
     error: Optional[str] = None
     chunk_count: int
-    document_id: Optional[uuid.UUID] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    # Set once the target reaches "processed"; None while still in flight.
-    # The UI derives this target's processing time as (processedAt -
-    # createdAt), the same pattern already used for a run's "Working time"
-    # (startedAt/finishedAt).
-    processed_at: Optional[datetime] = None
+    # Set once the document is fully embedded for this pipeline; None while in
+    # flight. The UI derives per-document indexing time as
+    # (completedAt - createdAt).
+    completed_at: Optional[datetime] = None
 
 
-class PipelineRunTargetsPage(_CamelModel):
-    """Paginated list of crawl targets for a single pipeline run."""
+class PipelineRunDocumentsPage(_CamelModel):
+    """Paginated per-document indexing progress for a single pipeline run."""
 
-    items: List[PipelineRunTargetOut]
+    items: List[PipelineRunDocumentOut]
     total: int
     limit: int
     offset: int
 
 
-def pipeline_run_target_to_out(
-    target: CrawlTarget, chunk_count: int
-) -> PipelineRunTargetOut:
-    """Map a domain ``CrawlTarget`` + its chunk count to the response schema."""
-    return PipelineRunTargetOut(
-        id=target.id,
-        url=target.original_url,
-        normalized_url=target.normalized_url,
-        status=str(target.status),
-        skip_reason=target.skip_reason,
-        error=target.error,
+def pipeline_run_document_to_out(
+    doc: PipelineDocument, source_url: str, chunk_count: int
+) -> PipelineRunDocumentOut:
+    """Map a domain ``PipelineDocument`` + its joined fields to the schema."""
+    return PipelineRunDocumentOut(
+        id=doc.id,
+        document_id=doc.document_id,
+        source_url=source_url,
+        status=str(doc.status),
+        error=doc.error,
         chunk_count=chunk_count,
-        document_id=target.document_id,
-        created_at=target.created_at,
-        updated_at=target.updated_at,
-        processed_at=target.processed_at,
+        created_at=doc.created_at,
+        updated_at=doc.updated_at,
+        completed_at=doc.completed_at,
     )
 
 

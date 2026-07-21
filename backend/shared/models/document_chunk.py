@@ -14,6 +14,12 @@ if TYPE_CHECKING:
 class DocumentChunk(BaseModel):
     id: Optional[uuid.UUID] = None
     document_id: uuid.UUID
+    # The pipeline that produced this chunk. Chunks are pipeline-owned: the same
+    # canonical Dataset document is chunked independently by multiple pipelines,
+    # each with its own chunk set, uniquely keyed on
+    # (pipeline_id, document_id, chunk_index). NULL only for rows written before
+    # the dataset/pipeline split.
+    pipeline_id: Optional[uuid.UUID] = None
     text: str
     chunk_index: int
     # "passage" for generic text chunks; legal_body/act_title/amendment_history/

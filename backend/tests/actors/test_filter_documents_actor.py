@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -15,13 +14,6 @@ from backend.tests.actors.pipeline_helpers import (
     outbox_for_queue,
     uow_of,
 )
-
-# Minimal valid actor_configs dict for PipelineActorConfigs.model_validate.
-_BASE_ACTOR_CONFIGS = {
-    "chunk_document": {"strategy": "markdown", "chunk_size": 800, "chunk_overlap": 80},
-    "vector_store": {"collection": "test", "similarity": "cosine"},
-    "embed_chunks": {"provider": {}},
-}
 
 # XML fixtures — use the ``pealkiri`` tag that extract_act_title looks for.
 _RELEVANT_XML = "<doc><pealkiri>Income Regulations</pealkiri></doc>"
@@ -44,19 +36,19 @@ def _fetch(
 
 
 def _store_with_keywords(acquired, keywords: str, exclude_keywords: str = ""):
-    """Build a mock store with a pipeline run that has filter_documents keywords set."""
+    """Mock store whose Dataset prep_config carries filter_documents keywords.
+
+    Filtering is Dataset-owned preparation config now, so the settings come from
+    ``datasets.get_prep_config`` rather than a pipeline run's actor_configs.
+    """
     store = make_store(acquired=acquired)
-    actor_configs = {
-        **_BASE_ACTOR_CONFIGS,
+    store.datasets.get_prep_config.return_value = {
         "filter_documents": {
             "enabled": True,
             "keywords": keywords,
             "exclude_keywords": exclude_keywords,
         },
     }
-    mock_run = MagicMock()
-    mock_run.actor_configs = actor_configs
-    store.pipeline_runs.get.return_value = mock_run
     return store
 
 
@@ -88,13 +80,13 @@ def test_relevant_act_advances_to_filtered_and_enqueues_parse(monkeypatch):
     monkeypatch.setattr(_filter_handler, "read_source_file", lambda p: _RELEVANT_XML)
 
     target = make_target(status=CrawlTargetStatus.FETCHED)
-    pipeline_id = str(uuid.uuid4())
+    dataset_id = str(uuid.uuid4())
     store = _store_with_keywords(target, _FILTER_KEYWORDS)
     store.source_fetches.get_by_crawl_target.return_value = _fetch(target.id)
 
     filter_documents(
         crawl_target_id=str(target.id),
-        pipeline_id=pipeline_id,
+        dataset_id=dataset_id,
         store=store,
     )
 
@@ -115,13 +107,13 @@ def test_non_relevant_act_is_skipped_without_outbox(monkeypatch):
     )
 
     target = make_target(status=CrawlTargetStatus.FETCHED)
-    pipeline_id = str(uuid.uuid4())
+    dataset_id = str(uuid.uuid4())
     store = _store_with_keywords(target, _FILTER_KEYWORDS)
     store.source_fetches.get_by_crawl_target.return_value = _fetch(target.id)
 
     filter_documents(
         crawl_target_id=str(target.id),
-        pipeline_id=pipeline_id,
+        dataset_id=dataset_id,
         store=store,
     )
 
@@ -158,13 +150,13 @@ def test_excluded_document_is_skipped(monkeypatch):
     monkeypatch.setattr(_filter_handler, "read_source_file", lambda p: excluded_xml)
 
     target = make_target(status=CrawlTargetStatus.FETCHED)
-    pipeline_id = str(uuid.uuid4())
+    dataset_id = str(uuid.uuid4())
     store = _store_with_keywords(target, _FILTER_KEYWORDS, exclude_keywords="repealed")
     store.source_fetches.get_by_crawl_target.return_value = _fetch(target.id)
 
     filter_documents(
         crawl_target_id=str(target.id),
-        pipeline_id=pipeline_id,
+        dataset_id=dataset_id,
         store=store,
     )
 
@@ -181,13 +173,13 @@ def test_exclude_list_passes_non_matching_document(monkeypatch):
     monkeypatch.setattr(_filter_handler, "read_source_file", lambda p: _RELEVANT_XML)
 
     target = make_target(status=CrawlTargetStatus.FETCHED)
-    pipeline_id = str(uuid.uuid4())
+    dataset_id = str(uuid.uuid4())
     store = _store_with_keywords(target, keywords="", exclude_keywords="repealed")
     store.source_fetches.get_by_crawl_target.return_value = _fetch(target.id)
 
     filter_documents(
         crawl_target_id=str(target.id),
-        pipeline_id=pipeline_id,
+        dataset_id=dataset_id,
         store=store,
     )
 
@@ -203,20 +195,16 @@ def test_disabled_gate_passes_all_documents(monkeypatch):
     )
 
     target = make_target(status=CrawlTargetStatus.FETCHED)
-    pipeline_id = str(uuid.uuid4())
+    dataset_id = str(uuid.uuid4())
     store = make_store(acquired=target)
-    actor_configs = {
-        **_BASE_ACTOR_CONFIGS,
+    store.datasets.get_prep_config.return_value = {
         "filter_documents": {"enabled": False, "keywords": _FILTER_KEYWORDS},
     }
-    mock_run = MagicMock()
-    mock_run.actor_configs = actor_configs
-    store.pipeline_runs.get.return_value = mock_run
     store.source_fetches.get_by_crawl_target.return_value = _fetch(target.id)
 
     filter_documents(
         crawl_target_id=str(target.id),
-        pipeline_id=pipeline_id,
+        dataset_id=dataset_id,
         store=store,
     )
 

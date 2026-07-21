@@ -1,11 +1,19 @@
-"""Stage 2: parse a fetched source into normalized text + a Document.
+"""Dataset preparation, final stage: parse a fetched source into the canonical
+normalized document.
 
 Acquires the target (FETCHED/FILTERED → PARSING; the latter is how the
-local-file XML chain re-joins this stage after ``filter_documents``), loads
-the persisted ``SourceFetch``, runs it through the run's parse strategy plugin
+local-file XML chain re-joins this stage after ``filter_documents``), loads the
+persisted ``SourceFetch``, runs it through the Dataset's parse strategy plugin
 (``backend/plugins/parse_source``) to get normalized text, and in one
-transaction stores the Document (with provenance + ``text_hash``), advances
-to PARSED and writes the outbox event that triggers ``chunk_document``.
+transaction stores the canonical Document under the Dataset (with provenance +
+``text_hash``), persists the links discovered in that text, advances to PARSED
+and writes the outbox event that continues discovered-link processing.
+
+This stage **never enqueues chunking**. Chunking, embedding and vector indexing
+belong to a pipeline's indexing workflow, which is triggered separately once the
+Dataset is prepared — that separation is what lets many pipelines reuse one
+prepared corpus. Link extraction likewise happens here, from the canonical text,
+so discovery never depends on a chunker.
 
 Parser selection (explicit override vs content type) lives in the strategy —
 see ``backend/plugins/parse_source/base.py`` for the plugin interface and
@@ -24,23 +32,25 @@ from backend.plugins.parse_source.registry import (
 )
 from backend.shared.clients.queue.logging_middleware import log_message_skipped
 from backend.shared.clients.queue.pipeline_payloads import (
-    ChunkDocumentPayload,
     ParseSourcePayload,
+    ScheduleDiscoveredLinksPayload,
 )
 from backend.shared.clients.queue.queue_names import (
-    CHUNK_DOCUMENT_ACTOR,
-    CHUNK_DOCUMENT_QUEUE,
     PARSE_SOURCE_ACTOR,
     PARSE_SOURCE_QUEUE,
+    SCHEDULE_DISCOVERED_LINKS_ACTOR,
+    SCHEDULE_DISCOVERED_LINKS_QUEUE,
 )
 from backend.shared.models import (
     CrawlTargetStatus,
+    DiscoveredLink,
     Document,
     OutboxEvent,
-    ParseSourceSettings,
 )
+from backend.shared.parsers.link_extractor import LinkExtractor
+from backend.shared.pipeline.url_helper import normalize_url
 from backend.plugins.chunkers.chunking_config import CHUNKER_VERSION, PARSER_VERSION
-from backend.shared.pipeline.actor_config import load_actor_configs
+from backend.shared.pipeline.actor_config import load_prep_config
 from backend.shared.pipeline.hashing import sha256_hex
 from backend.shared.pipeline.source_files import read_source_file, write_source_file
 from backend.shared.storage.sql.sql_store import SqlStore
@@ -56,11 +66,11 @@ logger = logging.getLogger(__name__)
 def parse_source(
     *,
     crawl_target_id: str,
-    pipeline_id: Optional[str] = None,
+    dataset_id: Optional[str] = None,
     store: SqlStore,
 ) -> None:
     payload = ParseSourcePayload.from_actor_kwargs(
-        crawl_target_id=crawl_target_id, pipeline_id=pipeline_id
+        crawl_target_id=crawl_target_id, dataset_id=dataset_id
     )
     target_id: UUID = payload.crawl_target_id
 
@@ -95,8 +105,7 @@ def parse_source(
 
     # The parse strategy owns parser selection (explicit override vs content
     # type); an unresolvable parser yields None → SKIPPED_UNSUPPORTED.
-    cfg = load_actor_configs(store, payload.pipeline_id)
-    settings = cfg.parse_source if cfg else ParseSourceSettings()
+    settings = load_prep_config(store, payload.dataset_id).parse_source
     strategy = build_parse_strategy(DEFAULT_PARSE_STRATEGY, {"parser": settings.parser})
 
     raw = read_source_file(fetch.raw_content_path)
@@ -136,8 +145,10 @@ def parse_source(
         },
     )
 
+    # The canonical parsed document is a Dataset artifact, stored under the
+    # owning Dataset's namespace and reused by every pipeline that indexes it.
     text_path = write_source_file(
-        pipeline_id=payload.pipeline_id,
+        dataset_id=payload.dataset_id,
         source_id=str(target_id),
         kind="parsed",
         content=text,
@@ -146,6 +157,7 @@ def parse_source(
 
     document = Document(
         source_url=target.original_url,
+        dataset_id=UUID(payload.dataset_id) if payload.dataset_id else None,
         crawl_target_id=target_id,
         language="unknown",
         normalized_url=target.normalized_url,
@@ -164,19 +176,42 @@ def parse_source(
         text_path=text_path,
     )
 
-    chunk_payload = ChunkDocumentPayload(
+    links_payload = ScheduleDiscoveredLinksPayload(
         crawl_target_id=target_id,
-        pipeline_id=payload.pipeline_id,
+        dataset_id=payload.dataset_id,
     )
+
+    # Discovered-link extraction is a Dataset-preparation concern and runs from
+    # the canonical parsed text here — never from a chunker. This keeps link
+    # discovery (which sources belong to the Dataset) independent of chunking:
+    # changing the chunker can never change the Dataset's source set. Links are
+    # keyed to the canonical document, not to any pipeline's chunk.
+    extractor = LinkExtractor()
 
     with store.unit_of_work() as uow:
         saved = uow.upsert_document(document)
+
+        links = [
+            DiscoveredLink(
+                source_document_id=saved.id,
+                source_chunk_id=None,
+                raw_url=link["url"],
+                normalized_url=normalize_url(link["url"]),
+                anchor_text=link.get("label"),
+            )
+            for link in extractor.extract_links(text)
+        ]
+        uow.upsert_discovered_links(links)
+
         uow.set_status(target_id, CrawlTargetStatus.PARSED, document_id=saved.id)
+        # Preparation continues with discovered-link processing only. Parsing
+        # never enqueues chunking: chunking belongs to a pipeline's indexing
+        # workflow, which is triggered separately once the Dataset is prepared.
         uow.add_outbox(
             OutboxEvent(
-                queue_name=CHUNK_DOCUMENT_QUEUE,
-                actor_name=CHUNK_DOCUMENT_ACTOR,
-                payload=chunk_payload.to_actor_kwargs(),
-                dedup_key=f"chunk:{target_id}",
+                queue_name=SCHEDULE_DISCOVERED_LINKS_QUEUE,
+                actor_name=SCHEDULE_DISCOVERED_LINKS_ACTOR,
+                payload=links_payload.to_actor_kwargs(),
+                dedup_key=f"sched_links:{target_id}",
             )
         )

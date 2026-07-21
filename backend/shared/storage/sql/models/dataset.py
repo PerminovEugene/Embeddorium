@@ -7,10 +7,11 @@ from typing import Optional
 from sqlalchemy import (
     ARRAY,
     DateTime,
+    Integer,
     Text,
     text as sql_text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.shared.storage.sql.models.base import Base
@@ -39,6 +40,27 @@ class DatasetORM(Base):
 
     # local
     paths: Mapped[Optional[list[str]]] = mapped_column(ARRAY(Text), nullable=True)
+
+    # Source-preparation lifecycle + Dataset-owned preparation config
+    # (migration 031). preparation_status gates whether a pipeline may index.
+    preparation_status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="not_prepared"
+    )
+    prepared_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    prep_config: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=sql_text("'{}'::jsonb")
+    )
+
+    # Corpus identity (migration 037). Bumped every time preparation starts;
+    # the fingerprint is recomputed from the documents on completion. Evaluation
+    # Sets pin both so ground truth annotated on one corpus is never silently
+    # scored against a different one.
+    preparation_generation: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=sql_text("0")
+    )
+    corpus_fingerprint: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

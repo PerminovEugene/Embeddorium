@@ -4,7 +4,11 @@ import { PipelineStatus } from "../components/ingestion-pipelines/types";
 // REST client for the pipeline-runs observability surface. Distinct from
 // ingestionPipelines.ts (which maps runs onto the heavier IngestionPipeline
 // shape for the creation/management flow); this module needs only the summary
-// fields and the new /targets sub-resource.
+// fields and the /documents sub-resource.
+//
+// A run's unit of progress is a canonical document being chunked and embedded.
+// Fetch/parse progress is not here — that belongs to the dataset's preparation
+// stage (see fetchDatasetTargets in api/datasets.ts).
 
 const BASE = `${SERVER_URL}/pipeline-runs`;
 
@@ -33,27 +37,27 @@ export interface PipelineRunSummary {
   chunksPending: number;
 }
 
-// One crawl target row, mirroring PipelineRunTargetOut on the server.
-// Field names are camelCase (the backend alias_generator converts snake_case).
-export interface PipelineRunTarget {
+// One document's indexing progress, mirroring PipelineRunDocumentOut on the
+// server. Field names are camelCase (the backend alias_generator converts).
+export interface PipelineRunDocument {
   id: string;
-  url: string;
-  normalizedUrl: string;
+  documentId: string;
+  // Source URL of the canonical dataset document being indexed.
+  sourceUrl: string;
   status: string;
-  skipReason: string | null;
   error: string | null;
+  // Chunks this pipeline produced for the document.
   chunkCount: number;
-  documentId: string | null;
   createdAt: string | null;
   updatedAt: string | null;
-  // Set once this target reaches "processed"; null while still in flight.
-  // (processedAt - createdAt) is this target's single-file/URL processing time.
-  processedAt: string | null;
+  // Set once the document is fully embedded for this pipeline; null while in
+  // flight. (completedAt - createdAt) is its indexing time.
+  completedAt: string | null;
 }
 
-// Paginated response from GET /pipeline-runs/{id}/targets.
-export interface PipelineRunTargetsPage {
-  items: PipelineRunTarget[];
+// Paginated response from GET /pipeline-runs/{id}/documents.
+export interface PipelineRunDocumentsPage {
+  items: PipelineRunDocument[];
   total: number;
   limit: number;
   offset: number;
@@ -97,11 +101,11 @@ export async function fetchPipelineRun(id: string): Promise<PipelineRunSummary> 
   return toSummary(raw);
 }
 
-// Paginated list of processed files/URLs for the given run.
-export async function fetchPipelineRunTargets(
+// Paginated per-document indexing progress for the given run.
+export async function fetchPipelineRunDocuments(
   id: string,
   { limit, offset }: { limit: number; offset: number }
-): Promise<PipelineRunTargetsPage> {
-  const url = `${BASE}/${id}/targets?limit=${limit}&offset=${offset}`;
-  return parse<PipelineRunTargetsPage>(await fetch(url));
+): Promise<PipelineRunDocumentsPage> {
+  const url = `${BASE}/${id}/documents?limit=${limit}&offset=${offset}`;
+  return parse<PipelineRunDocumentsPage>(await fetch(url));
 }

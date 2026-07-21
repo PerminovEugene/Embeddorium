@@ -19,27 +19,31 @@ from pydantic import BaseModel
 from pydantic.alias_generators import to_snake
 
 from backend.plugins.chunkers.registry import DEFAULT_CHUNKER
+from backend.plugins.provider_types.registry import (
+    resolve_embed_dimension,
+    resolve_embed_target,
+)
 from backend.server.pipeline.schemas import (
     PipelineRunIn,
     PipelineRunOut,
     pipeline_run_to_out,
 )
-from backend.shared.models import PipelineActorConfigs, PipelineRun
+from backend.shared import config
+from backend.shared.models import (
+    PipelineActorConfigs,
+    PipelineRun,
+    Provider,
+)
 from backend.shared.models.pipeline_run import (
     ChunkDocumentSettings,
     EmbedChunksSettings,
-    FetchSourceSettings,
-    FilterDocumentsSettings,
-    ParseSourceSettings,
-    ScheduleDiscoveredLinksSettings,
     ScheduleEmbeddingsSettings,
-    ValidateSourceSettings,
     VectorStoreSettings,
 )
 from backend.shared.storage.sql.sql_store import SqlStore
 from backend.shared.storage.vector.collection_naming import (
-    COLLECTION_SIMILARITY,
     build_collection_name,
+    build_model_postfix,
 )
 
 # VectorStoreSettings.similarity is a tight enum; the UI picker offers more
@@ -65,6 +69,79 @@ def _parse_provider_id(raw: Any) -> uuid.UUID:
         )
 
 
+def _resolve_vector_store(
+    dataset_name: str, provider: Provider, similarity: Any
+) -> VectorStoreSettings:
+    """Resolve the collection this run indexes into, from *provider*'s model.
+
+    A Qdrant collection's vector size is fixed when it is created, so a
+    collection may only ever hold one model's vectors. The name therefore has to
+    carry the model's identity: when it did not, picking a smaller embedding
+    model reused the previous model's collection and every upsert failed with
+    ``Vector dimension error``.
+
+    The model postfix is built from the *resolved* embed target (provider key +
+    model) and the model's actual vector size, which the provider is asked for
+    here — the mock reads its ``mock_dim``, the remote providers probe their
+    server once. Including the measured size means a model swapped behind an
+    unchanged name (an Ollama tag re-pulled, a server serving another size)
+    still gets its own collection.
+
+    Because the dimension goes into the *name*, an unreachable provider cannot
+    be papered over: falling back to a nameless-dimension form would create a
+    second collection for a model that already has one, splitting its vectors.
+    So a failed probe refuses the run (503) instead.
+    """
+    try:
+        target = resolve_embed_target(
+            provider.provider_type, provider.model_type, provider.config
+        )
+        dimension = resolve_embed_dimension(
+            provider.provider_type, provider.model_type, provider.config
+        )
+    except ValueError as exc:
+        # An unresolvable provider can never embed, so refuse at creation
+        # instead of persisting a run whose every embed message will die.
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.warning(
+            "Could not determine embedding dimension for provider %s (%s/%s)",
+            provider.name,
+            provider.provider_type,
+            provider.model_type,
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Could not reach embedding provider '{provider.name}' to "
+                "determine its vector dimension, which is required to name this "
+                "run's collection. Check the provider is running and its config "
+                f"is correct, then retry. ({type(exc).__name__}: {exc})"
+            ),
+        ) from exc
+
+    postfix = build_model_postfix(
+        provider_type=target.provider,
+        model=target.model,
+        dimension=dimension,
+    )
+    collection = build_collection_name(
+        base=config.QDRANT_COLLECTION_BASE,
+        dataset_name=dataset_name,
+        model_postfix=postfix,
+    )
+    return VectorStoreSettings(
+        collection=collection,
+        similarity=(
+            similarity
+            if similarity in _VALID_SIMILARITY
+            else config.QDRANT_DEFAULT_SIMILARITY
+        ),
+        dimension=dimension,
+    )
+
+
 def _build_settings(model_cls: type[_SettingsT], block: dict[str, Any]) -> _SettingsT:
     """Validate one actor's camelCase UI settings into its snake_case model.
 
@@ -88,22 +165,6 @@ def _build_settings(model_cls: type[_SettingsT], block: dict[str, Any]) -> _Sett
             exc_info=True,
         )
         return model_cls()
-
-
-def _validate_source_block(settings: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Resolve the ``validate_source`` form block, accepting legacy keys.
-
-    Older UI builds send the pre-merge ``crawl_frontier_manager`` block (and a
-    ``fetch_file_source.dedup`` toggle for local runs); map those onto the
-    merged actor's settings so existing forms keep working.
-    """
-    block = (
-        settings.get("validate_source") or settings.get("crawl_frontier_manager") or {}
-    )
-    legacy_file = settings.get("fetch_file_source") or {}
-    if "dedup" not in block and "dedup" in legacy_file:
-        block = {**block, "dedup": legacy_file["dedup"]}
-    return block
 
 
 def create_pipeline_run(store: SqlStore, payload: PipelineRunIn) -> PipelineRunOut:
@@ -156,52 +217,35 @@ def create_pipeline_run(store: SqlStore, payload: PipelineRunIn) -> PipelineRunO
 
     # Resolve the three actor blocks the pipeline already consumes from the
     # request overrides + global defaults.
-    collection = build_collection_name(dataset.name)
     # chunk_block now arrives as {"chunker": <name>, "settings": {...}};
     # "settings" is the chunker's own declared field values and is stored
     # verbatim — its keys are chunker-declared snake_case, not form
     # camelCase, so (unlike every other block here) they must NOT be
     # run through to_snake.
-    similarity = embed_block.get("similarity")
     chunk_cfg = ChunkDocumentSettings(
         chunker=chunk_block.get("chunker") or DEFAULT_CHUNKER,
         settings=chunk_block.get("settings") or {},
     )
-    vector_cfg = VectorStoreSettings(
-        collection=collection,
-        similarity=(
-            similarity if similarity in _VALID_SIMILARITY else COLLECTION_SIMILARITY
-        ),
+    # The collection name follows the selected model, so switching models gives
+    # this run its own collection rather than a dimension clash with the last.
+    vector_cfg = _resolve_vector_store(
+        dataset.name, provider, embed_block.get("similarity")
     )
 
     # Provider snapshot lives inside embed_chunks, not at the top level.
     provider_snap = provider.model_dump(mode="json")
     embed_cfg = EmbedChunksSettings(provider=provider_snap)
 
-    # Remaining per-actor blocks pass through verbatim (defaults fill gaps),
-    # so every form setting is persisted and available to its actor.
+    # A pipeline's config carries RAG/indexing concerns only. Source fetching,
+    # parsing, crawling and filtering are Dataset-owned preparation settings
+    # (``datasets.prep_config``); any such blocks in the request are ignored
+    # here rather than silently recorded on a run that can never act on them.
     actor_configs = PipelineActorConfigs(
         chunk_document=chunk_cfg,
         vector_store=vector_cfg,
         embed_chunks=embed_cfg,
-        parse_source=_build_settings(
-            ParseSourceSettings, settings.get("parse_source", {})
-        ),
         schedule_embeddings=_build_settings(
             ScheduleEmbeddingsSettings, settings.get("schedule_embeddings", {})
-        ),
-        validate_source=_build_settings(
-            ValidateSourceSettings, _validate_source_block(settings)
-        ),
-        fetch_source=_build_settings(
-            FetchSourceSettings, settings.get("fetch_source", {})
-        ),
-        schedule_discovered_links=_build_settings(
-            ScheduleDiscoveredLinksSettings,
-            settings.get("schedule_discovered_links", {}),
-        ),
-        filter_documents=_build_settings(
-            FilterDocumentsSettings, settings.get("filter_documents", {})
         ),
     )
 

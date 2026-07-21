@@ -61,8 +61,16 @@ class CrawlTarget(BaseModel):
     original_url: str
     normalized_url: str
 
-    # Scopes dedup to a single pipeline run so different runs can re-process
-    # the same source independently. NULL for legacy rows pre-migration 017.
+    # The Dataset this crawl frontier entry belongs to. Sources and their
+    # fetch/parse progress are owned by the Dataset (the reusable corpus),
+    # scoping dedup and the preparation crawl to a single Dataset. NULL only for
+    # rows written before the dataset/pipeline split (backfilled by migration
+    # 032 from the legacy pipeline run's dataset snapshot).
+    dataset_id: Optional[uuid.UUID] = None
+
+    # Legacy: pre-split, crawl targets were scoped to a pipeline run. Kept
+    # nullable for backward compatibility with existing rows / Qdrant payloads;
+    # the preparation flow no longer reads or writes it.
     pipeline_id: Optional[uuid.UUID] = None
 
     status: CrawlTargetStatus = CrawlTargetStatus.DISCOVERED

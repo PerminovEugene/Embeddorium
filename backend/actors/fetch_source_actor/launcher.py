@@ -13,7 +13,10 @@ import dramatiq
 from backend.actors.fetch_source_actor.handler import fetch_source as _fetch_source
 from backend.shared.clients.http.fetcher import HttpFetcher
 from backend.shared.clients.queue.queue_client import QueueClient
-from backend.shared.clients.queue.queue_names import FETCH_SOURCE_ACTOR, FETCH_SOURCE_QUEUE
+from backend.shared.clients.queue.queue_names import (
+    FETCH_SOURCE_ACTOR,
+    FETCH_SOURCE_QUEUE,
+)
 from backend.shared.log_routing import log_to
 from backend.shared.logging_config import configure_logging
 from backend.shared.storage.sql.core.engine import SqlPoolConfig
@@ -41,16 +44,14 @@ http_fetcher = HttpFetcher()
     actor_name=FETCH_SOURCE_ACTOR,
     max_retries=3,
 )
-def fetch_source(
-    *, crawl_target_id: str, pipeline_id: Optional[str] = None
-) -> None:
+def fetch_source(*, crawl_target_id: str, dataset_id: Optional[str] = None) -> None:
     target = sql_store.crawl_targets.get(uuid.UUID(crawl_target_id))
     log_dir = target.log_dir if target is not None else None
 
-    with log_to(log_dir, pipeline_id=pipeline_id):
+    with log_to(log_dir):
         _fetch_source(
             crawl_target_id=crawl_target_id,
-            pipeline_id=pipeline_id,
+            dataset_id=dataset_id,
             store=sql_store,
             fetcher=http_fetcher,
         )

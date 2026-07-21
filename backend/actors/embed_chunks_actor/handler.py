@@ -96,7 +96,19 @@ def embed_chunks(
     else:
         vector_store.create_collection(model_size, distance)
 
-    chunks = store.chunks.get_many(payload.chunk_ids)
+    # A message can be delivered more than once: publishes are at-least-once,
+    # so a publish retried after a broker connection reset can double-deliver a
+    # batch whose first publish actually landed. Re-encoding an already-embedded
+    # chunk is correct but wasteful — with a slow local provider a duplicate
+    # batch costs minutes — so skip what is already done. The writes below are
+    # all idempotent (Qdrant upserts by chunk id, mark_chunks_embedded is a
+    # no-op on embedded rows, the outbox dedup_key guards the counter), so this
+    # is purely an efficiency guard, not a correctness one.
+    chunks = [
+        chunk
+        for chunk in store.chunks.get_many(payload.chunk_ids)
+        if chunk.status != "embedded"
+    ]
 
     for start in range(0, len(chunks), BATCH_SIZE):
         batch = chunks[start : start + BATCH_SIZE]
@@ -155,9 +167,16 @@ def embed_chunks(
     if payload.chunk_ids:
         with store.unit_of_work() as uow:
             uow.mark_chunks_embedded(payload.chunk_ids)
-            uow.finalize_target_if_all_chunks_embedded(payload.document_id)
 
             if payload.pipeline_id is not None:
+                # Finalize *this pipeline's* row for the document, and only when
+                # every chunk this pipeline produced for it is embedded. Another
+                # pipeline's rows and chunks are untouched, and the Dataset's
+                # canonical document is never modified.
+                uow.finalize_pipeline_document_if_all_chunks_embedded(
+                    pipeline_id=uuid.UUID(payload.pipeline_id),
+                    document_id=payload.document_id,
+                )
                 # The dedup key is keyed off the first chunk id of the whole
                 # message, which is stable and unique per scheduled batch.
                 track_payload = TrackPipelineStatusPayload(
@@ -169,8 +188,7 @@ def embed_chunks(
                         actor_name=TRACK_PIPELINE_STATUS_ACTOR,
                         payload=track_payload.to_actor_kwargs(),
                         dedup_key=(
-                            f"track:{payload.pipeline_id}:embed:"
-                            f"{payload.document_id}:{payload.chunk_ids[0]}"
+                            f"track:{payload.pipeline_id}:embed:{payload.document_id}:{payload.chunk_ids[0]}"
                         ),
                     )
                 )

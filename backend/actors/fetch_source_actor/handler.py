@@ -32,12 +32,11 @@ from backend.shared.clients.queue.queue_names import (
 )
 from backend.shared.models import (
     CrawlTargetStatus,
-    FetchSourceSettings,
     SourceFetch,
 )
 from backend.shared.pipeline.actor_config import (
-    load_actor_configs,
     load_dataset_source_type,
+    load_prep_config,
 )
 from backend.shared.pipeline.hashing import sha256_hex
 from backend.shared.pipeline.source_files import write_source_file
@@ -54,13 +53,13 @@ def _infer_source_type(normalized_url: str) -> str:
 def fetch_source(
     *,
     crawl_target_id: str,
-    pipeline_id: str | None = None,
+    dataset_id: str | None = None,
     store: SqlStore,
     fetcher: HttpFetcher,
     insecure_tls_policy: Callable[[str], bool] = allow_insecure_tls,
 ) -> None:
     payload = FetchSourcePayload.from_actor_kwargs(
-        crawl_target_id=crawl_target_id, pipeline_id=pipeline_id
+        crawl_target_id=crawl_target_id, dataset_id=dataset_id
     )
     target_id: UUID = payload.crawl_target_id
 
@@ -91,19 +90,18 @@ def fetch_source(
         )
         return
 
-    # Fetch knobs from this run's actor config (TLS, read timeout, content-type
-    # allowlist — all consumed by the web strategy).
-    cfg = load_actor_configs(store, payload.pipeline_id)
-    settings = cfg.fetch_source if cfg else FetchSourceSettings()
+    # Fetch knobs come from the Dataset's preparation config (TLS, read timeout,
+    # content-type allowlist — all consumed by the web strategy).
+    settings = load_prep_config(store, payload.dataset_id).fetch_source
 
     source_type = load_dataset_source_type(
-        store, payload.pipeline_id
+        store, payload.dataset_id
     ) or _infer_source_type(target.normalized_url)
     strategy = build_fetch_strategy(source_type)
 
     ctx = FetchContext(
         settings=settings,
-        pipeline_id=payload.pipeline_id,
+        dataset_id=payload.dataset_id,
         fetcher=fetcher,
         insecure_tls_policy=insecure_tls_policy,
     )
@@ -132,8 +130,10 @@ def fetch_source(
         )
         return
 
+    # Raw bytes are a Dataset artifact (the corpus a pipeline later reuses), so
+    # they land under the owning Dataset's namespace, not any pipeline run's.
     raw_path = write_source_file(
-        pipeline_id=payload.pipeline_id,
+        dataset_id=payload.dataset_id,
         source_id=str(target_id),
         kind="raw",
         content=fetched.content,
@@ -154,6 +154,6 @@ def fetch_source(
         uow.set_status(target_id, CrawlTargetStatus.FETCHED)
         uow.add_outbox(
             strategy.next_outbox_event(
-                target_id=target_id, pipeline_id=payload.pipeline_id
+                target_id=target_id, dataset_id=payload.dataset_id
             )
         )

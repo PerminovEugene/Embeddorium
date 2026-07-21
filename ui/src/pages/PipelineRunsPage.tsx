@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import {
   fetchPipelineRun,
   fetchPipelineRunSummaries,
-  fetchPipelineRunTargets,
+  fetchPipelineRunDocuments,
   PipelineRunSummary,
-  PipelineRunTargetsPage,
+  PipelineRunDocumentsPage,
 } from "../api/pipelineRuns";
 import Card from "../components/common/Card";
 import Select, { SelectOption } from "../components/common/Select";
@@ -44,21 +44,21 @@ function formatDuration(
   return parts.join(" ");
 }
 
-// Color-coded status pill for crawl-target statuses (a richer set than the
-// four pipeline lifecycle states; handled separately from StatusBadge, but
-// styled to match it — a dot plus a soft, legible pill on the light panel).
-function TargetStatusBadge({ status }: { status: string }) {
+// Color-coded status pill for per-document indexing statuses (pending →
+// chunking → chunked → embedding → embedded, plus failed). Handled separately
+// from StatusBadge, but styled to match it.
+function DocumentStatusBadge({ status }: { status: string }) {
   let pill: string;
   let dot: string;
-  if (status === "processed") {
+  if (status === "embedded") {
     pill = "bg-green-50 text-green-700 border-green-200";
     dot = "bg-green-500";
-  } else if (status.startsWith("failed")) {
+  } else if (status === "failed") {
     pill = "bg-red-50 text-red-700 border-red-200";
     dot = "bg-red-500";
-  } else if (status.startsWith("skipped")) {
-    pill = "bg-amber-50 text-amber-700 border-amber-200";
-    dot = "bg-amber-500";
+  } else if (status === "chunking" || status === "embedding") {
+    pill = "bg-blue-50 text-blue-700 border-blue-200";
+    dot = "bg-blue-500";
   } else {
     pill = "bg-slate-100 text-slate-600 border-slate-300";
     dot = "bg-slate-400";
@@ -77,7 +77,7 @@ const PipelineRunsPage = () => {
   const [runs, setRuns] = useState<PipelineRunSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [runInfo, setRunInfo] = useState<PipelineRunSummary | null>(null);
-  const [targetsPage, setTargetsPage] = useState<PipelineRunTargetsPage | null>(
+  const [docsPage, setDocsPage] = useState<PipelineRunDocumentsPage | null>(
     null,
   );
   const [offset, setOffset] = useState(0);
@@ -122,12 +122,12 @@ const PipelineRunsPage = () => {
     setError(null);
     Promise.all([
       fetchPipelineRun(selectedId),
-      fetchPipelineRunTargets(selectedId, { limit: PAGE_SIZE, offset }),
+      fetchPipelineRunDocuments(selectedId, { limit: PAGE_SIZE, offset }),
     ])
       .then(([info, page]) => {
         if (!active) return;
         setRunInfo(info);
-        setTargetsPage(page);
+        setDocsPage(page);
       })
       .catch((err) => {
         console.error("Failed to load run details:", err);
@@ -159,12 +159,12 @@ const PipelineRunsPage = () => {
       setPollCycle((c) => c + 1);
       Promise.all([
         fetchPipelineRun(selectedId),
-        fetchPipelineRunTargets(selectedId, { limit: PAGE_SIZE, offset }),
+        fetchPipelineRunDocuments(selectedId, { limit: PAGE_SIZE, offset }),
       ])
         .then(([info, page]) => {
           if (cancelled) return;
           setRunInfo(info);
-          setTargetsPage(page);
+          setDocsPage(page);
         })
         .catch(() => {
           // Swallow poll errors — a transient network blip shouldn't interrupt
@@ -183,7 +183,7 @@ const PipelineRunsPage = () => {
     setSelectedId(id);
     setOffset(0);
     setRunInfo(null);
-    setTargetsPage(null);
+    setDocsPage(null);
   };
 
   // Enrich each option with status + created date so runs are distinguishable
@@ -199,7 +199,7 @@ const PipelineRunsPage = () => {
       .join("  ·  "),
   }));
 
-  const total = targetsPage?.total ?? 0;
+  const total = docsPage?.total ?? 0;
   const rangeStart = total === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(offset + PAGE_SIZE, total);
 
@@ -315,20 +315,22 @@ const PipelineRunsPage = () => {
         </div>
       )}
 
-      {/* Targets table — rendered once a run is selected (uses loading/empty
-          states internally to avoid a layout shift on the first load) */}
+      {/* Indexed-documents table — rendered once a run is selected (uses
+          loading/empty states internally to avoid a layout shift on first load).
+          Fetch/parse progress lives on the dataset's preparation panel. */}
       {selectedId && (runInfo || loading) && (
         <Card
           title={
-            total > 0
-              ? `Processed files / URLs (${total})`
-              : "Processed files / URLs"
+            total > 0 ? `Indexed documents (${total})` : "Indexed documents"
           }
         >
-          {loading && !targetsPage ? (
+          {loading && !docsPage ? (
             <p className="text-sm text-emd-placeholder">Loading…</p>
-          ) : !targetsPage || targetsPage.items.length === 0 ? (
-            <p className="text-sm text-emd-placeholder">No targets yet.</p>
+          ) : !docsPage || docsPage.items.length === 0 ? (
+            <p className="text-sm text-emd-placeholder">
+              No documents indexed yet. A run only picks up documents once its
+              dataset has been prepared.
+            </p>
           ) : (
             <>
               <div className="overflow-x-auto">
@@ -336,56 +338,46 @@ const PipelineRunsPage = () => {
                   <thead>
                     <tr className="border-b border-emd-border/15 text-left text-xs uppercase tracking-wide text-emd-placeholder">
                       <th className="py-3 pr-4 font-semibold first:pl-1">
-                        File / URL
+                        Document
                       </th>
                       <th className="py-3 pr-4 font-semibold">Status</th>
                       <th className="py-3 pr-4 font-semibold">Detail</th>
                       <th className="py-3 pr-4 font-semibold text-right">Chunks</th>
                       <th className="py-3 pl-4 font-semibold text-right last:pr-1">
-                        Processing time
+                        Indexing time
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-emd-border/10">
-                    {targetsPage.items.map((t) => (
+                    {docsPage.items.map((t) => (
                       <tr
                         key={t.id}
                         className="text-emd-text transition-colors hover:bg-emd-primary/5"
                       >
                         <td className="py-3 pr-4 first:pl-1 max-w-xs align-top">
-                          {/* Primary URL */}
                           <span
                             className="block truncate font-mono text-xs"
-                            title={t.url}
+                            title={t.sourceUrl}
                           >
-                            {t.url}
+                            {t.sourceUrl}
                           </span>
-                          {/* Normalised form shown only when it differs */}
-                          {t.normalizedUrl && t.normalizedUrl !== t.url && (
-                            <span
-                              className="mt-0.5 block truncate font-mono text-xs text-emd-placeholder"
-                              title={t.normalizedUrl}
-                            >
-                              {t.normalizedUrl}
-                            </span>
-                          )}
                         </td>
                         <td className="py-3 pr-4 whitespace-nowrap align-top">
-                          <TargetStatusBadge status={t.status} />
+                          <DocumentStatusBadge status={t.status} />
                         </td>
                         <td className="py-3 pr-4 max-w-xs align-top">
                           <span
                             className="block truncate text-xs text-emd-text/70"
-                            title={t.skipReason ?? t.error ?? ""}
+                            title={t.error ?? ""}
                           >
-                            {t.skipReason ?? t.error ?? "—"}
+                            {t.error ?? "—"}
                           </span>
                         </td>
                         <td className="py-3 pr-4 text-right align-top tabular-nums">
                           {t.chunkCount}
                         </td>
                         <td className="py-3 pl-4 last:pr-1 text-right align-top tabular-nums">
-                          {formatDuration(t.createdAt, t.processedAt)}
+                          {formatDuration(t.createdAt, t.completedAt)}
                         </td>
                       </tr>
                     ))}

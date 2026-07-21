@@ -23,7 +23,7 @@ from backend.server.search.service import (
     search_db,
 )
 from backend.shared.clients import http_rerank_client
-from backend.shared.models import Provider, SearchInput
+from backend.shared.models import Provider, SearchQuery
 
 # --------------------------------------------------------------------------- #
 # reciprocal_rank_fusion (pure)                                               #
@@ -130,7 +130,7 @@ def _make_store() -> MagicMock:
     store = MagicMock()
     store.chunks.get_many.return_value = [_make_chunk()]
     store.chunks.search_bm25.return_value = [(_make_chunk(), -1.5)]
-    store.search_inputs.create.return_value = SearchInput(id=uuid.uuid4(), text="q")
+    store.search_queries.create.return_value = SearchQuery(id=uuid.uuid4(), text="q")
     return store
 
 

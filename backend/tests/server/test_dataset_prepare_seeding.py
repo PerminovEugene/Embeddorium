@@ -1,4 +1,4 @@
-"""Tests for _seed_local in pipeline_launch.
+"""Tests for _seed_local in dataset preparation seeding.
 
 Focus: the path-dispatch logic that determines whether a dataset path entry is
 treated as an individual XML file or as a directory to glob.
@@ -23,7 +23,7 @@ os.environ.setdefault("POSTGRES_DB", "test")
 os.environ.setdefault("RABBITMQ_USER", "test")
 os.environ.setdefault("RABBITMQ_PASSWORD", "test")
 
-from backend.server.pipeline.launch import _seed_local  # noqa: E402
+from backend.server.datasets.prepare import _seed_local  # noqa: E402
 from backend.shared.clients.queue.queue_names import (  # noqa: E402
     VALIDATE_SOURCE_ACTOR,
     VALIDATE_SOURCE_QUEUE,
@@ -69,7 +69,7 @@ def test_xml_file_path_is_enqueued_directly(tmp_path: Path) -> None:
     broker = _make_broker()
     dataset = {"name": "group1", "paths": [str(xml_file)]}
     count = _seed_local(
-        dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+        dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
     )
 
     assert count == 1
@@ -87,7 +87,7 @@ def test_two_xml_file_paths_enqueue_two_messages(tmp_path: Path) -> None:
     broker = _make_broker()
     dataset = {"name": "g", "paths": [str(f1), str(f2)]}
     count = _seed_local(
-        dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+        dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
     )
 
     assert count == 2
@@ -103,7 +103,7 @@ def test_xml_file_path_not_yet_on_disk_is_still_enqueued() -> None:
     broker = _make_broker()
     dataset = {"name": "g", "paths": ["nonexistent_act.xml"]}
     count = _seed_local(
-        dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+        dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
     )
 
     assert count == 1
@@ -124,7 +124,7 @@ def test_directory_path_globs_xml_children(tmp_path: Path) -> None:
     broker = _make_broker()
     dataset = {"name": "dir-group", "paths": [str(tmp_path)]}
     count = _seed_local(
-        dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+        dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
     )
 
     assert count == 2
@@ -142,7 +142,7 @@ def test_directory_path_globs_xml_recursively(tmp_path: Path) -> None:
     broker = _make_broker()
     dataset = {"name": "g", "paths": [str(tmp_path)]}
     count = _seed_local(
-        dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+        dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
     )
 
     assert count == 2
@@ -159,7 +159,7 @@ def test_relative_path_is_anchored_to_source_root(tmp_path: Path, monkeypatch) -
     broker = _make_broker()
     dataset = {"name": "g", "paths": ["xml.2026.en/act.xml"]}
     count = _seed_local(
-        dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+        dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
     )
 
     assert count == 1
@@ -171,7 +171,7 @@ def test_empty_directory_enqueues_nothing(tmp_path: Path) -> None:
     broker = _make_broker()
     dataset = {"name": "g", "paths": [str(tmp_path)]}
     count = _seed_local(
-        dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+        dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
     )
 
     assert count == 0
@@ -189,9 +189,9 @@ def test_non_xml_non_directory_path_logs_warning_and_skips(tmp_path: Path) -> No
 
     broker = _make_broker()
     dataset = {"name": "g", "paths": [bogus]}
-    with patch("backend.server.pipeline.launch.logger") as mock_logger:
+    with patch("backend.server.datasets.prepare.logger") as mock_logger:
         count = _seed_local(
-            dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker
+            dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker
         )
 
     assert count == 0
@@ -204,7 +204,7 @@ def test_empty_paths_returns_zero() -> None:
     broker = _make_broker()
     count = _seed_local(
         dataset={"name": "g", "paths": []},
-        pipeline_id_str=str(uuid.uuid4()),
+        dataset_id_str=str(uuid.uuid4()),
         broker=broker,
     )
     assert count == 0
@@ -220,18 +220,18 @@ def test_enqueued_message_targets_correct_queue_and_actor() -> None:
     """Messages are dispatched to VALIDATE_SOURCE_QUEUE / VALIDATE_SOURCE_ACTOR."""
     broker = _make_broker()
     dataset = {"name": "g", "paths": ["my_act.xml"]}
-    _seed_local(dataset=dataset, pipeline_id_str=str(uuid.uuid4()), broker=broker)
+    _seed_local(dataset=dataset, dataset_id_str=str(uuid.uuid4()), broker=broker)
 
     assert _enqueued_queue_names(broker) == [VALIDATE_SOURCE_QUEUE]
     assert _enqueued_actor_names(broker) == [VALIDATE_SOURCE_ACTOR]
 
 
-def test_pipeline_id_propagated_to_message_kwargs() -> None:
+def test_dataset_id_propagated_to_message_kwargs() -> None:
     """The pipeline_id string is forwarded into the message kwargs."""
     broker = _make_broker()
     run_id = str(uuid.uuid4())
     dataset = {"name": "g", "paths": ["act.xml"]}
-    _seed_local(dataset=dataset, pipeline_id_str=run_id, broker=broker)
+    _seed_local(dataset=dataset, dataset_id_str=run_id, broker=broker)
 
     msg = broker.enqueue.call_args[0][0]
-    assert msg.kwargs["pipeline_id"] == run_id
+    assert msg.kwargs["dataset_id"] == run_id

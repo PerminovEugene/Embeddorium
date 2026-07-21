@@ -16,7 +16,9 @@ from qdrant_client import QdrantClient
 from backend.server.actor_configs.router import router as actor_configs_router
 from backend.server.chunkers.router import router as chunkers_router
 from backend.server.compare.router import router as compare_router
+from backend.server.datasets.documents import router as dataset_documents_router
 from backend.server.datasets.router import router as datasets_router
+from backend.server.evaluation.router import router as evaluation_router
 from backend.server.pipeline.router import router as pipeline_router
 from backend.server.providers.router import router as providers_router
 from backend.server.search.router import router as search_router
@@ -76,6 +78,8 @@ app.add_middleware(
 app.include_router(compare_router)
 app.include_router(search_router)
 app.include_router(datasets_router)
+app.include_router(dataset_documents_router)
+app.include_router(evaluation_router)
 app.include_router(providers_router)
 app.include_router(pipeline_router)
 app.include_router(source_files_router)

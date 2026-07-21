@@ -1,77 +1,123 @@
-# Documentation
+# Embeddorium
 
 Embeddorium is an open-source, local-first retrieval engineering workbench for
-building, inspecting, and comparing RAG retrieval pipelines. New here? Start with
-the [Overview](product/overview.md), then run the
-[Quick start](getting-started/quick-start.md).
+building, inspecting, comparing, and evaluating RAG retrieval pipelines.
 
-## Product
+Most RAG prototypes hide ingestion and retrieval inside application code. Embeddorium
+makes the pipeline explicit: source discovery, filtering, parsing, chunking, embedding,
+indexing, retrieval, fusion, reranking, and evaluation are configured and inspected as
+separate stages.
 
-- [Overview](product/overview.md)
-- [Use cases](product/use-cases.md)
-- [Scope and limitations](product/scope-and-limitations.md)
+Embeddorium stops at retrieval. It does not generate answers and does not wrap retrieval
+in a chatbot.
 
-## Getting started
+## The core idea: corpus and index are separate
 
-- [Installation](getting-started/installation.md)
-- [Quick start](getting-started/quick-start.md)
+The design that shapes everything else is the split between a **dataset** and a
+**pipeline**.
 
-## Concepts
+| | Dataset | Pipeline |
+| --- | --- | --- |
+| Owns | Sources, fetching, filtering, parsing, canonical documents | Chunks, embeddings, the vector index |
+| Configured by | `datasets.prep_config` | `pipeline_runs.actor_configs` |
+| Started by | `POST /datasets/{id}/prepare` | `POST /pipeline-runs/{id}/launch` |
+| May fetch or parse? | yes | never |
+| May chunk or embed? | never | yes |
 
-- [Datasets and sources](concepts/datasets-and-sources.md)
-- [Providers](concepts/providers.md)
-- [Ingestion pipelines](concepts/ingestion-pipelines.md)
-- [Retrieval](concepts/retrieval.md)
-- [Search comparison](concepts/search-comparison.md)
-- [Plugins](concepts/plugins.md)
+```text
+Dataset --prepare--> canonical documents --+-- Pipeline A (chunker X) --> index A --> search
+                                           +-- Pipeline B (chunker Y) --> index B --> search
+                                           +-- Evaluation set (relevance judgments)
+```
 
-## Guides
+A dataset is prepared **once**. Many pipelines then index that same prepared corpus with
+different chunkers, providers, and settings. Because ground truth is annotated against the
+canonical documents rather than against any pipeline's chunks, one annotation effort scores
+every pipeline you ever build from that dataset — including pipelines that do not exist yet.
 
-### Ingestion
+## What you can do
 
-- [Ingest a website](guides/ingestion/ingest-a-website.md)
-- [Ingest local XML](guides/ingestion/ingest-local-xml.md)
-- [Configure chunking](guides/ingestion/configure-chunking.md)
-- [Troubleshoot ingestion](guides/ingestion/troubleshoot-ingestion.md)
+- Ingest websites and local XML into a reusable prepared corpus.
+- Index one prepared corpus through many pipelines with different chunkers and embedding
+  providers, each carrying a full configuration snapshot.
+- Inspect per-source status, errors, skip reasons, provenance, and the raw/parsed artifacts
+  on disk.
+- Run semantic (dense), keyword (BM25), and hybrid (RRF) retrieval, with optional
+  cross-encoder reranking.
+- Compare persisted searches side by side by chunk, document, or rank.
+- Build a reusable retrieval benchmark and score pipelines on Hit Rate, Recall, MRR, nDCG,
+  and Passage Coverage.
+- Extend ingestion and model integration with plugins — no central registry to edit.
 
-### Retrieval
+## Use cases
 
-- [Run a search](guides/retrieval/run-a-search.md)
-- [Configure hybrid search](guides/retrieval/configure-hybrid-search.md)
-- [Configure reranking](guides/retrieval/configure-reranking.md)
-- [Compare searches](guides/retrieval/compare-searches.md)
+| Task | How |
+| --- | --- |
+| Validate an ingestion pipeline end to end | Use the `mock` provider to exercise every stage without a model server |
+| Compare chunking choices | Several pipelines over one prepared dataset, differing only in `chunk_document` |
+| Compare retrieval strategies | Run semantic / keyword / hybrid / hybrid+rerank against the same pipeline, then compare in Search Lab |
+| Debug a bad result | Trace a hit back through chunk metadata, parsed text on disk, and the provider snapshot |
+| Measure a change | Annotate relevant passages once, then run an evaluation across pipelines |
+| Build domain-specific ingestion | Add a parser or chunker; the `legal_xml` chunker is a worked example |
+| Test remote embedding backends | Configure Ollama or an OpenAI-compatible endpoint as a provider |
 
-### Extensions
+## Scope and limitations
 
-- [Create a plugin](guides/extensions/create-a-plugin.md)
-- [Add an embedding provider](guides/extensions/add-an-embedding-provider.md)
-- [Add a parser or chunker](guides/extensions/add-a-parser-or-chunker.md)
+This describes the current repository, not future commitments.
 
-## Architecture
+### Non-goals
 
-- [System architecture](architecture/system-architecture.md)
-- [Domain model and persistence](architecture/domain-model-and-persistence.md)
-- [Ingestion flow](architecture/ingestion-flow.md)
-- [Retrieval flow](architecture/retrieval-flow.md)
-- [Plugin system](architecture/plugin-system.md)
-- [Security and deployment](architecture/security-and-deployment.md)
+- Hosted multi-user operation or public internet exposure.
+- Authentication, authorization, or a permission model.
+- General-purpose file ingestion — local ingestion is XML-only.
+- Elasticsearch/OpenSearch — keyword retrieval uses PostgreSQL BM25.
+- In-process Torch, ONNX, or sentence-transformer model serving.
+- Answer-generation evaluation (factuality, faithfulness, answer similarity).
+- A chatbot product.
 
-## Development
+### Known limitations
 
-- [Setup](development/setup.md)
-- [Repository structure](development/repository-structure.md)
-- [Coding conventions](development/coding-conventions.md)
-- [Testing](development/testing.md)
+- Local ingestion enumerates only `*.xml`, and the source browser exposes only directories
+  and XML files.
+- Built-in parsing supports HTML/XHTML, plain text, and XML. The parser selector offers
+  `pdf`, but no PDF parser exists.
+- `follow_child_links` is enforced; `max_depth` and `follow_cross_domain` are stored but
+  **not** enforced. Discovered links are always restricted to the parent document's origin.
+- Qdrant collections are named per **dataset and embedding model**, not per pipeline
+  (`<QDRANT_COLLECTION_BASE>_<dataset-name>_<provider>_<model>_d<dim>`). The dimension is read
+  from the provider at run creation, so switching models — or resizing one behind an unchanged
+  name — gives a run its own collection. Creation fails with 503 if the provider is unreachable,
+  since a guessed dimension would name a second collection for the same model. An existing collection is never recreated with a
+  different vector size or distance; if one is somehow reused at another dimension the embed
+  actor fails with `VectorDimensionMismatch` instead of an opaque Qdrant error.
+- Workers ship as one process and one thread per actor. There is no embedding concurrency
+  limiter or ingestion backpressure.
+- The OpenAI embedding client sets no explicit HTTP timeout; the Ollama client relies on its
+  library's default.
+- Search history persistence is best-effort — a search succeeds even if saving it fails.
+- The API and infrastructure ports are unauthenticated and use local default credentials.
+  The Compose stack is not hardened for untrusted networks.
+- There is no documented backup, upgrade, or data-retention policy, and no configured CI
+  workflow.
 
-## Reference
+### Experimental
 
-- [Configuration](reference/configuration.md)
-- [Supported capabilities](reference/supported-capabilities.md)
-- [API](reference/api.md)
-- [Plugin API](reference/plugin-api.md)
-- [Troubleshooting](reference/troubleshooting.md)
+**MCP server and agent.** The `mcp` service imports and exposes tools, but its
+`create_knowledge_base` tool creates a dataset and launches a pipeline without calling
+`POST /datasets/{id}/prepare`, so it fails against the current dataset/pipeline split. The
+supported entry points are the web UI and the REST API. The `agent` package is an
+MCP-dependent LangGraph prototype.
 
-## Project
+## Documentation
+
+| Page | Contents |
+| --- | --- |
+| [Getting started](getting-started.md) | Install, quick start, local development, testing |
+| [Architecture](architecture.md) | Services, the two workflows, ingestion and retrieval flow, domain model, security |
+| [Ingestion](ingestion.md) | Datasets, preparation, pipelines, chunking, walkthroughs, troubleshooting |
+| [Retrieval](retrieval.md) | Semantic, keyword, hybrid, reranking, search comparison, evaluation |
+| [Plugins](plugins.md) | The plugin model, the API contract, and how to add one |
+| [Reference](reference.md) | Environment variables, HTTP API, capabilities matrix, troubleshooting |
 
 - [Contributing](../CONTRIBUTING.md)
 - [Changelog](../CHANGELOG.md)

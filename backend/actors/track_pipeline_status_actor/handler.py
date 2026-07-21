@@ -1,35 +1,25 @@
-"""Cross-cutting: detect that a pipeline run has no more work and complete it.
+"""Cross-cutting: detect that a pipeline run has no more indexing work and
+complete it.
 
-Unlike the numbered crawl-chain stages, this actor is not part of a linear
-pipeline of its own — it is a listener triggered from the *tail* of the
-ingestion chain, currently by two different producers:
+A listener triggered from the tail of the **indexing** workflow, by two
+producers:
 
-* ``embed_chunks`` — fires every time an embed batch finishes. This is now
-  also the actor that finalizes a target to ``processed`` (once every chunk
-  of its document is embedded), so most runs' completion is ultimately driven
-  from here.
-* ``schedule_discovered_links`` — fires every time a crawl target finishes
-  link-scheduling, whether that leaves it at the intermediate ``embedding``
-  status (waiting on ``embed_chunks`` to finalize it) or, for a
-  zero-chunk/no-document target, finalizes it to ``processed`` directly since
-  no embed batch will ever be scheduled for it.
+* ``embed_chunks`` — fires every time an embed batch finishes. It is also what
+  finalizes a ``pipeline_documents`` row to ``embedded`` once the last chunk
+  *this pipeline* produced for that document is embedded.
+* ``schedule_embeddings`` — finalizes a document that chunked down to nothing,
+  since no embed batch will ever be scheduled for it.
 
-Both triggers are needed because embedding is asynchronous relative to crawl
-target status: the last embed for a run can finish either before or after its
-owning target reaches ``processed``. Relying on only one of the two would
-leave a race where the run never gets marked complete (e.g. all embeds finish
-first, but the tracker is never poked again once the target is later marked
-processed; or the target is processed first, but the tracker isn't re-invoked
-once the trailing embeds land). Firing from both, and always re-deriving the
-completion condition from the database rather than trusting message order or
-payload state, closes that race regardless of which side finishes last.
+Both triggers are needed because embedding is asynchronous relative to
+per-document indexing state: the last embed of a run can finish either before
+or after its owning row is finalized. Relying on one alone leaves a race where
+the run is never completed. Firing from both, and always re-deriving completion
+from the database rather than trusting message order, closes that race.
 
-``count_active_for_pipeline`` (see ``crawl_target_repo``) is what keeps this
-correct with the ``embedding`` intermediate status: a target sitting in
-``embedding`` is deliberately *not* in ``_EMBEDDING_TERMINAL_STATUSES``, so it
-still counts as active and blocks completion until ``embed_chunks``
-transitions it to ``processed`` — condition 1 below only becomes true once
-every target has actually finished embedding, not merely scheduled it.
+Completion is now derived purely from **pipeline-owned** state — the run's
+``pipeline_documents`` rows and its own embed counters. It no longer consults
+crawl targets at all: those are Dataset-preparation state, already finished
+before this run started, and shared with every other pipeline on that Dataset.
 
 Pure logic — no broker/dramatiq concerns, matching the other actor handlers.
 """
@@ -46,6 +36,7 @@ from backend.shared.clients.queue.queue_names import (
     TRACK_PIPELINE_STATUS_ACTOR,
     TRACK_PIPELINE_STATUS_QUEUE,
 )
+from backend.shared.models import PipelineDocumentStatus
 from backend.shared.storage.sql.sql_store import SqlStore
 
 logger = logging.getLogger(__name__)
@@ -56,17 +47,14 @@ def track_pipeline_status(
     pipeline_id: str,
     store: SqlStore,
 ) -> None:
-    """Complete *pipeline_id* if, and only if, no more work is coming.
+    """Complete *pipeline_id* if, and only if, no more indexing work is coming.
 
     A run is complete when both hold:
 
-    1. ``crawl_targets.count_active_for_pipeline(pipeline_id) == 0`` — every
-       target has reached one of ``_EMBEDDING_TERMINAL_STATUSES``: either it
-       will never produce another embed batch (skipped/failed), or it already
-       reached ``processed`` (which itself requires every one of its chunks
-       to be embedded). A target sitting in ``embedding`` — scheduled but not
-       yet fully embedded — is deliberately excluded from that set, so it
-       still counts as active here.
+    1. No ``pipeline_documents`` row for this run is still un-indexed — every
+       document this run registered has reached ``embedded`` (or ``failed``).
+       A row in ``pending``/``chunking``/``chunked``/``embedding`` may still
+       cause more embed batches, so it blocks completion.
     2. ``embeddings_completed >= embeddings_scheduled`` — every batch that was
        ever scheduled has also finished.
 
@@ -108,8 +96,17 @@ def track_pipeline_status(
         )
         return
 
-    if store.crawl_targets.count_active_for_pipeline(run_id) > 0:
-        # More targets may still schedule embed batches.
+    active = store.pipeline_documents.count_by_pipeline_in_status(
+        run_id,
+        [
+            PipelineDocumentStatus.PENDING,
+            PipelineDocumentStatus.CHUNKING,
+            PipelineDocumentStatus.CHUNKED,
+            PipelineDocumentStatus.EMBEDDING,
+        ],
+    )
+    if active > 0:
+        # More documents may still schedule embed batches.
         return
 
     if run.embeddings_completed < run.embeddings_scheduled:
@@ -122,8 +119,7 @@ def track_pipeline_status(
     )
     if completed is not None:
         logger.info(
-            "pipeline_run_completed pipeline_id=%s embeddings_scheduled=%s "
-            "embeddings_completed=%s",
+            "pipeline_run_completed pipeline_id=%s embeddings_scheduled=%s embeddings_completed=%s",
             pipeline_id,
             run.embeddings_scheduled,
             run.embeddings_completed,

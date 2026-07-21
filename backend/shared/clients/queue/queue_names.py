@@ -34,6 +34,13 @@ EMBED_CHUNKS_ACTOR = "embed_chunks"
 TRACK_PIPELINE_STATUS_QUEUE = "ingest.pipeline.status.track.v1"
 TRACK_PIPELINE_STATUS_ACTOR = "track_pipeline_status"
 
+# Terminal, cross-cutting actor of the *dataset preparation* workflow (the
+# counterpart of track_pipeline_status for the indexing workflow). Triggered
+# from schedule_discovered_links whenever a crawl target finishes, so it can
+# detect that a Dataset's frontier has drained and mark the corpus prepared.
+TRACK_DATASET_PREPARATION_QUEUE = "prepare.dataset.status.track.v1"
+TRACK_DATASET_PREPARATION_ACTOR = "track_dataset_preparation"
+
 # Local-file-only relevance gate between fetch_source (local strategy) and
 # parse_source.
 FILTER_DOCUMENTS_QUEUE = "ingest.crawl.file.filter.v1"

@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   createDataset,
   deleteDataset,
   fetchDatasets,
 } from "../api/datasets";
+import { fetchActorConfigs } from "../api/actorConfigs";
 import DatasetList from "../components/datasets/DatasetList";
 import DatasetForm from "../components/datasets/DatasetForm";
+import DatasetPreparationPanel from "../components/datasets/DatasetPreparationPanel";
 import { Dataset, DatasetFormValues } from "../components/datasets/types";
+import { ActorConfigMap } from "../components/actor-settings/types";
 import Card from "../components/common/Card";
 
 const DatasetsPage = () => {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
+  // Strategy configs for the preparation actors, discovered from the backend.
+  const [actorConfigs, setActorConfigs] = useState<ActorConfigMap>({});
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +38,31 @@ const DatasetsPage = () => {
     return () => {
       active = false;
     };
+  }, []);
+
+  // Preparation actor settings are plugin-declared, so the form can't render
+  // until these arrive. A failure here is non-fatal: the dataset CRUD form
+  // still works, only the preparation fields are missing.
+  useEffect(() => {
+    let active = true;
+    fetchActorConfigs()
+      .then((configs) => {
+        if (active) setActorConfigs(configs);
+      })
+      .catch((err) =>
+        console.error("Failed to load actor configs:", err)
+      );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Replace one dataset in place, keeping list order stable as its preparation
+  // state changes.
+  const handleDatasetChange = useCallback((updated: Dataset) => {
+    setDatasets((prev) =>
+      prev.map((d) => (d.id === updated.id ? updated : d))
+    );
   }, []);
 
   const selectedDataset = useMemo(
@@ -108,15 +138,31 @@ const DatasetsPage = () => {
           </Card>
         </aside>
 
-        {/* Right: form prefilled by the selection, or empty for "create new". */}
-        <Card title={selectedDataset ? "Dataset details" : "New dataset"}>
-          <DatasetForm
-            dataset={selectedDataset}
-            onSubmit={handleSubmit}
-            onDelete={handleDelete}
-            submitting={submitting}
-          />
-        </Card>
+        {/* Right: form prefilled by the selection, or empty for "create new",
+            plus the preparation workflow for an existing dataset. */}
+        <div className="flex flex-col gap-6 min-w-0">
+          <Card title={selectedDataset ? "Dataset details" : "New dataset"}>
+            <DatasetForm
+              dataset={selectedDataset}
+              onSubmit={handleSubmit}
+              onDelete={handleDelete}
+              submitting={submitting}
+            />
+          </Card>
+
+          {selectedDataset && (
+            <Card title="Preparation">
+              <DatasetPreparationPanel
+                // Remount on selection change so the panel reloads its config
+                // instead of briefly showing the previous dataset's settings.
+                key={selectedDataset.id}
+                dataset={selectedDataset}
+                actorConfigs={actorConfigs}
+                onDatasetChange={handleDatasetChange}
+              />
+            </Card>
+          )}
+        </div>
       </div>
     </section>
   );

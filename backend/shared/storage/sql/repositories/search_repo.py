@@ -21,7 +21,8 @@ class SearchRepository:
         with Session(self.engine) as session:
             orm = SearchORM(
                 pipeline_id=search.pipeline_id,
-                user_input_id=search.user_input_id,
+                query_id=search.query_id,
+                query_text=search.query_text,
                 search_config=search.search_config,
                 results=search.results,
             )
@@ -39,11 +40,7 @@ class SearchRepository:
     def list_recent(self, limit: int = 100) -> List[Search]:
         """Return searches ordered newest first, up to *limit* rows."""
         with Session(self.engine) as session:
-            stmt = (
-                select(SearchORM)
-                .order_by(SearchORM.created_at.desc())
-                .limit(limit)
-            )
+            stmt = select(SearchORM).order_by(SearchORM.created_at.desc()).limit(limit)
             return [_to_search(orm) for orm in session.scalars(stmt).all()]
 
     def delete(self, search_id: uuid.UUID) -> bool:

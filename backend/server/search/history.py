@@ -1,13 +1,20 @@
-"""Read API over persisted searches (search history).
+"""Read API over persisted search *executions* (search history).
 
 Every ``/search`` launch is saved to Postgres by ``_persist_search`` (one
-``searches`` row per query, referencing its ``search_inputs`` row). This module
-exposes that history so the UI's search-comparison page can list past searches
-and load the stored results of the ones the user selects.
+``searches`` row per query execution, referencing the ``search_queries`` row it
+ran). This module exposes that history so the UI's search-comparison page can
+list past executions and load the stored results of the ones the user selects.
 
-The searches table stores only ``pipeline_id``/``user_input_id`` foreign keys,
-so summaries join in the input text and the run's name/dataset here. Lookups
-are cached per request: many searches share the same run and input.
+History deliberately distinguishes the two concepts:
+
+* **Search Query** — the reusable information need (``query_id``/``query_label``).
+  Comparison lines executions up by this identity rather than by equal text.
+* **Search execution** — this row. Its ``query_text`` is an immutable snapshot of
+  what was actually asked, so an execution stays inspectable and truthful even
+  after its query is edited or deleted.
+
+Reading the snapshot rather than joining the query text is the point: joining
+would make a rename retroactively rewrite history.
 """
 
 from __future__ import annotations
@@ -15,51 +22,64 @@ from __future__ import annotations
 import uuid
 
 from backend.server.search.schemas import SearchDetailOut, SearchSummaryOut
-from backend.shared.models import PipelineRun, Search
+from backend.shared.models import PipelineRun, Search, SearchQuery
 from backend.shared.storage.sql.sql_store import SqlStore
 
 
 def list_searches(store: SqlStore, limit: int = 100) -> list[SearchSummaryOut]:
-    """Return persisted searches, newest first, with run/input info joined in."""
+    """Return persisted executions, newest first, with run/query info joined in."""
     searches = store.searches.list_recent(limit=limit)
-    input_texts: dict[uuid.UUID, str] = {}
     runs: dict[uuid.UUID, PipelineRun | None] = {}
+
+    # Only the *label* is joined from the live query (it is presentational and
+    # should follow a rename); the text always comes from the execution's own
+    # snapshot. Batched to avoid a query per row.
+    query_ids = [s.query_id for s in searches if s.query_id]
+    labels = _labels_for(store, query_ids)
 
     summaries: list[SearchSummaryOut] = []
     for search in searches:
-        if search.user_input_id not in input_texts:
-            search_input = store.search_inputs.get(search.user_input_id)
-            input_texts[search.user_input_id] = (
-                search_input.text if search_input else ""
-            )
         if search.pipeline_id not in runs:
             runs[search.pipeline_id] = store.pipeline_runs.get(search.pipeline_id)
         summaries.append(
             _summarize(
                 search,
-                input_texts[search.user_input_id],
                 runs[search.pipeline_id],
+                labels.get(search.query_id) if search.query_id else None,
             )
         )
     return summaries
 
 
 def get_search(store: SqlStore, search_id: uuid.UUID) -> SearchDetailOut | None:
-    """Load one persisted search with its stored results, or ``None``."""
+    """Load one persisted execution with its stored results, or ``None``."""
     search = store.searches.get(search_id)
     if search is None:
         return None
-    search_input = store.search_inputs.get(search.user_input_id)
     run = store.pipeline_runs.get(search.pipeline_id)
-    summary = _summarize(search, search_input.text if search_input else "", run)
+    label = None
+    if search.query_id:
+        label = _labels_for(store, [search.query_id]).get(search.query_id)
+    summary = _summarize(search, run, label)
     return SearchDetailOut(
         **summary.model_dump(by_alias=False),
         results=_results_list(search),
     )
 
 
+def _labels_for(
+    store: SqlStore, query_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, str | None]:
+    """Current labels for the given queries; missing ids simply do not appear
+    (the query was deleted, which history tolerates by design)."""
+    if not query_ids:
+        return {}
+    queries: list[SearchQuery] = store.search_queries.get_many(list(set(query_ids)))
+    return {q.id: q.label for q in queries if q.id}
+
+
 def _summarize(
-    search: Search, input_text: str, run: PipelineRun | None
+    search: Search, run: PipelineRun | None, query_label: str | None
 ) -> SearchSummaryOut:
     top_k = search.search_config.get("top_n")
     return SearchSummaryOut(
@@ -67,7 +87,9 @@ def _summarize(
         pipeline_id=search.pipeline_id,
         run_name=(run.name if run else None) or "",
         dataset_name=run.dataset.get("name", "") if run else "",
-        input_text=input_text,
+        query_id=search.query_id,
+        query_label=query_label,
+        input_text=search.query_text,
         top_k=top_k if isinstance(top_k, int) else None,
         search_method=str(search.search_config.get("search_method", "")),
         result_count=len(_results_list(search)),

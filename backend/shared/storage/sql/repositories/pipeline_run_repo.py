@@ -140,6 +140,24 @@ class PipelineRunRepository:
             orm = session.get(PipelineRunORM, run_id)
             return _to_pipeline_run(orm) if orm else None
 
+    def list_by_dataset(self, dataset_id: uuid.UUID) -> List[PipelineRun]:
+        """Every run that indexes *dataset_id*, newest first.
+
+        A run stores its Dataset as a JSONB snapshot rather than a foreign key
+        (actors must never re-resolve mutable config), so the match is on
+        ``dataset->>'id'``. Used to find the Qdrant collections a Dataset's
+        vectors could have landed in — the collection name is derived from the
+        Dataset *name*, which can change, so the runs' recorded names are the
+        only reliable record of where a run actually wrote.
+        """
+        with Session(self.engine) as session:
+            stmt = (
+                select(PipelineRunORM)
+                .where(PipelineRunORM.dataset["id"].astext == str(dataset_id))
+                .order_by(PipelineRunORM.created_at.desc())
+            )
+            return [_to_pipeline_run(orm) for orm in session.scalars(stmt).all()]
+
     def list_recent(self, limit: int = 100) -> List[PipelineRun]:
         """Return pipeline runs ordered newest first, up to *limit* rows."""
         with Session(self.engine) as session:

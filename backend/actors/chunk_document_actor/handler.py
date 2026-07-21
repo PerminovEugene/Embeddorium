@@ -1,18 +1,23 @@
-"""Stage 3: split a document into chunks and persist discovered links.
+"""Pipeline indexing, stage 1: split a prepared Dataset document into chunks.
 
-Acquires the target (PARSED → CHUNKING), builds a ``ChunkInput`` from the
-stored parsed text (plus, when available, the raw fetched content), runs it
-through the pipeline's selected chunker plugin, extracts links from every
-resulting chunk's text, and in one transaction upserts chunks (unique on
-document_id+chunk_index), upserts the links found in each chunk (unique on
-source_chunk_id+normalized_url), advances to CHUNKED and writes the outbox
-event that triggers ``schedule_embeddings``.
+This is the entry point of the **indexing** workflow, which is entirely separate
+from Dataset preparation. It is keyed by ``(document_id, pipeline_id)``: the
+document is a canonical, already-prepared Dataset document that this pipeline
+reads but never modifies, and all derived data it writes is pipeline-owned.
 
-Loading source text, extracting links, and all persistence live here — not
-in the chunker — so a chunker plugin only has to implement one near-pure
-method: ``Chunker.chunk(ctx: ChunkInput) -> list[Chunk]``. See
-``backend/plugins/chunkers/base.py`` for the plugin interface and
-``backend/plugins/chunkers/registry.py`` for how ``chunker`` is resolved.
+Acquires this pipeline's ``pipeline_documents`` row (PENDING/CHUNKING →
+CHUNKING) as a per-(pipeline, document) lock, so two pipelines can chunk the
+same document concurrently without contending, and retrying one pipeline cannot
+disturb another. Builds a ``ChunkInput`` from the stored canonical parsed text
+(plus, when available, the raw fetched content), runs it through the pipeline's
+selected chunker plugin, and in one transaction upserts the chunks (unique on
+``(pipeline_id, document_id, chunk_index)``), advances the row to CHUNKED and
+writes the outbox event that triggers ``schedule_embeddings``.
+
+This stage does **no** link extraction and no crawling — discovered links are a
+Dataset-preparation concern owned by ``parse_source``. A chunker plugin only has
+to implement one near-pure method: ``Chunker.chunk(ctx) -> list[Chunk]``. See
+``backend/plugins/chunkers/base.py`` and ``registry.py``.
 """
 
 from __future__ import annotations
@@ -21,7 +26,6 @@ import logging
 from typing import Optional
 from uuid import UUID
 
-from backend.shared.pipeline.url_helper import normalize_url
 from backend.plugins.chunkers.base import (
     RESERVED_METADATA_KEYS,
     Chunker,
@@ -42,32 +46,32 @@ from backend.shared.clients.queue.queue_names import (
     SCHEDULE_EMBEDDINGS_QUEUE,
 )
 from backend.shared.models import (
-    CrawlTargetStatus,
-    DiscoveredLink,
     DocumentChunk,
     OutboxEvent,
+    PipelineDocumentStatus,
 )
-from backend.shared.parsers.link_extractor import LinkExtractor
 from backend.shared.pipeline.source_files import read_source_file
 from backend.shared.storage.sql.sql_store import SqlStore
 
 logger = logging.getLogger(__name__)
 
 
-def _build_chunk_input(*, document, target_id: UUID, store: SqlStore) -> ChunkInput:
-    """Load the parsed text and, when available, the raw fetched content.
+def _build_chunk_input(*, document, store: SqlStore) -> ChunkInput:
+    """Load the canonical parsed text and, when available, the raw content.
 
-    The raw content is re-read from disk via the persisted
-    ``raw_content_path`` on the source fetch — the structured tree (e.g. the
-    parsed XML act) is lost once the parse stage flattens it into
-    ``document.text_path`` — so structure-aware chunkers (e.g. ``legal_xml``)
-    re-parse the raw bytes themselves. ``raw_content`` is ``None`` when no
-    fetch row or raw file exists, which every chunker must tolerate.
+    The raw content is re-read from disk via the persisted ``raw_content_path``
+    on the document's source fetch — the structured tree (e.g. the parsed XML
+    act) is lost once the parse stage flattens it into ``document.text_path`` —
+    so structure-aware chunkers (e.g. ``legal_xml``) re-parse the raw bytes
+    themselves. Both files are Dataset-owned artifacts read read-only here.
+    ``raw_content`` is ``None`` when no fetch row or raw file exists, which
+    every chunker must tolerate.
     """
     raw_content: Optional[str] = None
-    fetch = store.source_fetches.get_by_crawl_target(target_id)
-    if fetch is not None and fetch.raw_content_path:
-        raw_content = read_source_file(fetch.raw_content_path) or None
+    if document.crawl_target_id is not None:
+        fetch = store.source_fetches.get_by_crawl_target(document.crawl_target_id)
+        if fetch is not None and fetch.raw_content_path:
+            raw_content = read_source_file(fetch.raw_content_path) or None
 
     return ChunkInput(
         text=read_source_file(document.text_path),
@@ -92,8 +96,7 @@ def _merged_metadata(*, document, chunk, chunker_name: str) -> dict:
             extra={"chunker_name": chunker_name, "reserved_keys": collisions},
         )
         raise ValueError(
-            f"{chunker_name} metadata for document {document.id} attempts to "
-            f"overwrite reserved keys: {collisions}"
+            f"{chunker_name} metadata for document {document.id} attempts to overwrite reserved keys: {collisions}"
         )
     merged = {**dict(document.parser_metadata), **dict(chunk.metadata)}
     validate_json_size(
@@ -108,47 +111,61 @@ def _merged_metadata(*, document, chunk, chunker_name: str) -> dict:
 
 def chunk_document(
     *,
-    crawl_target_id: str,
-    pipeline_id: Optional[str] = None,
+    document_id: str,
+    pipeline_id: str,
     store: SqlStore,
     chunker: Chunker,
 ) -> None:
     payload = ChunkDocumentPayload.from_actor_kwargs(
-        crawl_target_id=crawl_target_id, pipeline_id=pipeline_id
+        document_id=document_id, pipeline_id=pipeline_id
     )
-    target_id: UUID = payload.crawl_target_id
+    doc_id: UUID = payload.document_id
+    pipeline_uuid = UUID(payload.pipeline_id)
 
-    target = store.crawl_targets.acquire(
-        target_id=target_id,
-        from_statuses=[CrawlTargetStatus.PARSED, CrawlTargetStatus.CHUNKING],
-        to_status=CrawlTargetStatus.CHUNKING,
+    # Per-(pipeline, document) lock: scoped to this pipeline's own row, so two
+    # pipelines indexing the same document never block each other.
+    pipeline_doc = store.pipeline_documents.acquire(
+        pipeline_id=pipeline_uuid,
+        document_id=doc_id,
+        from_statuses=[
+            PipelineDocumentStatus.PENDING,
+            PipelineDocumentStatus.CHUNKING,
+        ],
+        to_status=PipelineDocumentStatus.CHUNKING,
     )
-    if target is None:
+    if pipeline_doc is None:
         log_message_skipped(
             actor_name=CHUNK_DOCUMENT_ACTOR,
             queue_name=CHUNK_DOCUMENT_QUEUE,
             reason="not_in_processable_state",
-            extra={"crawl_target_id": str(target_id)},
+            extra={"document_id": str(doc_id), "pipeline_id": payload.pipeline_id},
         )
         return
 
-    document = store.documents.get_by_crawl_target(target_id)
+    document = store.documents.get(doc_id)
     if document is None:
-        store.crawl_targets.update_status(
-            target_id=target_id,
-            status=CrawlTargetStatus.FAILED_TRANSIENT,
-            error="document missing",
+        # The Dataset document should exist; treat its absence as transient so
+        # Dramatiq retries rather than dropping work.
+        store.pipeline_documents.acquire(
+            pipeline_id=pipeline_uuid,
+            document_id=doc_id,
+            from_statuses=[PipelineDocumentStatus.CHUNKING],
+            to_status=PipelineDocumentStatus.FAILED,
         )
-        raise RuntimeError(f"document missing for target {target_id}")
+        raise RuntimeError(f"dataset document missing: {doc_id}")
 
-    ctx = _build_chunk_input(document=document, target_id=target_id, store=store)
+    ctx = _build_chunk_input(document=document, store=store)
     validate_parser_chunker_compatibility(document.parser_output_format, chunker.config)
     raw_chunks = chunker.chunk(ctx)
 
-    extractor = LinkExtractor()
+    # Chunks are pipeline-owned; stamp the producing pipeline so two pipelines
+    # chunking the same canonical document keep independent, non-colliding chunk
+    # sets. Offsets continue to reference the canonical Dataset document, which
+    # is what keeps future evaluation addressable by document + offset.
     chunk_models = [
         DocumentChunk(
-            document_id=document.id,
+            document_id=doc_id,
+            pipeline_id=pipeline_uuid,
             text=raw.text,
             chunk_index=index,
             chunk_type=raw.chunk_type,
@@ -166,40 +183,27 @@ def chunk_document(
             "chunker_name": chunker.config.name,
             "parser_output_format": document.parser_output_format,
             "chunk_count": len(chunk_models),
-            "chunk_metadata_bytes_total": sum(
-                len(str(chunk.chunk_metadata).encode("utf-8")) for chunk in chunk_models
-            ),
+            "pipeline_id": payload.pipeline_id,
         },
     )
 
     schedule_payload = ScheduleEmbeddingsPayload(
-        crawl_target_id=target_id,
+        document_id=doc_id,
         pipeline_id=payload.pipeline_id,
     )
 
     with store.unit_of_work() as uow:
-        saved_chunks = uow.upsert_chunks(chunk_models)
-
-        links = []
-        for saved_chunk, raw in zip(saved_chunks, raw_chunks):
-            for link in extractor.extract_links(raw.text):
-                links.append(
-                    DiscoveredLink(
-                        source_document_id=document.id,
-                        source_chunk_id=saved_chunk.id,
-                        raw_url=link["url"],
-                        normalized_url=normalize_url(link["url"]),
-                        anchor_text=link.get("label"),
-                    )
-                )
-        uow.upsert_discovered_links(links)
-
-        uow.set_status(target_id, CrawlTargetStatus.CHUNKED)
+        uow.upsert_chunks(chunk_models)
+        uow.set_pipeline_document_status(
+            pipeline_id=pipeline_uuid,
+            document_id=doc_id,
+            status=PipelineDocumentStatus.CHUNKED,
+        )
         uow.add_outbox(
             OutboxEvent(
                 queue_name=SCHEDULE_EMBEDDINGS_QUEUE,
                 actor_name=SCHEDULE_EMBEDDINGS_ACTOR,
                 payload=schedule_payload.to_actor_kwargs(),
-                dedup_key=f"sched_embed:{target_id}",
+                dedup_key=f"sched_embed:{payload.pipeline_id}:{doc_id}",
             )
         )

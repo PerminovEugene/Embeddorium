@@ -30,10 +30,18 @@ class VectorStoreSettings(BaseModel):
 
     ``similarity`` mirrors the ``Distance`` enum used in
     ``VectorStore.create_collection``.
+
+    ``dimension`` is the vector size the run's collection was created for, taken
+    from the embedding provider itself at run-creation time (the mock reads its
+    ``mock_dim``; the remote providers probe their server). Recorded so the embed
+    actor can detect a provider whose config changed after the run was created,
+    and left optional only so runs created before this field existed stay
+    loadable — ``None`` means "unknown", never a licence to guess.
     """
 
     collection: str
     similarity: Literal["cosine", "dot", "euclid"]
+    dimension: Optional[int] = None
 
 
 class EmbedChunksSettings(BaseModel):
@@ -49,16 +57,6 @@ class EmbedChunksSettings(BaseModel):
     provider: Dict
 
 
-class ParseSourceSettings(BaseModel):
-    """Settings consumed by the ``parse_source`` actor.
-
-    ``parser`` forces a specific parser instead of selecting one by content
-    type. ``"auto"`` keeps the content-type-driven default.
-    """
-
-    parser: str = "auto"
-
-
 class ScheduleEmbeddingsSettings(BaseModel):
     """Settings consumed by the ``schedule_embeddings`` actor.
 
@@ -66,77 +64,6 @@ class ScheduleEmbeddingsSettings(BaseModel):
     """
 
     batch_size: int = 32
-
-
-class ValidateSourceSettings(BaseModel):
-    """Settings consumed by the ``validate_source`` actor (both strategies).
-
-    ``normalize_urls`` toggles URL normalization before dedup (web strategy
-    only — local file paths are always resolved to their absolute form);
-    ``dedup`` toggles the already-queued gate for both strategies.
-    """
-
-    normalize_urls: bool = True
-    dedup: bool = True
-
-
-class FetchSourceSettings(BaseModel):
-    """Settings consumed by the merged ``fetch_source`` actor.
-
-    Web strategy: ``verify_tls`` toggles TLS verification; ``timeout_seconds``
-    is the read timeout; ``allowed_content_types`` is an optional
-    comma-separated allowlist that further restricts the
-    parser-registry-supported types. Empty means "no extra restriction" — the
-    parser registry alone decides what is supported.
-
-    Local files have no actor-level fetch settings; folder seeds always
-    enumerate XML files before the fetch actor runs.
-    """
-
-    verify_tls: bool = True
-    timeout_seconds: int = 30
-    allowed_content_types: str = ""
-
-
-class ScheduleDiscoveredLinksSettings(BaseModel):
-    """Settings consumed by the ``schedule_discovered_links`` actor.
-
-    This is the single source of truth for crawl scope (there are no
-    dataset-level crawl fields). ``follow_child_links`` gates whether discovered
-    links are scheduled back to the frontier at all. ``follow_cross_domain`` /
-    ``max_depth`` are stored crawl-scope knobs that are not yet enforced.
-    """
-
-    follow_child_links: bool = True
-    follow_cross_domain: bool = False
-    max_depth: int = 3
-
-
-class FilterDocumentsSettings(BaseModel):
-    """Settings consumed by the ``filter_documents`` actor.
-
-    ``enabled`` toggles the relevance gate (when off, every document passes
-    through regardless of the keyword lists).
-
-    Two independent comma-separated keyword lists refine relevance when the
-    gate is enabled:
-
-    - ``keywords`` — the *include* list (storage key kept as ``keywords`` for
-      backward compatibility with runs stored before the exclude list existed).
-      An empty include list means no include restriction. Otherwise a document
-      must match at least one include keyword in its title (or body when the
-      title is absent) to pass the include gate.
-    - ``exclude_keywords`` — the *exclude* list. If any exclude keyword matches
-      the title *or* the body, the document is dropped. Exclude wins over
-      include.
-
-    Final decision: relevant iff the include gate passes AND no exclude keyword
-    matches.
-    """
-
-    enabled: bool = True
-    keywords: str = ""
-    exclude_keywords: str = ""
 
 
 class PipelineActorConfigs(BaseModel):
@@ -156,19 +83,8 @@ class PipelineActorConfigs(BaseModel):
     chunk_document: ChunkDocumentSettings
     vector_store: VectorStoreSettings
     embed_chunks: EmbedChunksSettings
-    parse_source: ParseSourceSettings = Field(default_factory=ParseSourceSettings)
     schedule_embeddings: ScheduleEmbeddingsSettings = Field(
         default_factory=ScheduleEmbeddingsSettings
-    )
-    validate_source: ValidateSourceSettings = Field(
-        default_factory=ValidateSourceSettings
-    )
-    fetch_source: FetchSourceSettings = Field(default_factory=FetchSourceSettings)
-    schedule_discovered_links: ScheduleDiscoveredLinksSettings = Field(
-        default_factory=ScheduleDiscoveredLinksSettings
-    )
-    filter_documents: FilterDocumentsSettings = Field(
-        default_factory=FilterDocumentsSettings
     )
 
 

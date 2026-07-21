@@ -4,7 +4,7 @@ Uses FastAPI's TestClient against the real router (no live DB or broker):
 - The shared ``SqlStore`` is supplied via a ``get_sql_store`` dependency
   override, so every handler receives a MagicMock store. The ``get_broker``
   dependency (used by the launch handler) is overridden with a MagicMock too.
-- ``seed_pipeline`` is patched at its import site in
+- ``launch_pipeline_index`` is patched at its import site in
   ``pipeline.service.launch`` so broker setup is skipped.
 
 Each test exercises exactly one behaviour; see the docstring for the rule
@@ -24,7 +24,12 @@ from fastapi.testclient import TestClient
 
 from backend.server.dependencies import get_broker, get_sql_store
 from backend.server.pipeline.router import router
-from backend.shared.models import PipelineRun, Provider, WebDataset
+from backend.shared.models import (
+    DatasetPreparationStatus,
+    PipelineRun,
+    Provider,
+    WebDataset,
+)
 
 # ---------------------------------------------------------------------------
 # Test app + client
@@ -57,12 +62,21 @@ _DATASET_ID = uuid.uuid4()
 _PROVIDER_ID = uuid.uuid4()
 
 
-def _make_dataset() -> WebDataset:
+def _make_dataset(
+    preparation_status: DatasetPreparationStatus = DatasetPreparationStatus.PREPARED,
+) -> WebDataset:
+    """A Dataset, prepared by default.
+
+    A pipeline indexes an already-prepared corpus, so launch tests need a
+    Dataset whose preparation_status is indexable; pass an unprepared status to
+    exercise the gate.
+    """
     return WebDataset(
         id=_DATASET_ID,
         name="test-dataset",
         source_type="web",
         url="https://example.com",
+        preparation_status=preparation_status,
     )
 
 
@@ -81,6 +95,7 @@ def _make_run(status: str = "pending") -> PipelineRun:
     return PipelineRun(
         id=_RUN_ID,
         dataset={
+            "id": str(_DATASET_ID),
             "name": "test-dataset",
             "source_type": "web",
             "url": "https://example.com",
@@ -102,9 +117,12 @@ def _make_run(status: str = "pending") -> PipelineRun:
     )
 
 
+_UNSET = object()
+
+
 def _make_store(
     *,
-    dataset: Optional[Any] = None,
+    dataset: Any = _UNSET,
     provider: Optional[Any] = None,
     run: Optional[PipelineRun] = None,
     created_run: Optional[PipelineRun] = None,
@@ -113,7 +131,9 @@ def _make_store(
 ) -> MagicMock:
     """Build a MagicMock SqlStore wired with the given return values."""
     store = MagicMock()
-    store.datasets.get.return_value = dataset
+    # `dataset=None` explicitly means "dataset missing" (404 tests); omitting it
+    # defaults to a prepared Dataset, which is what launching requires.
+    store.datasets.get.return_value = _make_dataset() if dataset is _UNSET else dataset
     store.providers.get.return_value = provider
     store.pipeline_runs.get.return_value = run
     store.pipeline_runs.create.return_value = created_run or run
@@ -135,7 +155,7 @@ _CREATE_PAYLOAD: Dict[str, Any] = {
 # ---------------------------------------------------------------------------
 
 
-def test_create_returns_pending_run_and_does_not_call_seed_pipeline() -> None:
+def test_create_returns_pending_run_and_does_not_launch_indexing() -> None:
     """Creating a run persists it as pending and does NOT launch seed messages."""
     pending_run = _make_run("pending")
     store_mock = _make_store(
@@ -145,7 +165,9 @@ def test_create_returns_pending_run_and_does_not_call_seed_pipeline() -> None:
         created_run=pending_run,
     )
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline") as mock_seed:
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_seed:
             resp = client.post("/pipeline-runs", json=_CREATE_PAYLOAD)
 
     assert resp.status_code == 200, resp.text
@@ -153,15 +175,21 @@ def test_create_returns_pending_run_and_does_not_call_seed_pipeline() -> None:
     assert body["status"] == "pending"
     assert body["id"] == str(_RUN_ID)
 
-    # seed_pipeline must NOT have been called during creation.
+    # Indexing must NOT have been started during creation.
     mock_seed.assert_not_called()
 
     # The store was used (create was called once).
     store_mock.pipeline_runs.create.assert_called_once()
 
 
-def test_create_persists_full_actor_settings_snapshot() -> None:
-    """Every per-actor block from the form is resolved and stored on the run."""
+def test_create_persists_only_rag_actor_settings() -> None:
+    """A pipeline's config carries RAG/indexing concerns only.
+
+    Source fetching, parsing, crawling and filtering are Dataset-owned
+    preparation settings. Sending them here must not record them on the run —
+    a pipeline can never act on them, and storing them would resurrect the
+    coupling this architecture removes.
+    """
     pending_run = _make_run("pending")
     store_mock = _make_store(
         dataset=_make_dataset(),
@@ -177,82 +205,40 @@ def test_create_persists_full_actor_settings_snapshot() -> None:
                 "settings": {"chunk_size": 800, "chunk_overlap": 80},
             },
             "embed_chunks": {"provider": str(_PROVIDER_ID), "similarity": "dot"},
-            "parse_source": {"parser": "html"},
             "schedule_embeddings": {"batchSize": 16},
+            # Source-preparation blocks — must be ignored.
+            "parse_source": {"parser": "html"},
             "validate_source": {"normalizeUrls": False, "dedup": False},
             "schedule_discovered_links": {"followChildLinks": False},
-            "fetch_source": {
-                "verifyTls": False,
-                "timeoutSeconds": 12,
-                "fileGlob": "*.html",
-            },
-            "filter_documents": {
-                "enabled": False,
-                "keywords": "vat, customs",
-                "excludeKeywords": "draft, repealed",
-            },
+            "fetch_source": {"verifyTls": False, "timeoutSeconds": 12},
+            "filter_documents": {"enabled": False, "keywords": "vat"},
         },
     }
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline"):
+        with patch("backend.server.pipeline.service.launch.launch_pipeline_index"):
             resp = client.post("/pipeline-runs", json=payload)
 
     assert resp.status_code == 200, resp.text
 
-    created_run = store_mock.pipeline_runs.create.call_args[0][0]
-    cfg = created_run.actor_configs
-    # The chunk_document block is stored verbatim: {chunker, settings}.
+    cfg = store_mock.pipeline_runs.create.call_args[0][0].actor_configs
+
+    # RAG concerns are stored. chunk_document is kept verbatim: {chunker, settings}.
     assert cfg["chunk_document"] == {
         "chunker": "text_section",
         "settings": {"chunk_size": 800, "chunk_overlap": 80},
     }
     assert cfg["vector_store"]["similarity"] == "dot"
-    assert cfg["parse_source"]["parser"] == "html"
     assert cfg["schedule_embeddings"]["batch_size"] == 16
-    assert cfg["fetch_source"]["verify_tls"] is False
-    assert cfg["fetch_source"]["timeout_seconds"] == 12
-    assert "file_glob" not in cfg["fetch_source"]
-    assert cfg["validate_source"]["normalize_urls"] is False
-    assert cfg["validate_source"]["dedup"] is False
-    assert cfg["schedule_discovered_links"]["follow_child_links"] is False
-    assert cfg["filter_documents"] == {
-        "enabled": False,
-        "keywords": "vat, customs",
-        "exclude_keywords": "draft, repealed",
-    }
 
-
-def test_create_accepts_legacy_actor_settings_keys() -> None:
-    """Pre-merge UI builds send crawl_frontier_manager / fetch_file_source
-    blocks and the legacy embed_chunks.providerId key; those map onto
-    validate_source / fetch_source / embed_chunks.provider."""
-    pending_run = _make_run("pending")
-    store_mock = _make_store(
-        dataset=_make_dataset(),
-        provider=_make_provider(),
-        run=pending_run,
-        created_run=pending_run,
-    )
-    payload = {
-        "datasetId": str(_DATASET_ID),
-        "actorSettings": {
-            "embed_chunks": {"providerId": str(_PROVIDER_ID)},
-            "crawl_frontier_manager": {"normalizeUrls": False},
-            "fetch_file_source": {"glob": "*.html", "dedup": False},
-        },
-    }
-    with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline"):
-            resp = client.post("/pipeline-runs", json=payload)
-
-    assert resp.status_code == 200, resp.text
-    cfg = store_mock.pipeline_runs.create.call_args[0][0].actor_configs
-    assert cfg["validate_source"]["normalize_urls"] is False
-    # Legacy fetch_file_source.dedup feeds the merged validate_source gate...
-    assert cfg["validate_source"]["dedup"] is False
-    # Legacy glob configuration is intentionally discarded; local folder
-    # ingestion always selects XML files before the fetch actor runs.
-    assert "file_glob" not in cfg["fetch_source"]
+    # Source-processing concerns are absent from the pipeline entirely.
+    for owned_by_dataset in (
+        "parse_source",
+        "validate_source",
+        "fetch_source",
+        "filter_documents",
+        "schedule_discovered_links",
+    ):
+        assert owned_by_dataset not in cfg
 
 
 def test_create_omitted_actor_blocks_fall_back_to_defaults() -> None:
@@ -265,14 +251,38 @@ def test_create_omitted_actor_blocks_fall_back_to_defaults() -> None:
         created_run=pending_run,
     )
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline"):
+        with patch("backend.server.pipeline.service.launch.launch_pipeline_index"):
             resp = client.post("/pipeline-runs", json=_CREATE_PAYLOAD)
 
     assert resp.status_code == 200, resp.text
     cfg = store_mock.pipeline_runs.create.call_args[0][0].actor_configs
-    assert cfg["fetch_source"]["verify_tls"] is True
     assert cfg["schedule_embeddings"]["batch_size"] == 32
-    assert cfg["filter_documents"]["enabled"] is True
+    assert set(cfg) == {
+        "chunk_document",
+        "vector_store",
+        "embed_chunks",
+        "schedule_embeddings",
+    }
+
+
+def test_create_accepts_legacy_provider_id_key() -> None:
+    """Older UI builds send embed_chunks.providerId instead of .provider."""
+    pending_run = _make_run("pending")
+    store_mock = _make_store(
+        dataset=_make_dataset(),
+        provider=_make_provider(),
+        run=pending_run,
+        created_run=pending_run,
+    )
+    payload = {
+        "datasetId": str(_DATASET_ID),
+        "actorSettings": {"embed_chunks": {"providerId": str(_PROVIDER_ID)}},
+    }
+    with _override_store(store_mock):
+        with patch("backend.server.pipeline.service.launch.launch_pipeline_index"):
+            resp = client.post("/pipeline-runs", json=payload)
+
+    assert resp.status_code == 200, resp.text
 
 
 def test_create_400_when_provider_id_missing() -> None:
@@ -330,14 +340,16 @@ def test_create_400_when_provider_not_embedding() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_launch_pending_run_calls_seed_pipeline_and_transitions_to_running() -> None:
-    """Launching a pending run calls seed_pipeline once and advances to running."""
+def test_launch_pending_run_starts_indexing_and_transitions_to_running() -> None:
+    """Launching a pending run starts indexing once and advances to running."""
     pending_run = _make_run("pending")
     running_run = _make_run("running")
     store_mock = _make_store(run=pending_run, updated_run=running_run)
 
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline") as mock_seed:
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_seed:
             resp = client.post("/pipeline-runs/{}/launch".format(_RUN_ID))
 
     assert resp.status_code == 200, resp.text
@@ -358,7 +370,9 @@ def test_launch_running_run_returns_409_and_does_not_call_seed() -> None:
     store_mock = _make_store(run=running_run)
 
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline") as mock_seed:
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_seed:
             resp = client.post("/pipeline-runs/{}/launch".format(_RUN_ID))
 
     assert resp.status_code == 409
@@ -373,7 +387,9 @@ def test_launch_failed_run_is_allowed_relaunch() -> None:
     store_mock = _make_store(run=failed_run, updated_run=running_run)
 
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline") as mock_seed:
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_seed:
             resp = client.post("/pipeline-runs/{}/launch".format(_RUN_ID))
 
     assert resp.status_code == 200, resp.text
@@ -388,7 +404,9 @@ def test_launch_completed_run_is_allowed_relaunch() -> None:
     store_mock = _make_store(run=completed_run, updated_run=running_run)
 
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline") as mock_seed:
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_seed:
             resp = client.post("/pipeline-runs/{}/launch".format(_RUN_ID))
 
     assert resp.status_code == 200, resp.text
@@ -400,7 +418,7 @@ def test_launch_returns_404_when_run_not_found() -> None:
     store_mock = _make_store(run=None)
 
     with _override_store(store_mock):
-        with patch("backend.server.pipeline.service.launch.seed_pipeline"):
+        with patch("backend.server.pipeline.service.launch.launch_pipeline_index"):
             resp = client.post("/pipeline-runs/{}/launch".format(_RUN_ID))
 
     assert resp.status_code == 404
@@ -489,3 +507,113 @@ def test_patch_returns_422_for_invalid_status() -> None:
         )
 
     assert resp.status_code == 422
+
+
+def test_launch_is_refused_when_dataset_is_not_prepared() -> None:
+    """A pipeline must never index a corpus that has not been prepared.
+
+    The pipeline cannot fetch or parse, so launching against an unprepared (or
+    invalidated/stale) Dataset would silently build an index from a missing or
+    half-written corpus.
+    """
+    pending_run = _make_run("pending")
+    store_mock = _make_store(
+        run=pending_run,
+        dataset=_make_dataset(DatasetPreparationStatus.NOT_PREPARED),
+    )
+
+    with _override_store(store_mock):
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_index:
+            res = client.post(f"/pipeline-runs/{_RUN_ID}/launch")
+
+    assert res.status_code == 409
+    assert "not prepared" in res.json()["detail"]
+    mock_index.assert_not_called()
+    # The run must stay launchable later; it is not advanced to "running".
+    store_mock.pipeline_runs.update_status.assert_not_called()
+
+
+def test_launch_is_refused_while_dataset_is_still_preparing() -> None:
+    pending_run = _make_run("pending")
+    store_mock = _make_store(
+        run=pending_run,
+        dataset=_make_dataset(DatasetPreparationStatus.PREPARING),
+    )
+
+    with _override_store(store_mock):
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_index:
+            res = client.post(f"/pipeline-runs/{_RUN_ID}/launch")
+
+    assert res.status_code == 409
+    mock_index.assert_not_called()
+
+
+def test_launch_is_allowed_when_dataset_prepared_with_errors() -> None:
+    """Partial failures still leave a usable corpus, so indexing is permitted."""
+    pending_run = _make_run("pending")
+    running_run = _make_run("running")
+    store_mock = _make_store(
+        run=pending_run,
+        updated_run=running_run,
+        dataset=_make_dataset(DatasetPreparationStatus.PREPARED_WITH_ERRORS),
+    )
+
+    with _override_store(store_mock):
+        with patch(
+            "backend.server.pipeline.service.launch.launch_pipeline_index"
+        ) as mock_index:
+            res = client.post(f"/pipeline-runs/{_RUN_ID}/launch")
+
+    assert res.status_code == 200
+    mock_index.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# GET /pipeline-runs/{id}/documents — per-document indexing progress
+# ---------------------------------------------------------------------------
+
+
+def test_documents_lists_per_document_indexing_progress() -> None:
+    """A run's unit of progress is a document being chunked/embedded.
+
+    Fetch/parse progress is Dataset-owned (``/datasets/{id}/targets``), so the
+    run view reports pipeline_documents joined to their canonical source URL and
+    this pipeline's chunk count.
+    """
+    from backend.shared.models import PipelineDocument
+
+    doc = PipelineDocument(
+        id=uuid.uuid4(),
+        pipeline_id=_RUN_ID,
+        document_id=uuid.uuid4(),
+        status="embedded",
+    )
+    store_mock = _make_store(run=_make_run("running"))
+    store_mock.pipeline_documents.count_by_pipeline.return_value = 1
+    store_mock.pipeline_documents.list_by_pipeline_page.return_value = [
+        (doc, "https://example.com/a", 7)
+    ]
+
+    with _override_store(store_mock):
+        res = client.get(f"/pipeline-runs/{_RUN_ID}/documents")
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total"] == 1
+    item = body["items"][0]
+    assert item["sourceUrl"] == "https://example.com/a"
+    assert item["status"] == "embedded"
+    assert item["chunkCount"] == 7
+
+
+def test_documents_404_when_run_missing() -> None:
+    store_mock = _make_store(run=None)
+
+    with _override_store(store_mock):
+        res = client.get(f"/pipeline-runs/{_RUN_ID}/documents")
+
+    assert res.status_code == 404

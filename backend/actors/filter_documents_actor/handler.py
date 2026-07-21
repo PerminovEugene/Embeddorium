@@ -33,11 +33,10 @@ from backend.shared.clients.queue.queue_names import (
 )
 from backend.shared.models import (
     CrawlTargetStatus,
-    FilterDocumentsSettings,
     OutboxEvent,
 )
 from backend.shared.xml_utils import extract_act_title
-from backend.shared.pipeline.actor_config import load_actor_configs
+from backend.shared.pipeline.actor_config import load_prep_config
 from backend.shared.pipeline.source_files import read_source_file
 from backend.shared.storage.sql.sql_store import SqlStore
 
@@ -47,11 +46,11 @@ logger = logging.getLogger(__name__)
 def filter_documents(
     *,
     crawl_target_id: str,
-    pipeline_id: Optional[str] = None,
+    dataset_id: Optional[str] = None,
     store: SqlStore,
 ) -> None:
     payload = FilterDocumentsPayload.from_actor_kwargs(
-        crawl_target_id=crawl_target_id, pipeline_id=pipeline_id
+        crawl_target_id=crawl_target_id, dataset_id=dataset_id
     )
     target_id: UUID = payload.crawl_target_id
 
@@ -90,8 +89,7 @@ def filter_documents(
     # The filter strategy owns the relevance decision (gate toggle + include/
     # exclude keyword matching); the actor only feeds it the extracted title
     # and raw body.
-    cfg = load_actor_configs(store, payload.pipeline_id)
-    settings = cfg.filter_documents if cfg else FilterDocumentsSettings()
+    settings = load_prep_config(store, payload.dataset_id).filter_documents
     strategy = build_filter_strategy(
         DEFAULT_FILTER_STRATEGY,
         {
@@ -119,7 +117,7 @@ def filter_documents(
 
     parse_payload = ParseSourcePayload(
         crawl_target_id=target_id,
-        pipeline_id=payload.pipeline_id,
+        dataset_id=payload.dataset_id,
     )
 
     with store.unit_of_work() as uow:

@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, selectinload
 
@@ -29,6 +29,31 @@ class DocumentRepository:
         with Session(self.engine) as session:
             orm_doc = session.get(DocumentORM, document_id)
             return _to_document(orm_doc) if orm_doc else None
+
+    def list_by_dataset(
+        self, dataset_id: uuid.UUID, *, limit: int = 200, offset: int = 0
+    ) -> list[Document]:
+        """Canonical parsed documents owned by a Dataset, newest first.
+
+        This is the read a pipeline uses to enumerate the prepared corpus it
+        will index, and what the Dataset UI lists for inspection.
+        """
+        with Session(self.engine) as session:
+            stmt = (
+                select(DocumentORM)
+                .where(DocumentORM.dataset_id == dataset_id)
+                .order_by(DocumentORM.created_at.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+            return [_to_document(orm) for orm in session.scalars(stmt).all()]
+
+    def count_by_dataset(self, dataset_id: uuid.UUID) -> int:
+        with Session(self.engine) as session:
+            stmt = select(func.count(DocumentORM.id)).where(
+                DocumentORM.dataset_id == dataset_id
+            )
+            return int(session.execute(stmt).scalar_one())
 
     def get_by_crawl_target(self, crawl_target_id: uuid.UUID) -> Document | None:
         with Session(self.engine) as session:

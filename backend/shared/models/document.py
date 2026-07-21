@@ -18,9 +18,15 @@ class Document(BaseModel):
     # Real document language ("unknown" until detection is added).
     language: str = "unknown"
 
-    # Fetch/parse provenance (see migration 005). The dataset this document
-    # belongs to is reached via crawl_target_id -> CrawlTarget.pipeline_id ->
-    # PipelineRun.dataset, not stored redundantly here (see migration 024).
+    # The Dataset that owns this canonical parsed document. Documents are a
+    # Dataset concern (the reusable corpus), not a pipeline one — pipelines
+    # read documents by dataset_id and produce their own chunks. Nullable only
+    # for rows written before the dataset/pipeline split (backfilled by
+    # migration 032 from the owning crawl target).
+    dataset_id: Optional[uuid.UUID] = None
+
+    # Fetch/parse provenance (see migration 005). ``crawl_target_id`` links back
+    # to the Dataset's preparation frontier entry that produced this document.
     crawl_target_id: Optional[uuid.UUID] = None
     normalized_url: Optional[str] = None
     final_url: Optional[str] = None

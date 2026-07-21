@@ -3,8 +3,11 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from typing import Optional
+
 from sqlalchemy import (
     DateTime,
+    Text,
     text as sql_text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -24,10 +27,16 @@ class SearchORM(Base):
     # The pipeline run whose collection/embedding model this query was run
     # against. FK to pipeline_runs(id) ON DELETE CASCADE.
     pipeline_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    # The user input text this search was launched with. FK to
-    # search_inputs(id) ON DELETE CASCADE.
-    user_input_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+    # The Search Query this execution was launched with. FK to
+    # search_queries(id) ON DELETE SET NULL — deleting a query must not delete
+    # the history of executions that used it.
+    query_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    # Immutable snapshot of the query text as executed. Editing or deleting the
+    # Search Query afterwards can never rewrite what this execution asked.
+    query_text: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=sql_text("''")
     )
     # e.g. {"top_n": 10, "search_method": "embedding"}.
     search_config: Mapped[dict] = mapped_column(

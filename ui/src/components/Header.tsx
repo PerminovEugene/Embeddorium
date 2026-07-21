@@ -4,6 +4,7 @@ const navItems = [
   { to: "/", label: "Search", end: true },
   { to: "/search-comparison", label: "Search Lab", end: false },
   { to: "/datasets", label: "Datasets", end: false },
+  { to: "/evaluation", label: "Evaluation", end: false },
   { to: "/providers", label: "LLM Providers", end: false },
   { to: "/ingestion-pipelines", label: "Pipelines", end: false },
   { to: "/pipeline-runs", label: "Indexing Runs", end: false },

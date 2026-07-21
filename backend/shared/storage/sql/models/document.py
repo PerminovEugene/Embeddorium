@@ -44,6 +44,12 @@ class DocumentORM(Base):
         server_default="unknown",
     )
 
+    # Owning Dataset (migration 032). Documents are the Dataset's canonical
+    # corpus; pipelines read them by dataset_id and produce their own chunks.
+    dataset_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
     # Fetch/parse provenance (migration 005).
     crawl_target_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), nullable=True
