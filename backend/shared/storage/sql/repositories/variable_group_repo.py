@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import uuid
+from typing import List, Optional
+
+from sqlalchemy import func, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from backend.shared.models import VariableGroup
+from backend.shared.storage.sql.model_to_dto import _to_variable_group
+from backend.shared.storage.sql.models.variable_group import VariableGroupORM
+
+
+class VariableGroupRepository:
+    """Persistence for reusable variable groups (table ``variable_groups``)."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def create(self, group: VariableGroup) -> VariableGroup:
+        with Session(self.engine) as session:
+            orm = VariableGroupORM(name=group.name, values=list(group.values))
+            session.add(orm)
+            session.commit()
+            session.refresh(orm)
+            return _to_variable_group(orm)
+
+    def get(self, group_id: uuid.UUID) -> Optional[VariableGroup]:
+        with Session(self.engine) as session:
+            orm = session.get(VariableGroupORM, group_id)
+            return _to_variable_group(orm) if orm else None
+
+    def list_recent(self, limit: int = 100) -> List[VariableGroup]:
+        """Groups newest first, up to *limit* rows."""
+        with Session(self.engine) as session:
+            stmt = (
+                select(VariableGroupORM)
+                .order_by(VariableGroupORM.created_at.desc())
+                .limit(limit)
+            )
+            return [_to_variable_group(orm) for orm in session.scalars(stmt).all()]
+
+    def update(
+        self, group_id: uuid.UUID, group: VariableGroup
+    ) -> Optional[VariableGroup]:
+        with Session(self.engine) as session:
+            orm = session.get(VariableGroupORM, group_id)
+            if orm is None:
+                return None
+            orm.name = group.name
+            orm.values = list(group.values)
+            orm.updated_at = func.now()
+            session.commit()
+            session.refresh(orm)
+            return _to_variable_group(orm)
+
+    def delete(self, group_id: uuid.UUID) -> bool:
+        """Delete a group. Returns ``False`` when it does not exist."""
+        with Session(self.engine) as session:
+            orm = session.get(VariableGroupORM, group_id)
+            if orm is None:
+                return False
+            session.delete(orm)
+            session.commit()
+            return True

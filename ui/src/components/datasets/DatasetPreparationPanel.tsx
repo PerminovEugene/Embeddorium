@@ -17,6 +17,7 @@ import {
 import PreparationBadge from "./PreparationBadge";
 import { prepActorChain, prepActorFields } from "./prepActors";
 import { Dataset, PrepConfig } from "./types";
+import { ConfirmDialog } from "../ui";
 
 // How often to re-poll while a preparation run is in flight.
 const POLL_INTERVAL_MS = 5000;
@@ -49,6 +50,9 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Server message shown when re-preparing would delete relevance judgments;
+  // set while the forced re-confirmation dialog is open.
+  const [forcePrompt, setForcePrompt] = useState<string | null>(null);
 
   const isPreparing = dataset.preparationStatus === "preparing";
 
@@ -163,44 +167,37 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
     }
   };
 
-  const handlePrepare = async () => {
+  // Preparation replaces the canonical documents, so any relevance judgments
+  // annotated against them are deleted with the old corpus. The server refuses
+  // rather than doing that silently; on that refusal we surface `forcePrompt`
+  // and re-run with `force`, since that annotation work cannot be reconstructed.
+  const runPrepare = async (force: boolean) => {
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const updated = await prepareDataset(dataset.id);
+      const updated = await prepareDataset(dataset.id, force);
       onDatasetChange(updated);
       await loadTargets();
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to start preparation";
-      // Preparation replaces the canonical documents, so any relevance
-      // judgments annotated against them are deleted with the old corpus. The
-      // server refuses rather than doing that silently; re-ask with `force`,
-      // since that annotation work cannot be reconstructed.
-      if (
-        message.includes("relevance judgment") &&
-        window.confirm(`${message}\n\nRe-prepare and delete them anyway?`)
-      ) {
-        try {
-          const updated = await prepareDataset(dataset.id, true);
-          onDatasetChange(updated);
-          await loadTargets();
-        } catch (forceErr) {
-          console.error("Failed to start preparation:", forceErr);
-          setError(
-            forceErr instanceof Error
-              ? forceErr.message
-              : "Failed to start preparation"
-          );
-        }
-      } else if (!message.includes("relevance judgment")) {
+      if (!force && message.includes("relevance judgment")) {
+        setForcePrompt(message);
+      } else {
         console.error("Failed to start preparation:", err);
         setError(message);
       }
     } finally {
       setSaving(false);
     }
+  };
+
+  const handlePrepare = () => void runPrepare(false);
+
+  const confirmForce = () => {
+    setForcePrompt(null);
+    void runPrepare(true);
   };
 
   return (
@@ -262,7 +259,7 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
               type="button"
               onClick={handlePrepare}
               disabled={saving || isPreparing}
-              className="px-4 py-2 rounded-md bg-accent text-surface-app font-semibold hover:bg-accent transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 rounded-md border border-accent/40 bg-accent/15 text-accent font-semibold hover:bg-accent/25 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isPreparing
                 ? "Preparing…"
@@ -283,6 +280,23 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
           <PreparationProgress targets={targets} total={targetTotal} />
         </>
       )}
+
+      <ConfirmDialog
+        open={forcePrompt !== null}
+        title="Re-prepare dataset"
+        message={
+          <>
+            {forcePrompt}
+            <br />
+            <br />
+            Re-prepare and delete them anyway?
+          </>
+        }
+        confirmLabel="Re-prepare"
+        busy={saving}
+        onConfirm={confirmForce}
+        onCancel={() => setForcePrompt(null)}
+      />
     </div>
   );
 };

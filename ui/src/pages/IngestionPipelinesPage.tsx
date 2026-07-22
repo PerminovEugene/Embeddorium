@@ -22,6 +22,7 @@ import { Plus } from "lucide-react";
 import {
   Badge,
   Button,
+  ConfirmDialog,
   ErrorBanner,
   Page,
   Panel,
@@ -41,6 +42,10 @@ const IngestionPipelinesPage = () => {
   const [error, setError] = useState<string | null>(null);
   // null selection === "create new"; a selected pipeline is shown read-only.
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Pipeline awaiting a delete confirmation, if any.
+  const [pendingDelete, setPendingDelete] = useState<IngestionPipeline | null>(
+    null,
+  );
 
   const selectedPipeline = useMemo(
     () => pipelines.find((p) => p.id === selectedId) ?? null,
@@ -126,7 +131,7 @@ const IngestionPipelinesPage = () => {
   };
 
   const handleDelete = async (pipeline: IngestionPipeline) => {
-    if (!window.confirm(`Delete pipeline "${pipeline.name}"?`)) return;
+    setPendingDelete(null);
     setBusyId(pipeline.id);
     setError(null);
     try {
@@ -153,15 +158,6 @@ const IngestionPipelinesPage = () => {
           </Badge>
         )
       }
-      actions={
-        <Button
-          variant={selectedId === null ? "primary" : "secondary"}
-          icon={<Plus size={12} />}
-          onClick={handleCreateNew}
-        >
-          New pipeline
-        </Button>
-      }
     >
       <div className="flex flex-col gap-3">
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
@@ -173,6 +169,16 @@ const IngestionPipelinesPage = () => {
             <PanelHeader
               title="Pipelines"
               description={`${pipelines.length} configured`}
+              actions={
+                <Button
+                  size="sm"
+                  variant={selectedId === null ? "primary" : "secondary"}
+                  icon={<Plus size={12} />}
+                  onClick={handleCreateNew}
+                >
+                  New pipeline
+                </Button>
+              }
             />
             <PanelBody padding="none">
               <IngestionPipelineList
@@ -180,7 +186,7 @@ const IngestionPipelinesPage = () => {
                 selectedId={selectedId}
                 onSelect={(p) => setSelectedId(p.id)}
                 onLaunch={handleLaunch}
-                onDelete={handleDelete}
+                onDelete={setPendingDelete}
                 busyId={busyId}
                 loading={loading}
               />
@@ -217,6 +223,24 @@ const IngestionPipelinesPage = () => {
           </Panel>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete pipeline"
+        message={
+          <>
+            Delete{" "}
+            <span className="font-mono text-ink">{pendingDelete?.name}</span>?
+            This cannot be undone.
+          </>
+        }
+        confirmLabel="Delete"
+        busy={pendingDelete !== null && busyId === pendingDelete.id}
+        onConfirm={() => {
+          if (pendingDelete) void handleDelete(pendingDelete);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </Page>
   );
 };

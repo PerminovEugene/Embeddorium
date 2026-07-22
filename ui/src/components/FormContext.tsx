@@ -78,6 +78,8 @@ interface FormContextType {
   ) => void;
   addVariableGroup: (type: "source" | "candidate") => void;
   removeVariableGroup: (type: "source" | "candidate", groupId: string) => void;
+  // Append a variable group pre-filled from a saved group's positional values.
+  loadVariableGroup: (type: "source" | "candidate", values: string[]) => void;
 
   // Inputs
   updateInput: (
@@ -87,6 +89,23 @@ interface FormContextType {
   ) => void;
   addInput: (type: "source" | "candidate") => void;
   removeInput: (type: "source" | "candidate", inputId: string) => void;
+  // DB-search mode: bind a query row to an existing saved Search Query.
+  selectSavedQuery: (
+    type: "source" | "candidate",
+    inputId: string,
+    query: { id: string; text: string }
+  ) => void;
+  // DB-search mode: toggle "save this query" / set its label for a new query.
+  setInputSaveQuery: (
+    type: "source" | "candidate",
+    inputId: string,
+    saveQuery: boolean
+  ) => void;
+  setInputQueryLabel: (
+    type: "source" | "candidate",
+    inputId: string,
+    queryLabel: string
+  ) => void;
 
   addModel: () => void;
   removeModel: (id: string) => void;
@@ -256,6 +275,25 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     }));
   };
 
+  const loadVariableGroup = (
+    type: "source" | "candidate",
+    values: string[]
+  ) => {
+    const key = getKey(type, "VariableGroups");
+    // A group must hold at least one variable; an empty saved group still
+    // becomes a single blank slot the user can fill.
+    const variables: Variable[] = (values.length ? values : [""]).map(
+      (value) => ({ id: crypto.randomUUID(), input: value })
+    );
+    setState((prev) => ({
+      ...prev,
+      [key]: [
+        ...(prev[key] as VariableGroup[]),
+        { id: crypto.randomUUID(), variables },
+      ],
+    }));
+  };
+
   const addVariable = (type: "source" | "candidate", groupId: string) => {
     const key = getKey(type, "VariableGroups");
     setState((prev) => ({
@@ -378,8 +416,60 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     const key = getKey(type, "Inputs");
     setState((prev) => ({
       ...prev,
+      // Editing the text unbinds any saved query: the row now describes a new
+      // query, not the one that was selected.
       [key]: (prev[key] as Input[]).map((i) =>
-        i.id === inputId ? { ...i, text } : i
+        i.id === inputId ? { ...i, text, queryId: null } : i
+      ),
+    }));
+  };
+
+  const selectSavedQuery = (
+    type: "source" | "candidate",
+    inputId: string,
+    query: { id: string; text: string }
+  ) => {
+    const key = getKey(type, "Inputs");
+    setState((prev) => ({
+      ...prev,
+      [key]: (prev[key] as Input[]).map((i) =>
+        i.id === inputId
+          ? {
+              ...i,
+              text: query.text,
+              queryId: query.id,
+              saveQuery: false,
+              queryLabel: null,
+            }
+          : i
+      ),
+    }));
+  };
+
+  const setInputSaveQuery = (
+    type: "source" | "candidate",
+    inputId: string,
+    saveQuery: boolean
+  ) => {
+    const key = getKey(type, "Inputs");
+    setState((prev) => ({
+      ...prev,
+      [key]: (prev[key] as Input[]).map((i) =>
+        i.id === inputId ? { ...i, saveQuery } : i
+      ),
+    }));
+  };
+
+  const setInputQueryLabel = (
+    type: "source" | "candidate",
+    inputId: string,
+    queryLabel: string
+  ) => {
+    const key = getKey(type, "Inputs");
+    setState((prev) => ({
+      ...prev,
+      [key]: (prev[key] as Input[]).map((i) =>
+        i.id === inputId ? { ...i, queryLabel } : i
       ),
     }));
   };
@@ -523,9 +613,13 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
         removeVariable,
         addVariableGroup,
         removeVariableGroup,
+        loadVariableGroup,
         updateInput,
         addInput,
         removeInput,
+        selectSavedQuery,
+        setInputSaveQuery,
+        setInputQueryLabel,
         resetForm,
 
         addModel,

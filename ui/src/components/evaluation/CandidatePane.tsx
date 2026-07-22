@@ -72,7 +72,7 @@ const CandidatePane: React.FC<Props> = ({
           type="button"
           onClick={onSuggest}
           disabled={busy || selectedPipelineIds.length === 0}
-          className="cursor-pointer rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-surface-app transition-colors hover:bg-accent disabled:opacity-50"
+          className="cursor-pointer rounded-lg border border-accent/40 bg-accent/15 px-3 py-2 text-sm font-semibold text-accent transition-colors hover:bg-accent/25 disabled:opacity-50"
         >
           Suggest candidate passages
         </button>

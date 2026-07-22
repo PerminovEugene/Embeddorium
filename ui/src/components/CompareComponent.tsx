@@ -73,7 +73,7 @@ const CompareComponent = () => {
           <PanelBody>
             <VariablesSection type="source" />
             <div className="mt-3 border-t border-line pt-3">
-              <InputsSection type="source" />
+              <InputsSection type="source" savedQueries />
             </div>
           </PanelBody>
         </Panel>

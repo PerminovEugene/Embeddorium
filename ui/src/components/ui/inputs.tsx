@@ -149,7 +149,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         aria-invalid={invalid || undefined}
         className={cx(
           CONTROL,
-          "appearance-none pr-6",
+          "cursor-pointer appearance-none pr-6",
           invalid && INVALID,
           className
         )}
@@ -254,7 +254,7 @@ export const Toggle: React.FC<ToggleProps> = ({
         className={cx(
           "h-3 w-3 rounded-full transition-transform duration-150",
           checked
-            ? "translate-x-3 bg-accent"
+            ? "translate-x-3 bg-ink"
             : "translate-x-0 bg-ink-muted"
         )}
       />

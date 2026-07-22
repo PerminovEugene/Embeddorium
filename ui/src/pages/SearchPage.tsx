@@ -4,20 +4,23 @@ import CompareComponent from "../components/CompareComponent";
 import { FormProvider } from "../components/FormContext";
 import CompareTab from "../components/search-comparison/CompareTab";
 import HistoryTab from "../components/search-comparison/HistoryTab";
+import QueriesTab from "../components/search-comparison/QueriesTab";
 import { ComparisonView } from "../components/search-comparison/combine";
 import { useSavedSearches } from "../hooks/useSavedSearches";
+import { useSearchQueries } from "../hooks/useSearchQueries";
 import { useSearchSelection } from "../hooks/useSearchSelection";
 import { Badge, ErrorBanner, Page, Tabs } from "../components/ui";
 
-type TabId = "search" | "compare" | "history";
+type TabId = "search" | "compare" | "history" | "queries";
 
-const TAB_IDS: TabId[] = ["search", "compare", "history"];
+const TAB_IDS: TabId[] = ["search", "compare", "history", "queries"];
 
 const DESCRIPTIONS: Record<TabId, string> = {
   search:
     "Query an indexed collection, or compare embeddings for hand-written inputs.",
   compare: "Compare stored results from saved search runs side by side.",
   history: "Every saved search launch, with the results it returned.",
+  queries: "Saved queries you can reuse across searches and evaluations.",
 };
 
 /**
@@ -38,6 +41,7 @@ const SearchPage = () => {
     : "search";
 
   const savedSearches = useSavedSearches();
+  const savedQueries = useSearchQueries();
   const selection = useSearchSelection(savedSearches.summaries);
   const [view, setView] = useState<ComparisonView>("chunks");
 
@@ -79,6 +83,11 @@ const SearchPage = () => {
               label: "History",
               count: savedSearches.summaries.length || undefined,
             },
+            {
+              id: "queries",
+              label: "Queries",
+              count: savedQueries.queries.length || undefined,
+            },
           ]}
           activeId={active}
           onChange={goToTab}
@@ -119,6 +128,16 @@ const SearchPage = () => {
           error={savedSearches.error}
           onRetry={savedSearches.reload}
           onCompare={compareFromHistory}
+        />
+      )}
+
+      {active === "queries" && (
+        <QueriesTab
+          queries={savedQueries.queries}
+          loading={savedQueries.loading}
+          error={savedQueries.error}
+          onChanged={savedQueries.reload}
+          onRetry={savedQueries.reload}
         />
       )}
     </Page>

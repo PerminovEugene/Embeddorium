@@ -90,7 +90,7 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
             icon={<Plus size={12} />}
             onClick={onCreateNew}
           >
-            New
+            New provider
           </Button>
         }
       />
@@ -180,7 +180,7 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
                     onClick={() => onSelect(provider)}
                     aria-current={selected}
                     className={cx(
-                      "relative w-full border-b border-line/60 px-2.5 py-2 text-left",
+                      "relative w-full cursor-pointer border-b border-line/60 px-2.5 py-2 text-left",
                       "transition-colors duration-150",
                       selected
                         ? "bg-accent/10"
@@ -192,7 +192,7 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
                       aria-hidden
                       className={cx(
                         "absolute inset-y-0 left-0 w-0.5",
-                        selected ? "bg-accent" : "bg-transparent"
+                        selected ? "bg-accent/60" : "bg-transparent"
                       )}
                     />
                     <div className="flex items-center gap-1.5">
@@ -245,7 +245,7 @@ const FilterChip: React.FC<{
     onClick={onClick}
     aria-pressed={active}
     className={cx(
-      "rounded-xs border px-1.5 py-px text-[10px] transition-colors duration-150",
+      "cursor-pointer rounded-xs border px-1.5 py-px text-[10px] transition-colors duration-150",
       active
         ? "border-accent/40 bg-accent/10 text-accent"
         : "border-line text-ink-muted hover:border-line-strong hover:text-ink-dim"

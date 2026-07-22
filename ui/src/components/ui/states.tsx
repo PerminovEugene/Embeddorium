@@ -98,7 +98,7 @@ export const ErrorBanner: React.FC<{
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss error"
-        className="shrink-0 text-danger/70 transition-colors duration-150 hover:text-danger"
+        className="shrink-0 cursor-pointer text-danger/70 transition-colors duration-150 hover:text-danger"
       >
         ✕
       </button>

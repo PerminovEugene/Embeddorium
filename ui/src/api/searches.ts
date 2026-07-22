@@ -53,3 +53,13 @@ export async function fetchSearchSummaries(): Promise<SearchSummary[]> {
 export async function fetchSearch(id: string): Promise<SearchDetail> {
   return parse<SearchDetail>(await fetch(`${BASE}/${id}`));
 }
+
+// Delete one saved search from history. The reusable Search Query it
+// referenced is untouched — only this execution record is removed.
+export async function deleteSearch(id: string): Promise<void> {
+  const res = await fetch(`${BASE}/${id}`, { method: "DELETE" });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`Request failed (${res.status})${detail ? `: ${detail}` : ""}`);
+  }
+}

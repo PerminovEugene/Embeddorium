@@ -26,6 +26,9 @@
   /* Primary accent: retrieval, dense/vector stages, primary actions. */
   --color-accent: #22c7d6;
   --color-accent-bright: #51dce8;
+  /* Softened accent fill for focused/active elements — a translucent wash
+     instead of the full-strength cyan, which reads as too harsh as a block. */
+  --color-accent-active: color-mix(in oklab, var(--color-accent) 30%, transparent);
   /* Secondary accent: reranking, fusion, evaluation — later pipeline stages. */
   --color-secondary: #8b6cf6;
 

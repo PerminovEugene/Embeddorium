@@ -44,3 +44,18 @@ async def search_history_detail(
     if detail is None:
         raise HTTPException(status_code=404, detail="Unknown search")
     return detail
+
+
+@router.delete("/searches/{search_id}")
+async def delete_search_history(
+    search_id: uuid.UUID, store: SqlStore = Depends(get_sql_store)
+):
+    """Delete one persisted search execution from history.
+
+    Only the execution record is removed; the reusable Search Query it
+    referenced (if any) is untouched, since a query outlives any single run of
+    it.
+    """
+    if not store.searches.delete(search_id):
+        raise HTTPException(status_code=404, detail="Unknown search")
+    return {"status": "deleted"}

@@ -1,0 +1,297 @@
+import { useState } from "react";
+import { Library, Trash2, X } from "lucide-react";
+import {
+  SearchQuery,
+  createSearchQuery,
+  deleteSearchQuery,
+  updateSearchQuery,
+} from "../../api/evaluation";
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  ErrorBanner,
+  Field,
+  IconButton,
+  Panel,
+  PanelBody,
+  PanelHeader,
+  TextInput,
+  Textarea,
+} from "../ui";
+import type { Column } from "../ui";
+
+// Format an ISO datetime string for display; returns "—" for null/undefined.
+function formatDateTime(dt: string | null | undefined): string {
+  if (!dt) return "—";
+  return new Date(dt).toLocaleString();
+}
+
+interface QueriesTabProps {
+  queries: SearchQuery[];
+  loading: boolean;
+  error: string | null;
+  // Refresh the page-owned query list after a create/edit/delete.
+  onChanged: () => void;
+  onRetry: () => void;
+}
+
+/**
+ * The saved Search Query library: create, edit and delete reusable queries.
+ *
+ * A Search Query is an information need independent of any one execution, so
+ * the queries curated here are the same ones the Search form can pick from and
+ * the Evaluation builder reuses. The create form mirrors the home-page
+ * candidate inputs — a text area plus an optional label — so entering a query
+ * feels identical wherever it happens.
+ */
+const QueriesTab: React.FC<QueriesTabProps> = ({
+  queries,
+  loading,
+  error,
+  onChanged,
+  onRetry,
+}) => {
+  const [text, setText] = useState("");
+  const [label, setLabel] = useState("");
+  // The query currently being edited (its row values populate the form), or
+  // null when the form creates a new query.
+  const [editing, setEditing] = useState<SearchQuery | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [pendingDelete, setPendingDelete] = useState<SearchQuery | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const resetForm = () => {
+    setEditing(null);
+    setText("");
+    setLabel("");
+    setFormError(null);
+  };
+
+  const beginEdit = (query: SearchQuery) => {
+    setEditing(query);
+    setText(query.text);
+    setLabel(query.label ?? "");
+    setFormError(null);
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      const cleanLabel = label.trim() || null;
+      if (editing) {
+        await updateSearchQuery(editing.id, trimmed, cleanLabel);
+      } else {
+        await createSearchQuery(trimmed, cleanLabel);
+      }
+      resetForm();
+      onChanged();
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Failed to save query",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteSearchQuery(pendingDelete.id);
+      // Drop the form back to create mode if the query it was editing is gone.
+      if (editing?.id === pendingDelete.id) resetForm();
+      setPendingDelete(null);
+      onChanged();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Failed to delete query",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const columns: Column<SearchQuery>[] = [
+    {
+      key: "label",
+      header: "Label",
+      width: "14rem",
+      sortValue: (q) => q.label ?? "",
+      render: (q) =>
+        q.label ? (
+          <span className="block truncate font-medium text-ink" title={q.label}>
+            {q.label}
+          </span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
+    },
+    {
+      key: "text",
+      header: "Query",
+      sortValue: (q) => q.text,
+      render: (q) => (
+        <span className="block truncate text-ink" title={q.text}>
+          {q.text}
+        </span>
+      ),
+    },
+    {
+      key: "created",
+      header: "Created",
+      align: "right",
+      secondary: true,
+      sortValue: (q) => q.createdAt,
+      render: (q) => (
+        <span className="whitespace-nowrap">{formatDateTime(q.createdAt)}</span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "",
+      width: "3rem",
+      align: "right",
+      render: (q) => (
+        <IconButton
+          label="Delete query"
+          variant="danger"
+          size="sm"
+          icon={<Trash2 size={12} />}
+          onClick={(e) => {
+            e.stopPropagation();
+            setDeleteError(null);
+            setPendingDelete(q);
+          }}
+        />
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Panel>
+        <PanelHeader
+          title={editing ? "Edit query" : "New query"}
+          description={
+            editing
+              ? "Renaming or rewording a query never changes past search history."
+              : "Save an information need so you can reuse it across searches and evaluations."
+          }
+          actions={
+            editing ? (
+              <Button icon={<X size={12} />} onClick={resetForm}>
+                Cancel
+              </Button>
+            ) : undefined
+          }
+        />
+        <PanelBody>
+          <form onSubmit={submit} className="flex flex-col gap-3">
+            {formError && <ErrorBanner message={formError} />}
+            <Field label="Query text" htmlFor="query-text" required>
+              <Textarea
+                id="query-text"
+                rows={2}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Enter a query…"
+              />
+            </Field>
+            <Field
+              label="Label"
+              htmlFor="query-label"
+              description="Optional name shown instead of the text, e.g. “pricing questions”."
+            >
+              <TextInput
+                id="query-label"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="Optional label"
+              />
+            </Field>
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                variant="primary"
+                loading={saving}
+                disabled={!text.trim()}
+              >
+                {editing ? "Save changes" : "Add query"}
+              </Button>
+            </div>
+          </form>
+        </PanelBody>
+      </Panel>
+
+      {deleteError && <ErrorBanner message={deleteError} />}
+
+      <Panel>
+        <PanelHeader
+          title="Saved queries"
+          description={
+            queries.length > 0
+              ? `${queries.length} saved quer${queries.length === 1 ? "y" : "ies"}`
+              : undefined
+          }
+        />
+        <PanelBody padding="none">
+          <DataTable
+            columns={columns}
+            rows={queries}
+            getRowKey={(q) => q.id}
+            loading={loading}
+            error={error}
+            onRetry={onRetry}
+            onRowClick={beginEdit}
+            selectedKey={editing?.id ?? null}
+            initialSortKey="created"
+            initialSortDir="desc"
+            empty={
+              <EmptyState
+                icon={<Library size={18} />}
+                title="No saved queries yet"
+                description="Add a query above to start building a reusable library."
+              />
+            }
+          />
+        </PanelBody>
+      </Panel>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete query"
+        message={
+          pendingDelete ? (
+            <>
+              Delete the saved query{" "}
+              <span className="text-ink">
+                “{pendingDelete.label ?? pendingDelete.text}”
+              </span>
+              ? Past search history keeps its own text snapshot and is
+              unaffected.
+            </>
+          ) : (
+            ""
+          )
+        }
+        confirmLabel="Delete"
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </div>
+  );
+};
+
+export default QueriesTab;

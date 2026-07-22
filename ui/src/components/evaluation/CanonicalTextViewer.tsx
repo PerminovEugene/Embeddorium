@@ -234,7 +234,7 @@ const CanonicalTextViewer: React.FC<Props> = ({
                 key={grade}
                 type="button"
                 onClick={() => confirm(grade)}
-                className="cursor-pointer rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-app transition-colors hover:bg-accent"
+                className="cursor-pointer rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/25"
               >
                 {GRADE_LABELS[grade]}
               </button>

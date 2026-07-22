@@ -75,7 +75,7 @@ function DocumentStatusBadge({ status }: { status: string }) {
     dot = "bg-danger";
   } else if (status === "chunking" || status === "embedding") {
     pill = "bg-accent/10 text-accent border-accent/30";
-    dot = "bg-accent";
+    dot = "bg-accent/60";
   } else {
     pill = "bg-surface-raised text-ink-dim border-line";
     dot = "bg-ink-muted";
@@ -247,7 +247,7 @@ const PipelineRunsPage = () => {
         >
           <div
             key={pollCycle}
-            className="h-full rounded-full bg-accent"
+            className="h-full rounded-full bg-accent/60"
             style={{
               animation: `emd-poll-progress ${POLL_INTERVAL_MS}ms linear forwards`,
             }}

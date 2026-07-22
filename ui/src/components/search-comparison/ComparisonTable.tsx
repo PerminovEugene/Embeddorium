@@ -80,7 +80,7 @@ function ChunkTextCell({ text }: { text: string }) {
       type="button"
       onClick={() => setExpanded((v) => !v)}
       title={expanded ? "Click to collapse" : "Click to expand"}
-      className={`block w-full whitespace-pre-wrap text-left text-xs leading-5 text-ink/90 ${
+      className={`block w-full cursor-pointer whitespace-pre-wrap text-left text-xs leading-5 text-ink/90 ${
         expanded ? "" : "line-clamp-3"
       }`}
     >

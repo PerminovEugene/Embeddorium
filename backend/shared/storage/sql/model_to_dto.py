@@ -24,6 +24,7 @@ from backend.shared.models import (
     Search,
     SearchQuery,
     SourceFetch,
+    VariableGroup,
     WebDataset,
 )
 from backend.shared.storage.sql.models.pipeline_document import PipelineDocumentORM
@@ -36,6 +37,7 @@ from backend.shared.storage.sql.models.pipeline_run import PipelineRunORM
 from backend.shared.storage.sql.models.provider import ProviderORM
 from backend.shared.storage.sql.models.search import SearchORM
 from backend.shared.storage.sql.models.search_query import SearchQueryORM
+from backend.shared.storage.sql.models.variable_group import VariableGroupORM
 from backend.shared.storage.sql.models.evaluation import (
     EvaluationCaseORM,
     EvaluationRunORM,
@@ -195,6 +197,16 @@ def _to_search_query(orm: SearchQueryORM) -> SearchQuery:
         text=orm.text,
         label=orm.label,
         is_saved=orm.is_saved,
+        created_at=orm.created_at,
+        updated_at=orm.updated_at,
+    )
+
+
+def _to_variable_group(orm: VariableGroupORM) -> VariableGroup:
+    return VariableGroup(
+        id=orm.id,
+        name=orm.name,
+        values=list(orm.values or []),
         created_at=orm.created_at,
         updated_at=orm.updated_at,
     )

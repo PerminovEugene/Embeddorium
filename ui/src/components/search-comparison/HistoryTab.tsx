@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
-import { History, GitCompare } from "lucide-react";
-import { SearchSummary } from "../../api/searches";
+import { History, GitCompare, Trash2 } from "lucide-react";
+import { SearchSummary, deleteSearch } from "../../api/searches";
 import { useSearchDetails } from "../../hooks/useSavedSearches";
 import {
   Badge,
   Button,
+  ConfirmDialog,
   DataTable,
   EmptyState,
   ErrorBanner,
+  IconButton,
   LoadingState,
   Panel,
   PanelBody,
@@ -113,6 +115,10 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
   onCompare,
 }) => {
   const [activeId, setActiveId] = useState<string | null>(null);
+  // The search queued for deletion, awaiting confirmation.
+  const [pendingDelete, setPendingDelete] = useState<SearchSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // Stable identity so the details effect only re-runs when the row changes.
   const activeIds = useMemo(() => (activeId ? [activeId] : []), [activeId]);
   const {
@@ -125,9 +131,56 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
   const detail = activeId ? details[activeId] : undefined;
   const hits = useMemo(() => (detail ? flattenHits([detail]) : []), [detail]);
 
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteSearch(pendingDelete.id);
+      // Clear the open detail if it was the row just removed, then refresh the
+      // page-owned list so the deleted row disappears everywhere.
+      if (activeId === pendingDelete.id) setActiveId(null);
+      setPendingDelete(null);
+      onRetry();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Failed to delete search",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Built with a delete action appended; the render closes over the local
+  // delete handler, so the column list lives inside the component.
+  const columns: Column<SearchSummary>[] = [
+    ...COLUMNS,
+    {
+      key: "actions",
+      header: "",
+      width: "3rem",
+      align: "right",
+      render: (s) => (
+        <IconButton
+          label="Delete search"
+          variant="danger"
+          size="sm"
+          icon={<Trash2 size={12} />}
+          onClick={(e) => {
+            // Stop the row's own click from toggling selection.
+            e.stopPropagation();
+            setDeleteError(null);
+            setPendingDelete(s);
+          }}
+        />
+      ),
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-3">
       {detailError && <ErrorBanner message={detailError} />}
+      {deleteError && <ErrorBanner message={deleteError} />}
 
       <Panel>
         <PanelHeader
@@ -140,7 +193,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
         />
         <PanelBody padding="none">
           <DataTable
-            columns={COLUMNS}
+            columns={columns}
             rows={summaries}
             getRowKey={(s) => s.id}
             loading={loading}
@@ -186,6 +239,26 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
           )}
         </Panel>
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete search"
+        message={
+          pendingDelete ? (
+            <>
+              Delete the saved search for{" "}
+              <span className="text-ink">“{pendingDelete.inputText}”</span>? Its
+              stored results are removed; the reusable query is kept.
+            </>
+          ) : (
+            ""
+          )
+        }
+        confirmLabel="Delete"
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 };

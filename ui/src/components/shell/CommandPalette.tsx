@@ -212,7 +212,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     onMouseEnter={() => setActive(index)}
                     onClick={() => run(command)}
                     className={cx(
-                      "flex w-full items-center gap-2 px-3 py-1.5 text-left",
+                      "flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left",
                       "transition-colors duration-150",
                       index === active ? "bg-accent/10" : "hover:bg-surface-raised"
                     )}

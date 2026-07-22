@@ -97,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       aria-hidden
                       className={cx(
                         "absolute top-1 bottom-1 -left-2 w-0.5 rounded-r",
-                        isActive ? "bg-accent" : "bg-transparent"
+                        isActive ? "bg-accent/60" : "bg-transparent"
                       )}
                     />
                     <Icon

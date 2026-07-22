@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { RunFormValues, useEvaluationRuns } from "../hooks/useEvaluationRuns";
 import Card from "../components/common/Card";
-import { Button, ErrorBanner, Page } from "../components/ui";
+import { Button, ConfirmDialog, ErrorBanner, Page } from "../components/ui";
 import CorpusStateBadge from "../components/evaluation/CorpusStateBadge";
 import RunResultsView from "../components/evaluation/RunResultsView";
 
@@ -26,6 +26,8 @@ const EvaluationRunsPage = () => {
   // Pipeline selection is a multi-select of checkboxes rather than a form
   // field, so it is kept beside the form rather than inside it.
   const [selectedPipelineIds, setSelectedPipelineIds] = useState<string[]>([]);
+  // Id of the run awaiting a delete confirmation, if any.
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const { register, handleSubmit, watch } = useForm<RunFormValues>({
     defaultValues: { searchMethod: "semantic", topK: 10, minCoverage: 0.5 },
@@ -182,7 +184,7 @@ const EvaluationRunsPage = () => {
             <button
               type="submit"
               disabled={!canRun}
-              className="cursor-pointer rounded-xl bg-accent px-4 py-2.5 font-semibold text-surface-app shadow-md transition-all hover:shadow-lg active:scale-[0.98] disabled:opacity-50"
+              className="cursor-pointer rounded-xl border border-accent/40 bg-accent/15 px-4 py-2.5 font-semibold text-accent shadow-md transition-all hover:bg-accent/25 hover:shadow-lg active:scale-[0.98] disabled:opacity-50"
             >
               {busy ? "Running…" : "Run evaluation"}
             </button>
@@ -218,22 +220,14 @@ const EvaluationRunsPage = () => {
                         type="button"
                         disabled={busy}
                         onClick={() => void open(run.id)}
-                        className="cursor-pointer rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-surface-app hover:bg-accent disabled:opacity-50"
+                        className="cursor-pointer rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
                       >
                         View results
                       </button>
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              "Delete this evaluation run and its results?",
-                            )
-                          ) {
-                            void remove(run.id);
-                          }
-                        }}
+                        onClick={() => setPendingDeleteId(run.id)}
                         className="cursor-pointer rounded-lg border border-danger/40 px-3 py-1.5 text-xs text-danger hover:bg-danger/10 disabled:opacity-50"
                       >
                         Delete
@@ -248,6 +242,20 @@ const EvaluationRunsPage = () => {
           {openRun && <RunResultsView run={openRun} />}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteId !== null}
+        title="Delete evaluation run"
+        message="Delete this evaluation run and its results? This cannot be undone."
+        confirmLabel="Delete"
+        busy={busy}
+        onConfirm={() => {
+          const id = pendingDeleteId;
+          setPendingDeleteId(null);
+          if (id) void remove(id);
+        }}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </Page>
   );
 };

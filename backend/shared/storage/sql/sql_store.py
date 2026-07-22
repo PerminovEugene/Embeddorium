@@ -31,6 +31,9 @@ from backend.shared.storage.sql.repositories.search_repo import SearchRepository
 from backend.shared.storage.sql.repositories.source_fetch_repo import (
     SourceFetchRepository,
 )
+from backend.shared.storage.sql.repositories.variable_group_repo import (
+    VariableGroupRepository,
+)
 from backend.shared.storage.sql.unit_of_work import UnitOfWork
 
 
@@ -58,6 +61,7 @@ class SqlStore:
         self.providers = ProviderRepository(self.engine)
         self.search_queries = SearchQueryRepository(self.engine)
         self.searches = SearchRepository(self.engine)
+        self.variable_groups = VariableGroupRepository(self.engine)
         self.evaluation = EvaluationRepository(self.engine)
 
     def unit_of_work(self) -> UnitOfWork:

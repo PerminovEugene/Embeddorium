@@ -1,0 +1,111 @@
+"""Tests for the ``/variable-groups`` CRUD endpoints.
+
+Uses FastAPI's TestClient against the real router (no live DB): the shared
+``SqlStore`` is supplied via a ``get_sql_store`` dependency override so every
+handler receives a MagicMock store.
+"""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import contextmanager
+from unittest.mock import MagicMock
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.server.dependencies import get_sql_store
+from backend.server.variable_groups.router import router
+from backend.shared.models import VariableGroup
+
+_app = FastAPI()
+_app.include_router(router)
+client = TestClient(_app)
+
+
+@contextmanager
+def _override_store(store: MagicMock):
+    _app.dependency_overrides[get_sql_store] = lambda: store
+    try:
+        yield
+    finally:
+        _app.dependency_overrides.pop(get_sql_store, None)
+
+
+_GROUP_ID = uuid.uuid4()
+
+
+def _make_group() -> VariableGroup:
+    return VariableGroup(id=_GROUP_ID, name="book reviews", values=["good", "bad"])
+
+
+def test_list_variable_groups_returns_camelcase():
+    store = MagicMock()
+    store.variable_groups.list_recent.return_value = [_make_group()]
+    with _override_store(store):
+        res = client.get("/variable-groups")
+
+    assert res.status_code == 200
+    [item] = res.json()
+    assert item["id"] == str(_GROUP_ID)
+    assert item["name"] == "book reviews"
+    assert item["values"] == ["good", "bad"]
+
+
+def test_create_variable_group_persists_values():
+    store = MagicMock()
+    store.variable_groups.create.side_effect = lambda g: g.model_copy(
+        update={"id": _GROUP_ID}
+    )
+    with _override_store(store):
+        res = client.post(
+            "/variable-groups",
+            json={"name": "book reviews", "values": ["good", "bad"]},
+        )
+
+    assert res.status_code == 200
+    assert res.json()["values"] == ["good", "bad"]
+    created = store.variable_groups.create.call_args.args[0]
+    assert created.name == "book reviews"
+    assert created.values == ["good", "bad"]
+
+
+def test_create_rejects_blank_name():
+    store = MagicMock()
+    with _override_store(store):
+        res = client.post("/variable-groups", json={"name": "  ", "values": []})
+
+    assert res.status_code == 400
+    store.variable_groups.create.assert_not_called()
+
+
+def test_update_unknown_group_returns_404():
+    store = MagicMock()
+    store.variable_groups.update.return_value = None
+    with _override_store(store):
+        res = client.put(
+            f"/variable-groups/{uuid.uuid4()}",
+            json={"name": "x", "values": []},
+        )
+
+    assert res.status_code == 404
+
+
+def test_delete_variable_group():
+    store = MagicMock()
+    store.variable_groups.delete.return_value = True
+    with _override_store(store):
+        res = client.delete(f"/variable-groups/{_GROUP_ID}")
+
+    assert res.status_code == 200
+    assert res.json() == {"status": "deleted"}
+    store.variable_groups.delete.assert_called_once_with(_GROUP_ID)
+
+
+def test_delete_unknown_group_returns_404():
+    store = MagicMock()
+    store.variable_groups.delete.return_value = False
+    with _override_store(store):
+        res = client.delete(f"/variable-groups/{uuid.uuid4()}")
+
+    assert res.status_code == 404

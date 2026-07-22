@@ -86,39 +86,43 @@ export function useEvaluationSets() {
   );
 
   /**
-   * Delete a set, re-asking with `force` when the service refuses because
-   * completed runs would be destroyed alongside it. That refusal is deliberate
-   * — losing run history should require a second, informed confirmation.
+   * Delete a set. The service refuses when completed runs would be destroyed
+   * alongside it; that refusal is surfaced as `needsForce` so the caller can
+   * ask for a second, informed confirmation before calling {@link forceRemove}.
+   * Losing run history should never happen on a single click.
    */
   const remove = useCallback(
-    async (set: EvaluationSet, confirmForce: (message: string) => boolean) => {
+    async (
+      set: EvaluationSet,
+    ): Promise<{ needsForce: boolean; message?: string }> => {
       setBusy(true);
       setError(null);
       try {
         await deleteEvaluationSet(set.id);
         setSets((prev) => prev.filter((s) => s.id !== set.id));
+        return { needsForce: false };
       } catch (err: unknown) {
         const message =
           err instanceof Error ? err.message : "Failed to delete the set";
-        if (message.includes("evaluation run") && confirmForce(message)) {
-          try {
-            await deleteEvaluationSet(set.id, true);
-            setSets((prev) => prev.filter((s) => s.id !== set.id));
-          } catch (forceErr: unknown) {
-            setError(
-              forceErr instanceof Error
-                ? forceErr.message
-                : "Failed to delete the set",
-            );
-          }
-        } else if (!message.includes("evaluation run")) {
-          setError(message);
+        if (message.includes("evaluation run")) {
+          return { needsForce: true, message };
         }
+        setError(message);
+        return { needsForce: false };
       } finally {
         setBusy(false);
       }
     },
     [],
+  );
+
+  const forceRemove = useCallback(
+    (set: EvaluationSet) =>
+      run(async () => {
+        await deleteEvaluationSet(set.id, true);
+        setSets((prev) => prev.filter((s) => s.id !== set.id));
+      }),
+    [run],
   );
 
   return {
@@ -130,5 +134,6 @@ export function useEvaluationSets() {
     create,
     duplicate,
     remove,
+    forceRemove,
   };
 }

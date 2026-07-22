@@ -9,8 +9,8 @@ type Size = "sm" | "md";
 const VARIANTS: Record<Variant, string> = {
   // Filled cyan with dark text — the only high-emphasis action per view.
   primary:
-    "bg-accent text-surface-app font-semibold hover:bg-accent-bright " +
-    "disabled:bg-accent/40 disabled:text-surface-app/60",
+    "border border-accent/40 bg-accent/15 text-accent font-semibold hover:bg-accent/25 " +
+    "disabled:border-accent/20 disabled:bg-accent/10 disabled:text-accent/50",
   secondary:
     "border border-line bg-surface-raised text-ink hover:border-line-strong " +
     "hover:bg-surface-raised/70 disabled:text-ink-muted",
@@ -56,7 +56,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       aria-busy={loading || undefined}
       className={cx(
         "inline-flex items-center justify-center rounded-sm whitespace-nowrap",
-        "transition-colors duration-150 disabled:cursor-not-allowed",
+        "cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed",
         SIZES[size],
         VARIANTS[variant],
         className
@@ -99,7 +99,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
     title={label}
     className={cx(
       "inline-flex shrink-0 items-center justify-center rounded-sm",
-      "transition-colors duration-150 disabled:cursor-not-allowed",
+      "cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed",
       size === "sm" ? "h-6 w-6" : "h-7 w-7",
       VARIANTS[variant],
       className

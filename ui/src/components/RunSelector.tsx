@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { controlClass } from "./ui";
+import { RefreshCw } from "lucide-react";
+import { controlClass, IconButton } from "./ui";
 import { useFormContext } from "./FormContext";
 import { SERVER_URL } from "./consts";
 import { PipelineRun } from "./types";
@@ -126,20 +127,12 @@ const RunSelector: React.FC = () => {
             </option>
           ))}
         </select>
-        <button
-          type="button"
+        <IconButton
+          variant="secondary"
           onClick={loadRuns}
-          title="Refresh pipeline runs"
-          style={{
-            padding: "0.5rem 0.75rem",
-            border: "1px solid #d1d5db",
-            borderRadius: "0.375rem",
-            background: "white",
-            cursor: "pointer",
-          }}
-        >
-          ↻
-        </button>
+          label="Refresh pipeline runs"
+          icon={<RefreshCw size={14} className={loading ? "animate-spin" : undefined} />}
+        />
       </div>
       {error && <span className="text-danger text-sm mt-1">{error}</span>}
       {selectedRun && (

@@ -69,7 +69,7 @@ export const CodeValue: React.FC<CodeValueProps> = ({
           type="button"
           onClick={copy}
           aria-label={copied ? "Copied" : `Copy ${text}`}
-          className="shrink-0 rounded-xs p-0.5 text-ink-muted transition-colors duration-150 hover:text-accent"
+          className="shrink-0 cursor-pointer rounded-xs p-0.5 text-ink-muted transition-colors duration-150 hover:text-accent"
         >
           {copied ? (
             <Check aria-hidden size={11} className="text-ok" />

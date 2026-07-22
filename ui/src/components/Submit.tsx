@@ -43,11 +43,23 @@ const SubmitButton = () => {
     state.sourceInputs
       .map((input) =>
         state.sourceVariableGroups.length
-          ? state.sourceVariableGroups.map((group) => ({
+          ? // With variable groups the row expands into one execution per group,
+            // each with different substituted text — so saved-query identity
+            // (which is about a single query text) is not carried here.
+            state.sourceVariableGroups.map((group) => ({
               id: input.id + inputIdGroupSeparator + group.id,
               text: substituteVariables(input.text, group.variables),
             }))
-          : { id: input.id, text: input.text }
+          : {
+              id: input.id,
+              text: input.text,
+              // Bind the execution to an existing saved query, or ask the
+              // server to save this new query — DB-search mode only.
+              ...(input.queryId ? { queryId: input.queryId } : {}),
+              ...(input.saveQuery
+                ? { saveQuery: true, queryLabel: input.queryLabel ?? null }
+                : {}),
+            }
       )
       .flat();
 

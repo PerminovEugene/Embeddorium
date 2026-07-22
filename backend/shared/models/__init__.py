@@ -38,6 +38,7 @@ from backend.shared.models.provider import (
 )
 from backend.shared.models.search import Search
 from backend.shared.models.search_query import SearchQuery
+from backend.shared.models.variable_group import VariableGroup
 from backend.shared.models.evaluation import (
     GRADE_LABELS,
     CorpusState,
@@ -88,6 +89,7 @@ __all__ = [
     "ModelType",
     "Search",
     "SearchQuery",
+    "VariableGroup",
     "EvaluationSet",
     "EvaluationCase",
     "RelevanceJudgment",

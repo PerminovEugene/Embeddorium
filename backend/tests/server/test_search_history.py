@@ -113,3 +113,25 @@ def test_get_unknown_search_returns_404():
         res = client.get(f"/searches/{uuid.uuid4()}")
 
     assert res.status_code == 404
+
+
+def test_delete_search_removes_execution():
+    """DELETE /searches/{id} deletes the execution and reports success."""
+    store = _mock_store(_make_search())
+    store.searches.delete.return_value = True
+    with _override_store(store):
+        res = client.delete(f"/searches/{_SEARCH_ID}")
+
+    assert res.status_code == 200
+    assert res.json() == {"status": "deleted"}
+    store.searches.delete.assert_called_once_with(_SEARCH_ID)
+
+
+def test_delete_unknown_search_returns_404():
+    """DELETE /searches/{id} 404s when nothing was deleted."""
+    store = _mock_store(None)
+    store.searches.delete.return_value = False
+    with _override_store(store):
+        res = client.delete(f"/searches/{uuid.uuid4()}")
+
+    assert res.status_code == 404

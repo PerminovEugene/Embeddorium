@@ -139,7 +139,7 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
                 }}
                 className={cx(
                   "flex w-full items-center gap-2 px-2.5 py-1 text-left text-[12px]",
-                  "transition-colors duration-150 disabled:cursor-not-allowed",
+                  "cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed",
                   "disabled:text-ink-muted/50",
                   item.destructive
                     ? "text-danger hover:bg-danger/10"

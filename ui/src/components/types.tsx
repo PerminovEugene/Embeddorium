@@ -13,6 +13,15 @@ export interface VariableGroup {
 export interface Input {
   text: string;
   id: string;
+  // DB-search mode only. When this query row is bound to a saved Search Query,
+  // its id — so the execution references the query's identity. Cleared the
+  // moment the text is edited, at which point the row is a new ad-hoc query.
+  queryId?: string | null;
+  // DB-search mode only. Persist this row's text as a reusable Search Query
+  // when the search runs (only meaningful for a new, unbound query).
+  saveQuery?: boolean;
+  // Optional label to save the new query under (used with saveQuery).
+  queryLabel?: string | null;
 }
 
 export interface ValidationErrors {

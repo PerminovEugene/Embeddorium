@@ -69,7 +69,7 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
                   e.stopPropagation();
                   onLaunch(p);
                 }}
-                className="px-3 py-1.5 rounded-md bg-accent text-surface-app text-sm font-semibold hover:bg-accent transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-md border border-accent/40 bg-accent/15 text-accent text-sm font-semibold hover:bg-accent/25 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {busy ? "…" : launchLabel}
               </button>

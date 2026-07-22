@@ -20,7 +20,7 @@ const SimilaritySelector: React.FC = () => {
           <label
             key={id}
             id={id}
-            className="flex items-center gap-2 text-sm text-ink"
+            className="flex items-center gap-2 text-sm text-ink cursor-pointer"
           >
             <input
               type="checkbox"

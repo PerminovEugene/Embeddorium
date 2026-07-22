@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { EvaluationSet } from "../api/evaluation";
@@ -10,6 +10,7 @@ import { ListChecks } from "lucide-react";
 import {
   Badge,
   Button,
+  ConfirmDialog,
   EmptyState,
   ErrorBanner,
   Field,
@@ -30,8 +31,26 @@ import CorpusStateBadge from "../components/evaluation/CorpusStateBadge";
 // A set is bound to its Dataset here, once, before any annotation happens —
 // which is why the annotation workspace never asks for a Dataset per query.
 const EvaluationPage = () => {
-  const { sets, datasets, loading, busy, error, create, duplicate, remove } =
-    useEvaluationSets();
+  const {
+    sets,
+    datasets,
+    loading,
+    busy,
+    error,
+    create,
+    duplicate,
+    remove,
+    forceRemove,
+  } = useEvaluationSets();
+
+  // Set awaiting the first delete confirmation.
+  const [pendingDelete, setPendingDelete] = useState<EvaluationSet | null>(null);
+  // Set and service message awaiting the second, forced confirmation — shown
+  // only when deleting would also destroy completed runs.
+  const [forcePrompt, setForcePrompt] = useState<{
+    set: EvaluationSet;
+    message: string;
+  } | null>(null);
 
   const { register, handleSubmit, reset, setValue } =
     useForm<NewEvaluationSetValues>({
@@ -48,13 +67,23 @@ const EvaluationPage = () => {
     reset({ name: "", datasetId: values.datasetId, description: "" });
   };
 
-  const handleDelete = (set: EvaluationSet) => {
-    if (!window.confirm(`Delete evaluation set "${set.name}"?`)) return;
-    // The service refuses when completed runs exist, since deleting the set
-    // destroys their results too; that warrants a second, informed confirmation.
-    void remove(set, (message) =>
-      window.confirm(`${message}\n\nDelete the set and its runs anyway?`),
-    );
+  // Delete confirmed: attempt it, and escalate to a forced confirmation when the
+  // service refuses because completed runs would be destroyed alongside the set.
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    const set = pendingDelete;
+    setPendingDelete(null);
+    const result = await remove(set);
+    if (result.needsForce && result.message) {
+      setForcePrompt({ set, message: result.message });
+    }
+  };
+
+  const confirmForce = () => {
+    if (!forcePrompt) return;
+    const { set } = forcePrompt;
+    setForcePrompt(null);
+    void forceRemove(set);
   };
 
   return (
@@ -156,7 +185,7 @@ const EvaluationPage = () => {
                       size="sm"
                       variant="danger"
                       disabled={busy}
-                      onClick={() => handleDelete(set)}
+                      onClick={() => setPendingDelete(set)}
                     >
                       Delete
                     </Button>
@@ -223,6 +252,39 @@ const EvaluationPage = () => {
           </PanelBody>
         </Panel>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Delete evaluation set"
+        message={
+          <>
+            Delete evaluation set{" "}
+            <span className="font-mono text-ink">{pendingDelete?.name}</span>?
+            This cannot be undone.
+          </>
+        }
+        confirmLabel="Delete"
+        busy={busy}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+
+      <ConfirmDialog
+        open={forcePrompt !== null}
+        title="Delete set and its runs"
+        message={
+          <>
+            {forcePrompt?.message}
+            <br />
+            <br />
+            Delete the set and its runs anyway?
+          </>
+        }
+        confirmLabel="Delete everything"
+        busy={busy}
+        onConfirm={confirmForce}
+        onCancel={() => setForcePrompt(null)}
+      />
     </Page>
   );
 };

@@ -41,7 +41,7 @@ function ScrollableList<T>({
               onClick={() => onSelect?.(item)}
               className={`w-full text-left px-3 py-2 rounded-md transition-colors cursor-pointer ${
                 isSelected
-                  ? "bg-accent text-surface-app"
+                  ? "bg-accent-active text-ink"
                   : "text-ink hover:bg-accent/20"
               }`}
             >

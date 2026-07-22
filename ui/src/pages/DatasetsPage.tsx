@@ -14,12 +14,17 @@ import { Plus } from "lucide-react";
 import {
   Badge,
   Button,
+  ConfirmDialog,
   ErrorBanner,
   Page,
   Panel,
   PanelBody,
   PanelHeader,
+  Tabs,
 } from "../components/ui";
+
+// Right-hand workspace tabs: dataset source config vs. the preparation workflow.
+type DatasetTab = "config" | "preparation";
 
 const DatasetsPage = () => {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -30,6 +35,9 @@ const DatasetsPage = () => {
   const [error, setError] = useState<string | null>(null);
   // null selection === "create new".
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<DatasetTab>("config");
+  // When set, a delete confirmation is pending for the selected dataset.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -79,7 +87,15 @@ const DatasetsPage = () => {
     [datasets, selectedId],
   );
 
-  const handleCreateNew = () => setSelectedId(null);
+  const handleCreateNew = () => {
+    setSelectedId(null);
+    // Preparation only applies to an existing dataset, so fall back to config.
+    setActiveTab("config");
+  };
+
+  // Preparation is meaningless without a saved dataset; pin to config until one
+  // is selected.
+  const effectiveTab: DatasetTab = selectedDataset ? activeTab : "config";
 
   const handleSubmit = async (values: DatasetFormValues) => {
     if (selectedDataset) return;
@@ -100,7 +116,7 @@ const DatasetsPage = () => {
 
   const handleDelete = async () => {
     if (!selectedDataset) return;
-    if (!window.confirm(`Delete dataset "${selectedDataset.name}"?`)) return;
+    setConfirmingDelete(false);
     setSubmitting(true);
     setError(null);
     try {
@@ -126,15 +142,6 @@ const DatasetsPage = () => {
           </Badge>
         )
       }
-      actions={
-        <Button
-          variant={selectedId === null ? "primary" : "secondary"}
-          icon={<Plus size={12} />}
-          onClick={handleCreateNew}
-        >
-          New dataset
-        </Button>
-      }
     >
       <div className="flex flex-col gap-3">
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
@@ -142,7 +149,20 @@ const DatasetsPage = () => {
         <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[18rem_1fr] xl:grid-cols-[20rem_1fr]">
           {/* Left: dataset registry. */}
           <Panel className="lg:sticky lg:top-0">
-            <PanelHeader title="Registry" description={`${datasets.length} configured`} />
+            <PanelHeader
+              title="Registry"
+              description={`${datasets.length} configured`}
+              actions={
+                <Button
+                  size="sm"
+                  variant={selectedId === null ? "primary" : "secondary"}
+                  icon={<Plus size={12} />}
+                  onClick={handleCreateNew}
+                >
+                  New dataset
+                </Button>
+              }
+            />
             <PanelBody padding="none">
               <DatasetList
                 datasets={datasets}
@@ -153,35 +173,35 @@ const DatasetsPage = () => {
             </PanelBody>
           </Panel>
 
-          {/* Right: form prefilled by the selection, or empty for "create new",
-              plus the preparation workflow for an existing dataset. */}
-          <div className="flex min-w-0 flex-col gap-3">
+          {/* Right: configuration and preparation split into tabs. Preparation
+              is only reachable once a dataset exists to prepare. */}
+          <div className="flex min-w-0 flex-col">
             <Panel>
               <PanelHeader
                 title={selectedDataset ? selectedDataset.name : "New dataset"}
                 description={
-                  selectedDataset
-                    ? "Source configuration for this dataset."
-                    : "Register a new local or web source."
+                  effectiveTab === "preparation"
+                    ? "Parse and chunk this dataset into an indexable corpus."
+                    : selectedDataset
+                      ? "Source configuration for this dataset."
+                      : "Register a new local or web source."
                 }
               />
+              <Tabs
+                className="gap-1 px-4 py-2"
+                activeId={effectiveTab}
+                onChange={(id) => setActiveTab(id as DatasetTab)}
+                tabs={[
+                  { id: "config", label: "Configuration" },
+                  {
+                    id: "preparation",
+                    label: "Preparation",
+                    disabled: !selectedDataset,
+                  },
+                ]}
+              />
               <PanelBody>
-                <DatasetForm
-                  dataset={selectedDataset}
-                  onSubmit={handleSubmit}
-                  onDelete={handleDelete}
-                  submitting={submitting}
-                />
-              </PanelBody>
-            </Panel>
-
-            {selectedDataset && (
-              <Panel>
-                <PanelHeader
-                  title="Preparation"
-                  description="Parse and chunk this dataset into an indexable corpus."
-                />
-                <PanelBody>
+                {effectiveTab === "preparation" && selectedDataset ? (
                   <DatasetPreparationPanel
                     // Remount on selection change so the panel reloads its
                     // config instead of briefly showing the previous dataset's
@@ -191,12 +211,35 @@ const DatasetsPage = () => {
                     actorConfigs={actorConfigs}
                     onDatasetChange={handleDatasetChange}
                   />
-                </PanelBody>
-              </Panel>
-            )}
+                ) : (
+                  <DatasetForm
+                    dataset={selectedDataset}
+                    onSubmit={handleSubmit}
+                    onDelete={() => setConfirmingDelete(true)}
+                    submitting={submitting}
+                  />
+                )}
+              </PanelBody>
+            </Panel>
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="Delete dataset"
+        message={
+          <>
+            Delete{" "}
+            <span className="font-mono text-ink">{selectedDataset?.name}</span>?
+            This cannot be undone.
+          </>
+        }
+        confirmLabel="Delete"
+        busy={submitting}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmingDelete(false)}
+      />
     </Page>
   );
 };

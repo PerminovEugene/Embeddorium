@@ -79,7 +79,7 @@ export const Tabs: React.FC<TabsProps> = ({
             className={cx(
               "-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-1.5",
               "text-[12px] transition-colors duration-150",
-              "disabled:cursor-not-allowed disabled:text-ink-muted/50",
+              "cursor-pointer disabled:cursor-not-allowed disabled:text-ink-muted/50",
               active
                 ? "border-accent text-ink"
                 : "border-transparent text-ink-dim hover:text-ink"
