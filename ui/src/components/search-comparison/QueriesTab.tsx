@@ -234,8 +234,6 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
         </PanelBody>
       </Panel>
 
-      {deleteError && <ErrorBanner message={deleteError} />}
-
       <Panel>
         <PanelHeader
           title="Saved queries"
@@ -276,10 +274,9 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
             <>
               Delete the saved query{" "}
               <span className="text-ink">
-                “{pendingDelete.label ?? pendingDelete.text}”
-              </span>
-              ? Past search history keeps its own text snapshot and is
-              unaffected.
+                “{pendingDelete.label ?? pendingDelete.text}”?
+              </span>{" "}
+              Past search history keeps its own text snapshot and is unaffected.
             </>
           ) : (
             ""
@@ -287,8 +284,12 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
         }
         confirmLabel="Delete"
         busy={deleting}
+        error={deleteError}
         onConfirm={confirmDelete}
-        onCancel={() => setPendingDelete(null)}
+        onCancel={() => {
+          setPendingDelete(null);
+          setDeleteError(null);
+        }}
       />
     </div>
   );

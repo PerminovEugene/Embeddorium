@@ -1,5 +1,6 @@
 import React from "react";
 import { Button } from "./Button";
+import { ErrorBanner } from "./states";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -10,6 +11,10 @@ interface ConfirmDialogProps {
   // Styles the confirm action as destructive.
   destructive?: boolean;
   busy?: boolean;
+  // A failed confirm attempt (e.g. a server rejection). Rendered inline so the
+  // reason stays visible with the dialog still open, letting the user retry or
+  // cancel once they understand what blocked the action.
+  error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -27,6 +32,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   confirmLabel = "Confirm",
   destructive = true,
   busy = false,
+  error = null,
   onConfirm,
   onCancel,
 }) => {
@@ -93,8 +99,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         >
           {title}
         </h2>
-        <div id="confirm-message" className="px-3 py-3 text-[12px] text-ink-dim">
+        <div
+          id="confirm-message"
+          className="flex flex-col gap-2 px-3 py-3 text-[12px] text-ink-dim"
+        >
           {message}
+          {error && <ErrorBanner message={error} />}
         </div>
         <div className="flex justify-end gap-1.5 border-t border-line px-3 py-2">
           <Button onClick={onCancel} disabled={busy}>
