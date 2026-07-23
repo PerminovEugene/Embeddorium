@@ -4,7 +4,8 @@ pg_textsearch's ``bm25`` index / ``<@>`` operator isn't available against a
 plain in-memory DB, so rather than execute the SQL we intercept the ``Session``
 the repository opens and capture the raw statement + bound parameters it would
 run. That's enough to prove the ``pipeline_id`` scoping is compiled into the
-query (joining ``crawl_targets``) and always *bound*, never string-formatted.
+query (filtering ``document_chunks.pipeline_id``) and always *bound*, never
+string-formatted.
 """
 
 from __future__ import annotations
@@ -71,9 +72,10 @@ def test_search_bm25_with_pipeline_scopes_to_run(monkeypatch):
 
     assert result == []
     sql = str(session.statement)
-    # Scoped to the run's chunks via the crawl_targets join.
-    assert "crawl_targets" in sql
-    assert "ct.document_id = dc.document_id" in sql
+    # Scoped to the run's chunks via the chunk's own pipeline_id column
+    # (migration 033), not the legacy crawl_targets join.
+    assert "crawl_targets" not in sql
+    assert "pipeline_id = CAST(:pipeline_id AS uuid)" in sql
     # pipeline_id is bound (and cast), never interpolated into the SQL.
     assert str(pipeline_id) not in sql
     assert session.params["pipeline_id"] == str(pipeline_id)

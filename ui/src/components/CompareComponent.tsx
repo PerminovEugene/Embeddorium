@@ -28,17 +28,17 @@ const CompareComponent = () => {
           title={isDb ? "Source" : "Sources"}
           description={
             isDb
-              ? "The indexed collection to query, and the run that supplies its embedding model."
+              ? "Whether to query an indexed collection or compare hand-written inputs."
               : "The provider supplying the embedding model, plus the inputs to compare."
           }
         />
         <PanelBody>
-          {/* Source mode first, then the source of the embedding model: in
-              manual mode the provider supplies it; in DB mode the selected
-              pipeline run does. */}
-          <div className="mb-3 flex flex-row flex-wrap gap-3">
+          {/* Source mode first. In manual mode the provider supplies the
+              embedding model and sits on its own line below; in DB mode the
+              pipeline run supplies it and lives in the Search parameters panel. */}
+          <div className="mb-3 flex flex-col gap-3">
             <SourceModeSelector />
-            {isDb ? <RunSelector /> : <ProviderSelector />}
+            {!isDb && <ProviderSelector />}
           </div>
 
           {/* In manual mode the source variables + inputs live in this same
@@ -59,10 +59,13 @@ const CompareComponent = () => {
         <Panel>
           <PanelHeader
             title="Search parameters"
-            description="Retrieval method, result count and optional reranking."
+            description="The pipeline run to query, retrieval method, result count and optional reranking."
           />
           <PanelBody>
-            <SearchParamsSection />
+            <div className="flex flex-col gap-6">
+              <RunSelector />
+              <SearchParamsSection />
+            </div>
           </PanelBody>
         </Panel>
       )}

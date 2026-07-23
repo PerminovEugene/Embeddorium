@@ -212,15 +212,13 @@ class ChunkRepository:
         data, not SQL.
 
         When ``pipeline_id`` is given, the ranking is scoped to the chunks of
-        that pipeline run only, by joining ``document_chunks`` to
-        ``crawl_targets`` on ``document_id`` and filtering on
-        ``crawl_targets.pipeline_id`` — the same join
-        ``status_counts_for_pipeline`` uses to scope chunks to a run. This
-        mirrors how dense search is scoped to one run via Qdrant's
-        ``pipeline_run_id`` payload filter, so a run's BM25 half only ranks its
-        own chunks rather than every chunk ever written across all runs. When
-        omitted (the default), the search spans every chunk, preserving the
-        original all-runs behaviour for existing callers.
+        that pipeline run only, by filtering on ``document_chunks.pipeline_id``
+        (migration 033) — the same column ``status_counts_for_pipeline`` uses
+        to scope chunks to a run. This mirrors how dense search is scoped to one
+        run via Qdrant's ``pipeline_id`` payload filter, so a run's BM25 half
+        only ranks its own chunks rather than every chunk ever written across
+        all runs. When omitted (the default), the search spans every chunk,
+        preserving the original all-runs behaviour for existing callers.
 
         Importantly, ``<@>`` returns a *negated* BM25 score: lower (more
         negative) means a *better* match, which is why this method
@@ -262,17 +260,22 @@ class ChunkRepository:
                     """
                 )
             else:
-                # Scope the ranking to this run's chunks by joining to
-                # crawl_targets on document_id (the join
-                # ``status_counts_for_pipeline`` uses). pipeline_id is bound and
-                # CAST to uuid so the raw driver never has to guess its type.
+                # Scope the ranking to this run's chunks via the chunk's own
+                # ``pipeline_id`` (migration 033) — the same column
+                # ``status_counts_for_pipeline`` filters on, and the direct
+                # counterpart of the Qdrant ``pipeline_id`` payload filter the
+                # dense half uses. The old ``crawl_targets`` join is wrong under
+                # the Dataset-owned model: ``crawl_targets.pipeline_id`` is a
+                # legacy, now-nullable column (migration 032) that never holds
+                # the searching run's id, so joining through it matched zero
+                # rows and made BM25 always return an empty list. pipeline_id is
+                # bound and CAST to uuid so the raw driver never has to guess
+                # its type.
                 rank_stmt = sql_text(
                     """
-                    SELECT dc.id, dc.text <@> :query AS score
-                    FROM document_chunks AS dc
-                    JOIN crawl_targets AS ct
-                        ON ct.document_id = dc.document_id
-                    WHERE ct.pipeline_id = CAST(:pipeline_id AS uuid)
+                    SELECT id, text <@> :query AS score
+                    FROM document_chunks
+                    WHERE pipeline_id = CAST(:pipeline_id AS uuid)
                     ORDER BY score ASC
                     LIMIT :limit
                     """
