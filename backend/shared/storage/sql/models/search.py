@@ -44,11 +44,19 @@ class SearchORM(Base):
         nullable=False,
         server_default=sql_text("'{}'::jsonb"),
     )
-    # The list of result hits returned for this query.
+    # The list of final result hits returned for this query.
     results: Mapped[list] = mapped_column(
         JSONB,
         nullable=False,
         server_default=sql_text("'[]'::jsonb"),
+    )
+    # Snapshot of every pipeline stage's ranking (per-retriever candidates,
+    # fused pool, reranked pool, final results) plus per-stage timing/metadata.
+    # Empty for rows created before staged search existed.
+    stages: Mapped[dict] = mapped_column(
+        JSONB,
+        nullable=False,
+        server_default=sql_text("'{}'::jsonb"),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

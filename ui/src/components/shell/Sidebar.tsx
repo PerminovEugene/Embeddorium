@@ -1,7 +1,6 @@
 import React from "react";
 import { NavLink } from "react-router-dom";
 import { PanelLeftClose, X } from "lucide-react";
-import { SERVER_URL } from "../consts";
 import { HealthState } from "../../api/system";
 import { NAV_ITEMS } from "./navigation";
 import { IconButton, cx } from "../ui";
@@ -42,9 +41,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     <aside
       className={cx(
-        "z-40 flex w-56 shrink-0 flex-col border-r border-line bg-surface-sidebar",
+        "z-40 flex w-44 shrink-0 flex-col border-r border-line bg-surface-sidebar",
         // 1024–1439px: narrower rail to give the workspace more room.
-        "xl:w-56 lg:w-48",
+        "xl:w-44 lg:w-40",
         // Below 1024px it slides in over the content instead of taking width.
         "max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:w-56",
         "max-lg:transition-transform max-lg:duration-150",
@@ -119,9 +118,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/*
         Instance footer. Shows only what the app actually knows: the build
-        mode Vite compiled with, the API origin it talks to, and whether that
-        API is answering. No CPU/memory/queue readouts — the backend exposes
-        no such metrics, so they would be fabricated.
+        mode Vite compiled with and whether the backend API is answering.
+        No CPU/memory/queue readouts — the backend exposes no such metrics,
+        so they would be fabricated.
       */}
       <div className="shrink-0 border-t border-line px-3 py-2">
         <div className="flex items-center gap-1.5">
@@ -136,13 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {HEALTH_LABEL[health]}
           </span>
         </div>
-        <p
-          className="mt-1 truncate font-mono text-[10px] text-ink-muted"
-          title={SERVER_URL}
-        >
-          {SERVER_URL}
-        </p>
-        <p className="font-mono text-[10px] text-ink-muted">
+        <p className="mt-1 font-mono text-[10px] text-ink-muted">
           local · {import.meta.env.MODE}
         </p>
       </div>

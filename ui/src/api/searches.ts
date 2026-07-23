@@ -40,8 +40,34 @@ export interface SearchResultHit {
   sourceUrl: string | null;
 }
 
+// Snapshot of each pipeline stage's ranking, persisted alongside the final
+// results so the Search Lab can compare retrieval vs fusion vs reranking.
+// Empty `{}` for legacy rows saved before staged search existed — consumers
+// fall back to `results` (the final stage) for those.
+export interface SearchStages {
+  mode?: "vector" | "keyword" | "hybrid";
+  retrieval?: {
+    vector?: SearchResultHit[];
+    keyword?: SearchResultHit[];
+  };
+  fusion?: {
+    strategy?: string;
+    results?: SearchResultHit[];
+  };
+  reranking?: {
+    enabled?: boolean;
+    results?: SearchResultHit[];
+  };
+  final?: SearchResultHit[];
+  meta?: {
+    latencyMs?: Record<string, number>;
+    counts?: Record<string, number>;
+  };
+}
+
 export interface SearchDetail extends SearchSummary {
   results: SearchResultHit[];
+  stages?: SearchStages;
 }
 
 // List saved searches, newest first.
@@ -61,5 +87,18 @@ export async function deleteSearch(id: string): Promise<void> {
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     throw new Error(`Request failed (${res.status})${detail ? `: ${detail}` : ""}`);
+  }
+}
+
+// Delete several saved searches at once. There is no bulk endpoint, so the
+// deletes fan out in parallel; if any fail, the successful ones still stick and
+// the error names how many could not be removed.
+export async function deleteSearches(ids: string[]): Promise<void> {
+  const results = await Promise.allSettled(ids.map(deleteSearch));
+  const failed = results.filter((r) => r.status === "rejected").length;
+  if (failed > 0) {
+    throw new Error(
+      `Failed to delete ${failed} of ${ids.length} search${ids.length === 1 ? "" : "es"}`,
+    );
   }
 }

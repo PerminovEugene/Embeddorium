@@ -1,0 +1,175 @@
+import { describe, it, expect } from "vitest";
+import {
+  defaultPipeline,
+  executionPlan,
+  finalStageInputLimit,
+  fusedPoolLimit,
+  migrateLegacyForm,
+  normalizedWeights,
+  retrievalInputLimit,
+  toWireConfig,
+} from "./pipeline";
+
+describe("toWireConfig", () => {
+  it("omits fusion for non-hybrid modes", () => {
+    const p = defaultPipeline(); // vector mode
+    const wire = toWireConfig(p) as Record<string, unknown>;
+    expect(wire.fusion).toBeUndefined();
+    expect(wire.reranking).toBeUndefined();
+    expect(wire.retrieval).toMatchObject({
+      mode: "vector",
+      vector: { candidateLimit: 50 },
+    });
+    expect(wire.output).toEqual({ resultLimit: 10 });
+  });
+
+  it("includes both retrievers and fusion for hybrid", () => {
+    const p = defaultPipeline();
+    p.retrieval.mode = "hybrid";
+    const wire = toWireConfig(p) as Record<string, unknown>;
+    expect(wire.retrieval).toMatchObject({
+      mode: "hybrid",
+      vector: { candidateLimit: 50 },
+      keyword: { candidateLimit: 50 },
+    });
+    expect(wire.fusion).toMatchObject({
+      strategy: "rrf",
+      candidateLimit: 30,
+      parameters: { rankConstant: 60 },
+    });
+  });
+
+  it("serializes weighted fusion parameters", () => {
+    const p = defaultPipeline();
+    p.retrieval.mode = "hybrid";
+    p.fusion.strategy = "weighted";
+    p.fusion.vectorWeight = "2";
+    p.fusion.keywordWeight = "1";
+    p.fusion.normalization = "zscore";
+    const wire = toWireConfig(p) as Record<string, unknown>;
+    expect((wire.fusion as Record<string, unknown>).parameters).toEqual({
+      vectorWeight: 2,
+      keywordWeight: 1,
+      normalization: "zscore",
+    });
+  });
+
+  it("includes reranking only when enabled", () => {
+    const p = defaultPipeline();
+    p.reranking = { enabled: true, providerId: "prov-9" };
+    const wire = toWireConfig(p) as Record<string, unknown>;
+    expect(wire.reranking).toEqual({ enabled: true, providerId: "prov-9" });
+  });
+});
+
+describe("derived counts", () => {
+  it("hybrid retrieval input is the sum of both retrievers", () => {
+    const p = defaultPipeline();
+    p.retrieval.mode = "hybrid";
+    p.retrieval.vectorCandidateLimit = "50";
+    p.retrieval.keywordCandidateLimit = "30";
+    expect(retrievalInputLimit(p)).toBe(80);
+  });
+
+  it("fused pool is capped by the retriever sum", () => {
+    const p = defaultPipeline();
+    p.retrieval.mode = "hybrid";
+    p.retrieval.vectorCandidateLimit = "10";
+    p.retrieval.keywordCandidateLimit = "10";
+    p.fusion.candidateLimit = "50";
+    expect(fusedPoolLimit(p)).toBe(20);
+    expect(finalStageInputLimit(p)).toBe(20);
+  });
+
+  it("non-hybrid final input is the active retriever's limit", () => {
+    const p = defaultPipeline(); // vector, 50
+    expect(finalStageInputLimit(p)).toBe(50);
+  });
+});
+
+describe("normalizedWeights", () => {
+  it("renormalizes to sum 1", () => {
+    expect(normalizedWeights({ vectorWeight: "3", keywordWeight: "1" })).toEqual({
+      vector: 0.75,
+      keyword: 0.25,
+    });
+  });
+  it("falls back to even split when both are zero", () => {
+    expect(normalizedWeights({ vectorWeight: "0", keywordWeight: "0" })).toEqual({
+      vector: 0.5,
+      keyword: 0.5,
+    });
+  });
+});
+
+describe("executionPlan", () => {
+  it("omits fusion and rerank for a plain vector search", () => {
+    const p = defaultPipeline();
+    const plan = executionPlan(p);
+    expect(plan.rows.map((r) => r.label)).toEqual([
+      "Vector search",
+      "Final results",
+    ]);
+    expect(plan.compact).toBe("50 vector → top 10");
+  });
+
+  it("describes the full hybrid + rerank pipeline compactly", () => {
+    const p = defaultPipeline();
+    p.retrieval.mode = "hybrid";
+    p.retrieval.vectorCandidateLimit = "50";
+    p.retrieval.keywordCandidateLimit = "50";
+    p.fusion.candidateLimit = "30";
+    p.reranking = { enabled: true, providerId: "p" };
+    p.output.resultLimit = "5";
+    const plan = executionPlan(p);
+    expect(plan.compact).toBe("50 vector + 50 keyword → RRF 30 → rerank 5");
+    expect(plan.rows).toEqual([
+      { label: "Vector search", count: 50, unit: "candidates" },
+      { label: "Keyword search", count: 50, unit: "candidates" },
+      { label: "RRF fusion", count: 30, unit: "candidates" },
+      { label: "Rerank (cross-encoder)", count: 5, unit: "results" },
+    ]);
+  });
+});
+
+describe("migrateLegacyForm", () => {
+  it("migrates legacy semantic to vector mode", () => {
+    const p = migrateLegacyForm({ searchMethod: "semantic", topK: "7" });
+    expect(p.retrieval.mode).toBe("vector");
+    expect(p.retrieval.vectorCandidateLimit).toBe("7");
+    expect(p.output.resultLimit).toBe("7");
+  });
+
+  it("migrates legacy embedding alias to vector mode", () => {
+    expect(migrateLegacyForm({ searchMethod: "embedding" }).retrieval.mode).toBe(
+      "vector",
+    );
+  });
+
+  it("migrates legacy bm25/keyword to keyword mode", () => {
+    expect(migrateLegacyForm({ searchMethod: "bm25", topK: "4" }).retrieval.mode).toBe(
+      "keyword",
+    );
+  });
+
+  it("migrates legacy hybrid to hybrid + rrf", () => {
+    const p = migrateLegacyForm({ searchMethod: "hybrid", topK: "30" });
+    expect(p.retrieval.mode).toBe("hybrid");
+    expect(p.fusion.strategy).toBe("rrf");
+    expect(p.fusion.candidateLimit).toBe("30");
+    expect(p.reranking.enabled).toBe(false);
+    expect(p.output.resultLimit).toBe("30");
+  });
+
+  it("migrates legacy hybrid + reranking, moving rerankerTopK to final results", () => {
+    const p = migrateLegacyForm({
+      searchMethod: "hybrid",
+      topK: "30",
+      useReranking: true,
+      rerankerProviderId: "prov-1",
+      rerankerTopK: "5",
+    });
+    expect(p.reranking).toEqual({ enabled: true, providerId: "prov-1" });
+    expect(p.output.resultLimit).toBe("5");
+  });
+});

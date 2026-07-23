@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { FlaskConical } from "lucide-react";
 import { SearchDetail, SearchSummary } from "../../api/searches";
 import { useSearchDetails } from "../../hooks/useSavedSearches";
@@ -16,7 +16,13 @@ import {
 } from "../ui";
 import ComparisonTable from "./ComparisonTable";
 import SearchPicker from "./SearchPicker";
-import { ComparisonView, flattenHits } from "./combine";
+import {
+  ComparisonView,
+  SearchStage,
+  STAGE_LABELS,
+  availableStages,
+  flattenHits,
+} from "./combine";
 
 const VIEWS: { value: ComparisonView; label: string }[] = [
   { value: "chunks", label: "By chunk" },
@@ -64,7 +70,20 @@ const CompareTab: React.FC<CompareTabProps> = ({
     [selectedIds, details],
   );
 
-  const hits = useMemo(() => flattenHits(selectedDetails), [selectedDetails]);
+  // Which pipeline stage to compare across the selected runs. Defaults to the
+  // final results; falls back to it whenever the chosen stage is absent from
+  // the current selection (e.g. fusion after deselecting the only hybrid run).
+  const [stage, setStage] = useState<SearchStage>("final");
+  const stages = useMemo(
+    () => availableStages(selectedDetails),
+    [selectedDetails],
+  );
+  const activeStage = stages.includes(stage) ? stage : "final";
+
+  const hits = useMemo(
+    () => flattenHits(selectedDetails, activeStage),
+    [selectedDetails, activeStage],
+  );
   const anchor = selectedDetails[0] ?? null;
   const distinctQueries = new Set(selectedDetails.map((d) => d.inputText)).size;
 
@@ -142,9 +161,34 @@ const CompareTab: React.FC<CompareTabProps> = ({
           {detailsLoading && selectedDetails.length < selectedIds.length ? (
             <LoadingState label="Loading results…" />
           ) : (
-            <PanelBody padding="none">
-              <ComparisonTable hits={hits} view={view} />
-            </PanelBody>
+            <>
+              {stages.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+                  <span className="text-[11px] font-medium text-ink-dim">
+                    Pipeline stage
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {stages.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setStage(s)}
+                        className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                          activeStage === s
+                            ? "border-accent bg-accent-active text-ink"
+                            : "border-line text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        {STAGE_LABELS[s]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <PanelBody padding="none">
+                <ComparisonTable hits={hits} view={view} />
+              </PanelBody>
+            </>
           )}
         </Panel>
       )}

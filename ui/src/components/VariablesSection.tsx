@@ -44,7 +44,7 @@ const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
       {/* Saved-group library: click a chip to load it into a new group; the ×
           deletes the saved group. */}
       {savedGroups.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-ink-muted">Saved groups:</span>
           {savedGroups.map((sg) => (
             <span
@@ -85,12 +85,10 @@ const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
           />
         ))
       ) : (
-        <p className="text-sm text-ink-muted mb-4">
-          No variable groups added yet.
-        </p>
+        <p className="text-sm text-ink-muted">No variable groups added yet.</p>
       )}
 
-      <div className="mt-4">
+      <div className="mt-3">
         <AddButton
           onClick={() => addVariableGroup(type)}
           text="+ Add Variable Group"

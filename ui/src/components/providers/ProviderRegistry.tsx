@@ -1,6 +1,7 @@
 import React from "react";
 import { Boxes, Plus } from "lucide-react";
 import { Provider, ProviderTypeConfig } from "./types";
+import MasterList, { MasterListItem } from "../common/MasterList";
 import {
   Badge,
   Button,
@@ -135,78 +136,59 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {loading ? (
-          <SkeletonRows rows={6} />
-        ) : providers.length === 0 ? (
-          <EmptyState
-            icon={<Boxes size={18} />}
-            title="No providers configured"
-            description="Add an embedding, reranking or cross-encoder provider to start indexing and searching."
-            size="inline"
-            action={
-              <Button size="sm" variant="primary" onClick={onCreateNew}>
-                Add provider
-              </Button>
-            }
-          />
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            title="No providers match these filters"
-            size="inline"
-            action={
-              <Button
-                size="sm"
-                onClick={() => {
-                  setQuery("");
-                  setCapability("all");
-                  setRuntime("all");
-                }}
-              >
-                Clear filters
-              </Button>
-            }
-          />
-        ) : (
-          <ul>
-            {filtered.map((provider) => {
-              const config = configByName.get(provider.providerType);
-              const selected = provider.id === selectedId;
-              const model = provider.config?.model_name;
-              return (
-                <li key={provider.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(provider)}
-                    aria-current={selected}
-                    className={cx(
-                      "relative w-full cursor-pointer border-b border-line/60 px-2.5 py-2 text-left",
-                      "transition-colors duration-150",
-                      selected
-                        ? "bg-accent/10"
-                        : "hover:bg-surface-raised"
-                    )}
-                  >
-                    {/* Accent rail marks the active record. */}
-                    <span
-                      aria-hidden
-                      className={cx(
-                        "absolute inset-y-0 left-0 w-0.5",
-                        selected ? "bg-accent/60" : "bg-transparent"
-                      )}
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={cx(
-                          "truncate text-[12px] font-medium",
-                          selected ? "text-ink" : "text-ink-dim"
-                        )}
-                      >
-                        {provider.name}
-                      </span>
-                      <ProviderBadge capability={provider.modelType} />
-                    </div>
-                    <div className="mt-1 flex items-center gap-1">
+      {loading || providers.length === 0 || filtered.length === 0 ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {loading ? (
+            <SkeletonRows rows={6} />
+          ) : providers.length === 0 ? (
+            <EmptyState
+              icon={<Boxes size={18} />}
+              title="No providers configured"
+              description="Add an embedding, reranking or cross-encoder provider to start indexing and searching."
+              size="inline"
+              action={
+                <Button size="sm" variant="primary" onClick={onCreateNew}>
+                  Add provider
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              title="No providers match these filters"
+              size="inline"
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setQuery("");
+                    setCapability("all");
+                    setRuntime("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              }
+            />
+          )}
+        </div>
+      ) : (
+        <MasterList<Provider>
+          items={filtered}
+          getKey={(p) => p.id}
+          selectedKey={selectedId}
+          onSelect={onSelect}
+          className="min-h-0 flex-1"
+          renderItem={(provider, { selected }) => {
+            const config = configByName.get(provider.providerType);
+            const model = provider.config?.model_name;
+            return (
+              <MasterListItem
+                selected={selected}
+                title={provider.name}
+                badge={<ProviderBadge capability={provider.modelType} />}
+                meta={
+                  <>
+                    <div className="flex items-center gap-1">
                       <Badge tone="neutral">
                         {config?.label ?? provider.providerType}
                       </Badge>
@@ -218,19 +200,19 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
                     </div>
                     {model && (
                       <p
-                        className="mt-1 truncate font-mono text-[10px] text-ink-muted"
+                        className="truncate font-mono text-[10px] text-ink-muted"
                         title={String(model)}
                       >
                         {String(model)}
                       </p>
                     )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                  </>
+                }
+              />
+            );
+          }}
+        />
+      )}
     </div>
   );
 };

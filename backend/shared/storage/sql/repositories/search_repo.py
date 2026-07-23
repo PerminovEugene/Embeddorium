@@ -25,6 +25,7 @@ class SearchRepository:
                 query_text=search.query_text,
                 search_config=search.search_config,
                 results=search.results,
+                stages=search.stages,
             )
             session.add(orm)
             session.commit()

@@ -31,6 +31,13 @@ interface DataTableProps<T> {
   // Makes rows activatable by click and by Enter/Space.
   onRowClick?: (row: T) => void;
   selectedKey?: string | null;
+  /**
+   * Enables a leading checkbox column for batch selection. Supplying this
+   * callback is what turns the column on; the parent owns the selected set so
+   * the selection can drive actions (bulk delete, etc.) outside the table.
+   */
+  onSelectedKeysChange?: (next: Set<string>) => void;
+  selectedKeys?: Set<string>;
   // Column key to sort by on first render.
   initialSortKey?: string;
   initialSortDir?: "asc" | "desc";
@@ -38,6 +45,45 @@ interface DataTableProps<T> {
 }
 
 type SortState = { key: string; dir: "asc" | "desc" } | null;
+
+// Shared empty set so an unselected table keeps a stable reference.
+const EMPTY_SELECTION: ReadonlySet<string> = new Set();
+
+// Bare selection checkbox for the batch-select column. `indeterminate` has no
+// HTML attribute, so it is applied to the DOM node via a ref. All logic runs in
+// onClick (so the Shift modifier is available for range-select); onChange is a
+// no-op that only keeps the controlled input from warning.
+function SelectCheckbox({
+  checked,
+  indeterminate = false,
+  label,
+  onToggle,
+}: {
+  checked: boolean;
+  indeterminate?: boolean;
+  label: string;
+  onToggle: (shiftKey: boolean) => void;
+}) {
+  const ref = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      aria-label={label}
+      checked={checked}
+      onChange={() => {}}
+      onClick={(e) => {
+        // Keep a click on the box from also toggling the row underneath it.
+        e.stopPropagation();
+        onToggle(e.shiftKey);
+      }}
+      className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+    />
+  );
+}
 
 /**
  * Dense, sortable table. Owns only presentation and sort state — filtering,
@@ -53,6 +99,8 @@ export function DataTable<T>({
   empty,
   onRowClick,
   selectedKey,
+  onSelectedKeysChange,
+  selectedKeys,
   initialSortKey,
   initialSortDir = "asc",
   className,
@@ -60,6 +108,11 @@ export function DataTable<T>({
   const [sort, setSort] = React.useState<SortState>(
     initialSortKey ? { key: initialSortKey, dir: initialSortDir } : null
   );
+
+  const selectable = Boolean(onSelectedKeysChange);
+  const selected = selectedKeys ?? EMPTY_SELECTION;
+  // Last row toggled by a plain click — the anchor a Shift-click ranges from.
+  const anchorRef = React.useRef<string | null>(null);
 
   const sorted = React.useMemo(() => {
     if (!sort) return rows;
@@ -90,6 +143,43 @@ export function DataTable<T>({
         : { key, dir: "asc" }
     );
 
+  // Select-all reflects the currently visible (sorted) rows, so filtering the
+  // list never leaves the header checkbox claiming rows that are off-screen.
+  const allKeys = sorted.map(getRowKey);
+  const selectedCount = allKeys.filter((k) => selected.has(k)).length;
+  const allSelected = allKeys.length > 0 && selectedCount === allKeys.length;
+  const someSelected = selectedCount > 0 && !allSelected;
+
+  // Toggle one row, or — with Shift held and an anchor set — select the whole
+  // contiguous range from the anchor to this row. Range-select always adds, so
+  // extending a selection never clears rows the user already ticked.
+  const applySelect = (key: string, shiftKey: boolean) => {
+    const keys = sorted.map(getRowKey);
+    if (shiftKey && anchorRef.current && anchorRef.current !== key) {
+      const from = keys.indexOf(anchorRef.current);
+      const to = keys.indexOf(key);
+      if (from !== -1 && to !== -1) {
+        const [lo, hi] = from < to ? [from, to] : [to, from];
+        const next = new Set(selected);
+        for (const k of keys.slice(lo, hi + 1)) next.add(k);
+        onSelectedKeysChange?.(next);
+        return;
+      }
+    }
+    const next = new Set(selected);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    anchorRef.current = key;
+    onSelectedKeysChange?.(next);
+  };
+
+  const toggleAll = () => {
+    const next = new Set(selected);
+    if (allSelected) for (const k of allKeys) next.delete(k);
+    else for (const k of allKeys) next.add(k);
+    onSelectedKeysChange?.(next);
+  };
+
   const body = () => {
     if (loading) return <SkeletonRows rows={6} />;
     if (error) return <ErrorState message={error} onRetry={onRetry} />;
@@ -106,6 +196,20 @@ export function DataTable<T>({
       <table className="w-full border-collapse text-[12px]">
         <thead>
           <tr className="border-b border-line">
+            {selectable && (
+              <th
+                scope="col"
+                style={{ width: "2.5rem" }}
+                className="bg-surface-panel px-2 py-1.5 text-center"
+              >
+                <SelectCheckbox
+                  label={allSelected ? "Deselect all" : "Select all"}
+                  checked={allSelected}
+                  indeterminate={someSelected}
+                  onToggle={toggleAll}
+                />
+              </th>
+            )}
             {columns.map((col) => {
               const sortable = Boolean(col.sortValue);
               const active = sort?.key === col.key;
@@ -168,20 +272,29 @@ export function DataTable<T>({
           <tbody>
             {sorted.map((row) => {
               const key = getRowKey(row);
-              const selected = key === selectedKey;
-              const clickable = Boolean(onRowClick);
+              const isActive = key === selectedKey;
+              const isChecked = selected.has(key);
+              // A selectable table makes the whole row toggle selection, so the
+              // click target is the row, not just the checkbox.
+              const clickable = selectable || Boolean(onRowClick);
+              const activate = (shiftKey: boolean) => {
+                if (selectable) applySelect(key, shiftKey);
+                else onRowClick?.(row);
+              };
               return (
                 <tr
                   key={key}
                   tabIndex={clickable ? 0 : undefined}
-                  aria-selected={clickable ? selected : undefined}
-                  onClick={clickable ? () => onRowClick!(row) : undefined}
+                  aria-selected={
+                    selectable ? isChecked : clickable ? isActive : undefined
+                  }
+                  onClick={clickable ? (e) => activate(e.shiftKey) : undefined}
                   onKeyDown={
                     clickable
                       ? (e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            onRowClick!(row);
+                            activate(e.shiftKey);
                           }
                         }
                       : undefined
@@ -189,11 +302,24 @@ export function DataTable<T>({
                   className={cx(
                     "border-b border-line/60 transition-colors duration-150",
                     clickable && "cursor-pointer",
-                    selected
+                    // Shift-click range selection would otherwise highlight text.
+                    selectable && "select-none",
+                    isActive
                       ? "bg-accent/10"
-                      : clickable && "hover:bg-surface-raised"
+                      : isChecked
+                        ? "bg-accent/5"
+                        : clickable && "hover:bg-surface-raised"
                   )}
                 >
+                  {selectable && (
+                    <td className="px-2 py-1.5 text-center align-middle">
+                      <SelectCheckbox
+                        label="Select row"
+                        checked={isChecked}
+                        onToggle={(shiftKey) => applySelect(key, shiftKey)}
+                      />
+                    </td>
+                  )}
                   {columns.map((col) => (
                     <td
                       key={col.key}

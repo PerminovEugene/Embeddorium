@@ -73,6 +73,10 @@ export interface PipelineRun {
   collection: string;
   embedProvider: string;
   embedModel: string;
+  // The vector size the run's collection was built for (embedding dimensions),
+  // shown in the search pipeline context summary. Null when a run predates the
+  // field being recorded.
+  dimension: number | null;
   similarity: string;
   chunkStrategy: string;
   chunkSize: number;

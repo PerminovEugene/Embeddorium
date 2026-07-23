@@ -3,6 +3,9 @@ import { substituteVariables } from "../utils/helpers";
 import { useFormContext } from "./FormContext";
 import { Match, DbMatch } from "./types";
 import { SERVER_URL } from "./consts";
+import { toWireConfig } from "./search-config/pipeline";
+import { validatePipeline } from "./search-config/validation";
+import { Button, Panel, PanelBody, PanelHeader, Toggle } from "./ui";
 
 export const inputIdGroupSeparator = "____";
 
@@ -30,8 +33,16 @@ const SubmitButton = () => {
     validate,
     setMatches,
     setDbMatches,
+    setSaveResults,
     saveFormToStorage,
   } = useFormContext();
+
+  const isDb = state.sourceType === "db";
+  // In DB-search mode, disable the run action when the pipeline config is
+  // invalid or no run is selected, so an unrunnable configuration can never be
+  // submitted (cross-stage errors surface inline in the form).
+  const pipelineInvalid =
+    isDb && (!state.selectedRun || !validatePipeline(state.pipeline).canRun);
 
   const validateForm = (): boolean => {
     const errors = validate();
@@ -59,7 +70,7 @@ const SubmitButton = () => {
               ...(input.saveQuery
                 ? { saveQuery: true, queryLabel: input.queryLabel ?? null }
                 : {}),
-            }
+            },
       )
       .flat();
 
@@ -69,31 +80,16 @@ const SubmitButton = () => {
 
     const processedSourceInputs = buildProcessedSourceInputs();
 
-    // Cross-encoder reranking is hybrid-only and opt-in; only send its fields
-    // when both apply so non-hybrid searches keep a clean configuration and the
-    // backend never sees stray reranker params.
-    const rerankerConfig =
-      state.searchMethod === "hybrid" && state.useReranking
-        ? {
-            useReranking: true,
-            rerankerProviderId: state.rerankerProviderId,
-            rerankerTopK: Number(state.rerankerTopK),
-          }
-        : {};
-
     const data = {
       configuration: {
         // The run supplies the collection + embedding model server-side.
         runId: state.selectedRun?.id,
-        // How many results to return per query.
-        topK: Number(state.topK),
-        // How queries are matched: semantic (vectors), keyword (BM25) or
-        // hybrid (both fused via reciprocal rank fusion).
-        searchMethod: state.searchMethod,
-        // Whether to persist this launch to the search history.
+        // Whether to persist this run to the Search Lab (history + comparison).
         saveResults: state.saveResults,
-        // Optional cross-encoder reranking (hybrid only).
-        ...rerankerConfig,
+        // The staged pipeline (retrieval -> fusion -> reranking -> output).
+        // Inactive stages are omitted, so the backend sees exactly the
+        // effective configuration.
+        ...toWireConfig(state.pipeline),
       },
       source: { inputs: processedSourceInputs },
     };
@@ -109,12 +105,14 @@ const SubmitButton = () => {
 
       const result = await res.json();
       saveFormToStorage();
-      const dbMatches: DbMatch[] = (result.results ?? []).map((hit: DbMatch) => {
-        const queryText = processedSourceInputs.find(
-          (input) => input.id === hit.source_id
-        )?.text;
-        return { ...hit, queryText: queryText ?? hit.queryText };
-      });
+      const dbMatches: DbMatch[] = (result.results ?? []).map(
+        (hit: DbMatch) => {
+          const queryText = processedSourceInputs.find(
+            (input) => input.id === hit.source_id,
+          )?.text;
+          return { ...hit, queryText: queryText ?? hit.queryText };
+        },
+      );
       setDbMatches(dbMatches);
     } catch (error) {
       console.error("Error searching collection:", error);
@@ -143,7 +141,7 @@ const SubmitButton = () => {
               id: input.id + inputIdGroupSeparator + group.id,
               text: substituteVariables(input.text, group.variables),
             }))
-          : { id: input.id, text: input.text }
+          : { id: input.id, text: input.text },
       )
       .flat();
 
@@ -170,10 +168,10 @@ const SubmitButton = () => {
       saveFormToStorage();
       const enrichedMatches = result.matches.map((match: Match) => {
         const sourceText = processedSourceInputs.find(
-          (input) => input.id === match.source_id
+          (input) => input.id === match.source_id,
         )?.text;
         const candidateText = processedCandidateInputs.find(
-          (input) => input.id === match.candidate_id
+          (input) => input.id === match.candidate_id,
         )?.text;
         return { ...match, sourceText, candidateText };
       });
@@ -182,7 +180,7 @@ const SubmitButton = () => {
       console.error("Error sending data to server:", error);
       setMatches([]);
       setServerError(
-        error instanceof Error ? error.message : "Comparison failed"
+        error instanceof Error ? error.message : "Comparison failed",
       );
     } finally {
       setLoading(false);
@@ -190,42 +188,64 @@ const SubmitButton = () => {
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "center",
-        marginBottom: "1.5rem",
-      }}
-      className="flex flex-col justify-around items-center"
-    >
-      <div className="flex flex-row">
-        {(errors.length > 0 || serverError) && (
-          <section className="mb-4 rounded-md border border-line bg-surface-panel p-3">
-            {errors.map((error, index) => (
-              <div key={error + index} className="text-danger">
-                {error}
-              </div>
-            ))}
-            {serverError && <div className="text-danger">{serverError}</div>}
-          </section>
+    <div className="flex flex-col gap-3">
+      {(errors.length > 0 || serverError) && (
+        <section className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-[12px] text-danger">
+          {errors.map((error, index) => (
+            <div key={error + index}>{error}</div>
+          ))}
+          {serverError && <div>{serverError}</div>}
+        </section>
+      )}
+
+      {/* "Save run to Search Lab" lives with the run action, not in the
+          retrieval grid, so persistence reads as a property of the launch. */}
+      {isDb && (
+        //   <section className="rounded-md border border-success/40 bg-success/10 p-2.5 text-[12px] text-success">
+        //     <div className="max-w-2xl">
+        //       <Toggle
+        //         checked={state.saveResults}
+        //         onCheckedChange={setSaveResults}
+        //         label="Save run to Search Lab"
+        //         description="Saves the query, effective configuration, per-retriever rankings, fused ranking, reranked ranking, final results, and stage latency/metadata — so this run can be compared stage-by-stage in the Search Lab."
+        //       />
+        //     </div>
+        //   </section>
+        // )}
+        <Panel>
+          <PanelHeader title="Result storage configuration" />
+          <PanelBody>
+            <Toggle
+              checked={state.saveResults}
+              onCheckedChange={setSaveResults}
+              label="Save run to Search Lab"
+              description="Saves the query, effective configuration, per-retriever rankings, fused ranking, reranked ranking, final results, and stage latency/metadata — so this run can be compared stage-by-stage in the Search Lab."
+            />
+          </PanelBody>
+        </Panel>
+      )}
+
+      <div className="flex items-center space-between gap-3">
+        <Button
+          variant="primary"
+          size="lg"
+          onClick={handleCompare}
+          loading={loading}
+          disabled={pipelineInvalid}
+          title={
+            pipelineInvalid
+              ? "Fix the pipeline configuration above to run the search"
+              : undefined
+          }
+        >
+          {loading ? "Searching…" : "Search"}
+        </Button>
+        {pipelineInvalid && (
+          <span className="text-[11px] text-ink-muted">
+            Fix the configuration above to run the search.
+          </span>
         )}
       </div>
-
-      <button
-        onClick={handleCompare}
-        disabled={loading}
-        style={{
-          padding: "0.75rem 2rem",
-          backgroundColor: loading ? "#6ee7b7" : "#10b981",
-          color: "white",
-          borderRadius: "0.375rem",
-          border: "none",
-          fontWeight: "600",
-          cursor: loading ? "not-allowed" : "pointer",
-        }}
-      >
-        {loading ? "Searching…" : "Search"}
-      </button>
     </div>
   );
 };

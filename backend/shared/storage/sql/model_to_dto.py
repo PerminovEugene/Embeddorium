@@ -220,6 +220,7 @@ def _to_search(orm: SearchORM) -> Search:
         query_text=orm.query_text,
         search_config=dict(orm.search_config or {}),
         results=list(orm.results or []),
+        stages=dict(getattr(orm, "stages", None) or {}),
         created_at=orm.created_at,
     )
 

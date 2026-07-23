@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { History, GitCompare, Trash2 } from "lucide-react";
-import { SearchSummary, deleteSearch } from "../../api/searches";
+import { History, GitCompare, Trash2, X } from "lucide-react";
+import { SearchSummary, deleteSearch, deleteSearches } from "../../api/searches";
 import { useSearchDetails } from "../../hooks/useSavedSearches";
 import {
   Badge,
@@ -104,8 +104,10 @@ interface HistoryTabProps {
 }
 
 /**
- * Every saved search launch, newest first. Selecting a row loads that
- * search's stored results; from there it can be queued into the Compare tab.
+ * Every saved search launch, newest first. Clicking a row selects it;
+ * Shift-click selects a range and the header checkbox selects all, feeding a
+ * batch delete. A single selection also previews that search's stored results,
+ * which can then be queued into the Compare tab.
  */
 const HistoryTab: React.FC<HistoryTabProps> = ({
   summaries,
@@ -114,11 +116,19 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
   onRetry,
   onCompare,
 }) => {
-  const [activeId, setActiveId] = useState<string | null>(null);
   // The search queued for deletion, awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<SearchSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Rows ticked for batch actions, and the state of a pending batch delete.
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+
+  // Selecting a single row previews its results; a multi-row selection is a
+  // batch operation, so the detail panel steps aside for the bulk actions.
+  const activeId = selectedKeys.size === 1 ? [...selectedKeys][0] : null;
   // Stable identity so the details effect only re-runs when the row changes.
   const activeIds = useMemo(() => (activeId ? [activeId] : []), [activeId]);
   const {
@@ -137,9 +147,14 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
     setDeleteError(null);
     try {
       await deleteSearch(pendingDelete.id);
-      // Clear the open detail if it was the row just removed, then refresh the
-      // page-owned list so the deleted row disappears everywhere.
-      if (activeId === pendingDelete.id) setActiveId(null);
+      // Drop the row from the selection so the list refreshes cleanly and, if it
+      // was the previewed single selection, its detail panel closes with it.
+      setSelectedKeys((prev) => {
+        if (!prev.has(pendingDelete.id)) return prev;
+        const next = new Set(prev);
+        next.delete(pendingDelete.id);
+        return next;
+      });
       setPendingDelete(null);
       onRetry();
     } catch (err) {
@@ -150,6 +165,29 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
       setDeleting(false);
     }
   };
+
+  const confirmBulkDelete = async () => {
+    const ids = [...selectedKeys];
+    if (ids.length === 0) return;
+    setBulkDeleting(true);
+    setBulkError(null);
+    try {
+      await deleteSearches(ids);
+      // Clearing the selection also closes the detail panel (which only shows
+      // for a single selection); then refresh the page-owned list.
+      setSelectedKeys(new Set());
+      setBulkConfirmOpen(false);
+      onRetry();
+    } catch (err) {
+      setBulkError(
+        err instanceof Error ? err.message : "Failed to delete searches",
+      );
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  const selectedCount = selectedKeys.size;
 
   // Built with a delete action appended; the render closes over the local
   // delete handler, so the column list lives inside the component.
@@ -180,15 +218,41 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
   return (
     <div className="flex flex-col gap-3">
       {detailError && <ErrorBanner message={detailError} />}
-      {deleteError && <ErrorBanner message={deleteError} />}
 
       <Panel>
         <PanelHeader
           title="Search history"
           description={
-            summaries.length > 0
-              ? `${summaries.length} saved search run${summaries.length === 1 ? "" : "s"}`
-              : undefined
+            selectedCount > 0
+              ? `${selectedCount} selected`
+              : summaries.length > 0
+                ? `${summaries.length} saved search run${summaries.length === 1 ? "" : "s"}`
+                : undefined
+          }
+          actions={
+            selectedCount > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<X size={12} />}
+                  onClick={() => setSelectedKeys(new Set())}
+                >
+                  Clear
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon={<Trash2 size={12} />}
+                  onClick={() => {
+                    setBulkError(null);
+                    setBulkConfirmOpen(true);
+                  }}
+                >
+                  Delete {selectedCount}
+                </Button>
+              </div>
+            ) : undefined
           }
         />
         <PanelBody padding="none">
@@ -199,8 +263,9 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
             loading={loading}
             error={error}
             onRetry={onRetry}
-            onRowClick={(s) => setActiveId(s.id === activeId ? null : s.id)}
             selectedKey={activeId}
+            selectedKeys={selectedKeys}
+            onSelectedKeysChange={setSelectedKeys}
             initialSortKey="launched"
             initialSortDir="desc"
             empty={
@@ -256,8 +321,28 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
         }
         confirmLabel="Delete"
         busy={deleting}
+        error={deleteError}
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(null)}
+      />
+
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        title="Delete searches"
+        message={
+          <>
+            Delete{" "}
+            <span className="text-ink">
+              {selectedCount} saved search{selectedCount === 1 ? "" : "es"}
+            </span>
+            ? Their stored results are removed; the reusable queries are kept.
+          </>
+        }
+        confirmLabel={`Delete ${selectedCount}`}
+        busy={bulkDeleting}
+        error={bulkError}
+        onConfirm={confirmBulkDelete}
+        onCancel={() => setBulkConfirmOpen(false)}
       />
     </div>
   );

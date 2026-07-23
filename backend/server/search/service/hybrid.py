@@ -1,79 +1,98 @@
-"""Hybrid retrieval strategy for one query.
+"""Hybrid retrieval: two retrievers fused by a pluggable strategy.
 
-Runs both the dense (Qdrant) and BM25 (Postgres) halves and fuses their
-*rankings* — not their raw, incomparable scores — with Reciprocal Rank Fusion
-(see ``rrf.reciprocal_rank_fusion``).
+Hybrid runs the dense (Qdrant) and BM25 (Postgres) retrievers independently,
+then fuses their rankings. Fusion is no longer hard-wired to RRF — the strategy
+is chosen per search from ``service.fusion`` — so this module is split into two
+reusable steps the orchestrator drives:
+
+* :func:`hybrid_retrieve` — run both halves and return their hydrated candidate
+  lists (these become the persisted per-retriever stage snapshots, so there is
+  no extra work to record them).
+* :func:`fuse_candidates` — fuse those two lists with the selected strategy and
+  return the fused, hydrated pool.
+
+Both halves already hydrate their hits (semantic reads chunk text/metadata from
+Postgres, BM25 returns hydrated chunks), so fusion reuses those dicts instead of
+re-querying Postgres for the fused ids.
 """
 
 from __future__ import annotations
 
-from backend.server.search.service.results import as_uuid, result_from_chunk
-from backend.server.search.service.rrf import reciprocal_rank_fusion
+from backend.server.search.service.fusion import fuse
+from backend.server.search.service.keyword import keyword_search
+from backend.server.search.service.semantic import semantic_search
 from backend.shared.storage.sql.sql_store import SqlStore
 from backend.shared.storage.vector.vector_store import VectorStore
 
 
-def hybrid_search(
+def hybrid_retrieve(
     store_sql: SqlStore,
     store: VectorStore,
     query,
     embedding: list,
-    top_k: int,
+    vector_limit: int,
+    keyword_limit: int,
     pipeline_id: str,
     dataset_name: str,
-) -> list[dict]:
-    """Dense + BM25 retrieval fused with Reciprocal Rank Fusion for one query.
+) -> tuple[list[dict], list[dict]]:
+    """Run the dense and BM25 retrievers and return their hydrated candidates.
 
-    Both halves are scoped to the same run. Each half is fetched at ``top_k``
-    depth, then their *rankings* (not their raw, incomparable scores) are fused
-    by chunk id via ``reciprocal_rank_fusion``, and the best ``top_k`` fused
-    chunks are returned. The reported score is the fused RRF score.
-
-    Dense hits carry chunk ids in the Qdrant payload while BM25 returns hydrated
-    chunk objects; we fuse on the id strings and then hydrate the fused ids from
-    Postgres in a single batched round-trip so both halves normalise into the
-    same result dict.
+    Each retriever is fetched at its own candidate depth. The returned lists are
+    the exact per-retriever rankings recorded as the retrieval stage snapshot.
     """
-    dense_hits = store.search(embedding, top_k=top_k, pipeline_id=pipeline_id)
-    sparse_hits = store_sql.chunks.search_bm25(
-        query.text, limit=top_k, pipeline_id=pipeline_id
+    vector_hits = semantic_search(
+        store_sql, store, query, embedding, vector_limit, pipeline_id, dataset_name
     )
+    keyword_hits = keyword_search(
+        store_sql, query, keyword_limit, pipeline_id, dataset_name
+    )
+    return vector_hits, keyword_hits
 
-    # Ranked id lists, best-first, as RRF expects.
-    dense_ids = [str(hit["chunk_id"]) for hit in dense_hits if hit.get("chunk_id")]
-    sparse_ids = [str(chunk.id) for chunk, _ in sparse_hits]
 
-    fused = reciprocal_rank_fusion([dense_ids, sparse_ids])[:top_k]
+def fuse_candidates(
+    vector_hits: list[dict],
+    keyword_hits: list[dict],
+    *,
+    strategy: str,
+    parameters: dict,
+    pool_limit: int,
+) -> list[dict]:
+    """Fuse two hydrated candidate lists into a single ranked pool.
 
-    # Hydrate every fused chunk in one round-trip (mirroring the semantic path)
-    # so dense-only hits — which arrive with only ids in the payload — get their
-    # text and document metadata just like the BM25 hits already carry.
-    fused_uuids = [as_uuid(chunk_id) for chunk_id, _ in fused]
-    chunks_by_id = {
-        str(chunk.id): chunk
-        for chunk in store_sql.chunks.get_many([u for u in fused_uuids if u])
-    }
+    Builds a ``(chunk_id, score)`` ranked list per retriever with scores
+    oriented so higher is better — dense similarity already is; BM25's score is
+    negated at the source (see ``service/keyword.py``) so its sign is flipped
+    here. The chosen strategy fuses them, the pool is cut to ``pool_limit``, and
+    each fused id is rehydrated from the candidate dicts (no extra Postgres
+    round-trip). Each result's ``score`` is replaced with its fused score.
+    """
+    vector_ranked = [
+        (hit["chunkId"], float(hit["score"]))
+        for hit in vector_hits
+        if hit.get("chunkId") and hit.get("score") is not None
+    ]
+    keyword_ranked = [
+        # BM25 score is negated at the source (lower is better); flip it so the
+        # fusion strategies see a higher-is-better signal.
+        (hit["chunkId"], -float(hit["score"]))
+        for hit in keyword_hits
+        if hit.get("chunkId") and hit.get("score") is not None
+    ]
 
-    query_results: list[dict] = []
+    fused = fuse(strategy, [vector_ranked, keyword_ranked], parameters)[:pool_limit]
+
+    # Prefer the dense hit's hydrated dict when a chunk was found by both, but
+    # either carries the same chunk text/metadata.
+    by_id: dict[str, dict] = {}
+    for hit in keyword_hits + vector_hits:
+        chunk_id = hit.get("chunkId")
+        if chunk_id:
+            by_id[chunk_id] = hit
+
+    results: list[dict] = []
     for chunk_id, fused_score in fused:
-        chunk = chunks_by_id.get(chunk_id)
-        if chunk is None:
-            # Deleted between retrieval and hydration; keep a placeholder row so
-            # the fused ordering is faithfully reflected.
-            query_results.append(
-                {
-                    "source_id": query.id,
-                    "queryText": query.text,
-                    "score": fused_score,
-                    "chunkId": chunk_id,
-                    "documentId": None,
-                    "chunkIndex": None,
-                    "group": dataset_name,
-                    "chunkText": None,
-                    "sourceUrl": None,
-                    "metadata": {},
-                }
-            )
+        base = by_id.get(chunk_id)
+        if base is None:
             continue
-        query_results.append(result_from_chunk(query, chunk, fused_score, dataset_name))
-    return query_results
+        results.append({**base, "score": fused_score})
+    return results

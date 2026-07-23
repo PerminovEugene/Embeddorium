@@ -64,6 +64,7 @@ def get_search(store: SqlStore, search_id: uuid.UUID) -> SearchDetailOut | None:
     return SearchDetailOut(
         **summary.model_dump(by_alias=False),
         results=_results_list(search),
+        stages=dict(search.stages or {}),
     )
 
 

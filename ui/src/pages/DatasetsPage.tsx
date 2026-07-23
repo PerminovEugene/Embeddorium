@@ -142,13 +142,14 @@ const DatasetsPage = () => {
           </Badge>
         )
       }
+      layout="workspace"
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex h-full min-h-0 flex-col gap-3">
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[18rem_1fr] xl:grid-cols-[20rem_1fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[18rem_1fr] xl:grid-cols-[20rem_1fr]">
           {/* Left: dataset registry. */}
-          <Panel className="lg:sticky lg:top-0">
+          <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
             <PanelHeader
               title="Registry"
               description={`${datasets.length} configured`}
@@ -163,7 +164,10 @@ const DatasetsPage = () => {
                 </Button>
               }
             />
-            <PanelBody padding="none">
+            <PanelBody
+              padding="none"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
               <DatasetList
                 datasets={datasets}
                 selectedId={selectedId}
@@ -175,8 +179,8 @@ const DatasetsPage = () => {
 
           {/* Right: configuration and preparation split into tabs. Preparation
               is only reachable once a dataset exists to prepare. */}
-          <div className="flex min-w-0 flex-col">
-            <Panel>
+          <div className="flex min-h-0 min-w-0 flex-col">
+            <Panel className="flex min-h-0 flex-col">
               <PanelHeader
                 title={selectedDataset ? selectedDataset.name : "New dataset"}
                 description={
@@ -200,7 +204,7 @@ const DatasetsPage = () => {
                   },
                 ]}
               />
-              <PanelBody>
+              <PanelBody className="min-h-0 flex-1 overflow-y-auto">
                 {effectiveTab === "preparation" && selectedDataset ? (
                   <DatasetPreparationPanel
                     // Remount on selection change so the panel reloads its

@@ -23,7 +23,7 @@ interface PipelineRunRaw {
       chunk_size?: number;
       chunk_overlap?: number;
     };
-    vector_store?: { collection?: string; similarity?: string };
+    vector_store?: { collection?: string; similarity?: string; dimension?: number | null };
     embed_chunks?: {
       provider?: {
         name?: string;
@@ -50,6 +50,7 @@ const toRun = (raw: PipelineRunRaw): PipelineRun => {
     embedProvider: provider.name ?? provider.provider_type ?? "",
     embedModel:
       provider.config?.model_name ?? provider.model_name ?? provider.model ?? "",
+    dimension: vector.dimension ?? null,
     similarity: vector.similarity ?? "",
     chunkStrategy: chunk.strategy ?? "",
     chunkSize: chunk.chunk_size ?? 0,
@@ -135,30 +136,8 @@ const RunSelector: React.FC = () => {
         />
       </div>
       {error && <span className="text-danger text-sm mt-1">{error}</span>}
-      {selectedRun && (
-        <div className="text-xs text-ink mt-2 leading-5">
-          <div>
-            <span className="font-medium">Collection:</span>{" "}
-            {selectedRun.collection}
-          </div>
-          <div>
-            <span className="font-medium">Embed:</span>{" "}
-            {selectedRun.embedProvider} / {selectedRun.embedModel}
-          </div>
-          <div>
-            <span className="font-medium">Similarity:</span>{" "}
-            {selectedRun.similarity} ·{" "}
-            <span className="font-medium">Chunk:</span>{" "}
-            {selectedRun.chunkStrategy === "section" ? (
-              "By section"
-            ) : (
-              <>
-                {selectedRun.chunkSize}/{selectedRun.chunkOverlap}
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      {/* The selected run's metadata is rendered by PipelineContextSummary,
+          which sits directly below this selector, so it is not duplicated here. */}
     </div>
   );
 };

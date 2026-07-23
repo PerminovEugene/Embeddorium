@@ -41,10 +41,8 @@ const InputsSection: React.FC<InputsSectionProps> = ({
 
   return (
     <div>
-      <hr className="border-t border-line my-6" />
-
       {rows.map((row, index) => (
-        <div key={row.id} className="mb-6">
+        <div key={row.id} className="mb-3 last:mb-0">
           <div className="flex items-center gap-2 mb-2">
             <p className="text-sm font-semibold text-ink m-0">
               {noun} {index}
@@ -115,7 +113,7 @@ const InputsSection: React.FC<InputsSectionProps> = ({
         </div>
       ))}
 
-      <div className="mt-4">
+      <div className="mt-3">
         <AddButton onClick={() => addInput(type)} text={`+ Add ${noun}`} />
       </div>
     </div>

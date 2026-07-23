@@ -1,8 +1,14 @@
 import React, { createContext, useContext, useState } from "react";
 import { Input, VariableGroup, Variable, Model } from "./types";
-import { Match, DbMatch, SourceType, SearchMethod, PipelineRun } from "./types";
+import { Match, DbMatch, SourceType, PipelineRun } from "./types";
 import { Provider } from "./providers/types";
 import { options, Similarity } from "./consts";
+import {
+  PipelineConfig,
+  defaultPipeline,
+  migrateLegacyForm,
+} from "./search-config/pipeline";
+import { validatePipeline } from "./search-config/validation";
 
 export interface Errors {
   sourceVariableGroups: string[];
@@ -22,23 +28,14 @@ export interface FormState {
 
   similarities: Similarity[];
 
-  // DB-search mode: how many results (nearest chunks) to return per query.
-  topK: string;
+  // DB-search mode: the staged retrieval pipeline (retrieval -> fusion ->
+  // reranking -> output). Replaces the old flat searchMethod/topK/reranker
+  // knobs so each candidate/result limit belongs to an explicit stage.
+  pipeline: PipelineConfig;
 
-  // DB-search mode: how queries are matched (dense vectors vs lexical BM25).
-  searchMethod: SearchMethod;
-
-  // DB-search mode: whether this launch should be persisted to the search
-  // history (and thus appear on the comparison page).
+  // DB-search mode: whether this launch should be persisted to the Search Lab
+  // (search history / comparison page).
   saveResults: boolean;
-
-  // DB-search mode, hybrid only: optional cross-encoder reranking of the fused
-  // RRF pool. When enabled, the query needs a cross-encoder provider and a
-  // rerankerTopK cut-off; the backend ignores these unless searchMethod is
-  // "hybrid".
-  useReranking: boolean;
-  rerankerProviderId: string | null;
-  rerankerTopK: string;
 
   // Source mode: "manual" compares user inputs against user candidates;
   // "db" searches the collection of the selected pipeline run for each source
@@ -112,12 +109,9 @@ interface FormContextType {
   updateModel: (id: string, value: string) => void;
 
   checkSimilarity: (similarity: Similarity) => void;
-  changeTopK: (value: string) => void;
-  setSearchMethod: (method: SearchMethod) => void;
   setSaveResults: (save: boolean) => void;
-  setUseReranking: (use: boolean) => void;
-  setRerankerProviderId: (id: string | null) => void;
-  setRerankerTopK: (value: string) => void;
+  // DB-search mode: apply a functional update to the staged pipeline config.
+  updatePipeline: (fn: (prev: PipelineConfig) => PipelineConfig) => void;
 
   setSourceType: (sourceType: SourceType) => void;
   setSelectedRun: (run: PipelineRun | null) => void;
@@ -141,6 +135,34 @@ export const useFormContext = () => {
 };
 
 const STORAGE_KEY = "formState";
+
+/**
+ * Resolve the staged pipeline config from persisted form state. Prefers a
+ * newer UI's `pipeline` (overlaid stage-by-stage onto defaults so a partial or
+ * older-shaped pipeline stays valid); falls back to migrating the pre-refactor
+ * flat fields (searchMethod/topK/reranker) when no `pipeline` was stored.
+ */
+function hydratePipeline(
+  persisted: Record<string, unknown>,
+  fallback: PipelineConfig
+): PipelineConfig {
+  const stored = persisted.pipeline as Partial<PipelineConfig> | undefined;
+  if (stored) {
+    return {
+      retrieval: { ...fallback.retrieval, ...stored.retrieval },
+      fusion: { ...fallback.fusion, ...stored.fusion },
+      reranking: { ...fallback.reranking, ...stored.reranking },
+      output: { ...fallback.output, ...stored.output },
+    };
+  }
+  return migrateLegacyForm({
+    searchMethod: persisted.searchMethod as string | undefined,
+    topK: persisted.topK as string | undefined,
+    useReranking: persisted.useReranking as boolean | undefined,
+    rerankerProviderId: persisted.rerankerProviderId as string | null | undefined,
+    rerankerTopK: persisted.rerankerTopK as string | undefined,
+  });
+}
 
 // UUID-based helpers
 const createVariable = (): Variable => ({
@@ -173,12 +195,8 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     candidateInputs: [createInput()],
     models: [createModel()],
     similarities: [Similarity.COSINE],
-    topK: "10",
-    searchMethod: "semantic",
+    pipeline: defaultPipeline(),
     saveResults: true,
-    useReranking: false,
-    rerankerProviderId: null,
-    rerankerTopK: "10",
     sourceType: "manual",
     selectedRun: null,
     selectedProvider: null,
@@ -212,22 +230,15 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
         );
         merged.similarities =
           similarities.length > 0 ? similarities : defaults.similarities;
-        // Migrate the search method from the pre-rename vocabulary so a
-        // returning user keeps their selection: "embedding" → "semantic",
-        // "bm25" → "keyword". Fall back to the default for anything else no
-        // longer supported.
-        const searchMethodMigrations: Record<string, SearchMethod> = {
-          embedding: "semantic",
-          bm25: "keyword",
-        };
-        const persistedMethod = merged.searchMethod as string;
-        if (persistedMethod in searchMethodMigrations) {
-          merged.searchMethod = searchMethodMigrations[persistedMethod];
-        } else if (
-          !["semantic", "keyword", "hybrid"].includes(persistedMethod)
-        ) {
-          merged.searchMethod = defaults.searchMethod;
-        }
+        // Resolve the staged pipeline config. A state saved by a newer UI
+        // already carries `pipeline` (overlaid on defaults so partial/older
+        // pipeline shapes stay valid); a state saved by the pre-refactor UI
+        // only has the flat searchMethod/topK/reranker fields, which are
+        // migrated onto the pipeline so a returning user keeps their selection.
+        merged.pipeline = hydratePipeline(
+          parsed as Record<string, unknown>,
+          defaults.pipeline,
+        );
         return merged;
       } catch (e) {
         console.error("Failed to parse stored form state", e);
@@ -349,20 +360,6 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     }));
   };
 
-  const changeTopK = (topK: string) => {
-    setState((prev) => ({
-      ...prev,
-      topK,
-    }));
-  };
-
-  const setSearchMethod = (searchMethod: SearchMethod) => {
-    setState((prev) => ({
-      ...prev,
-      searchMethod,
-    }));
-  };
-
   const setSaveResults = (saveResults: boolean) => {
     setState((prev) => ({
       ...prev,
@@ -370,24 +367,10 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     }));
   };
 
-  const setUseReranking = (useReranking: boolean) => {
+  const updatePipeline = (fn: (prev: PipelineConfig) => PipelineConfig) => {
     setState((prev) => ({
       ...prev,
-      useReranking,
-    }));
-  };
-
-  const setRerankerProviderId = (rerankerProviderId: string | null) => {
-    setState((prev) => ({
-      ...prev,
-      rerankerProviderId,
-    }));
-  };
-
-  const setRerankerTopK = (rerankerTopK: string) => {
-    setState((prev) => ({
-      ...prev,
-      rerankerTopK,
+      pipeline: fn(prev.pipeline),
     }));
   };
 
@@ -563,23 +546,11 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
       // port is collected here.
       if (!state.selectedRun)
         errors.push("Please select a pipeline run to search");
-      const topK = Number(state.topK);
-      if (state.topK.trim() === "" || !Number.isInteger(topK) || topK < 1)
-        errors.push("Top K should be a positive whole number");
-      // Reranking is hybrid-only and opt-in; when enabled it needs a
-      // cross-encoder provider and an explicit positive cut-off (the backend
-      // has no default for rerankerTopK).
-      if (state.searchMethod === "hybrid" && state.useReranking) {
-        if (!state.rerankerProviderId)
-          errors.push("Please select a reranker provider");
-        const rerankerTopK = Number(state.rerankerTopK);
-        if (
-          state.rerankerTopK.trim() === "" ||
-          !Number.isInteger(rerankerTopK) ||
-          rerankerTopK < 1
-        )
-          errors.push("Reranker Top K should be a positive whole number");
-      }
+      // All stage/cross-stage checks (positive candidate limits, fusion pool
+      // vs retriever sum, final results vs the final stage's input, reranker
+      // provider selection) live in the pure pipeline validator so the form and
+      // the run button share one source of truth.
+      errors.push(...validatePipeline(state.pipeline).errors);
     } else {
       // The provider supplies the embedding model (and its port), replacing the
       // old manual model-name + Ollama-port inputs.
@@ -627,12 +598,8 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
         updateModel,
 
         checkSimilarity,
-        changeTopK,
-        setSearchMethod,
         setSaveResults,
-        setUseReranking,
-        setRerankerProviderId,
-        setRerankerTopK,
+        updatePipeline,
 
         setSourceType,
         setSelectedRun,

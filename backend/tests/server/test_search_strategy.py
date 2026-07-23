@@ -198,7 +198,8 @@ def test_semantic_strategy_uses_dense_only(monkeypatch):
     assert hit["chunkText"] == "chunk body"
     fake_store.search.assert_called_once()
     store.chunks.search_bm25.assert_not_called()
-    assert _persisted_method(store) == "semantic"
+    # Legacy "semantic" migrates to the new "vector" retrieval mode.
+    assert _persisted_method(store) == "vector"
 
 
 def test_embedding_alias_routes_to_semantic(monkeypatch):
@@ -208,7 +209,8 @@ def test_embedding_alias_routes_to_semantic(monkeypatch):
     result = asyncio.run(search_db(store, MagicMock(), _request("embedding")))
 
     assert result["status"] == "success"
-    assert _persisted_method(store) == "semantic"
+    # Legacy "embedding" alias -> "semantic" -> new "vector" mode.
+    assert _persisted_method(store) == "vector"
 
 
 def test_keyword_strategy_uses_bm25_only(monkeypatch):
@@ -341,9 +343,12 @@ def test_hybrid_reranking_applies_and_records_marker(monkeypatch):
     assert hit["score"] == float(len("chunk body"))
     config = _persisted_config(store)
     assert config["search_method"] == "hybrid"
-    assert config["reranked"] is True
-    assert config["reranker_provider_id"] == str(_RERANKER_ID)
-    assert config["reranker_top_k"] == 1
+    # Reranking is now an explicit stage in the persisted nested config, and the
+    # final result count lives in output.resultLimit (not a reranker-specific
+    # "top k").
+    assert config["reranking"]["enabled"] is True
+    assert config["reranking"]["providerId"] == str(_RERANKER_ID)
+    assert config["output"]["resultLimit"] == 1
 
 
 def test_hybrid_reranking_degrades_on_client_failure(monkeypatch):

@@ -1,10 +1,71 @@
-import { SearchDetail, SearchSummary } from "../../api/searches";
+import { SearchDetail, SearchResultHit, SearchSummary } from "../../api/searches";
 
 // Pure helpers that turn the selected searches' stored results into the rows
 // the comparison table renders. Kept out of the components so the grouping
 // logic is testable and the table stays presentational.
 
 export type ComparisonView = "chunks" | "documents" | "ranks";
+
+// A pipeline stage whose ranking can be compared across saved runs. The Search
+// Lab lets you inspect not just the final results but each intermediate stage,
+// so you can see how fusion and reranking reshape the ranking.
+export type SearchStage =
+  | "retrieval-vector"
+  | "retrieval-keyword"
+  | "fusion"
+  | "rerank"
+  | "final";
+
+export const STAGE_LABELS: Record<SearchStage, string> = {
+  "retrieval-vector": "Vector",
+  "retrieval-keyword": "Keyword",
+  fusion: "Fusion",
+  rerank: "Rerank",
+  final: "Final",
+};
+
+// The stored ranking for one stage of a saved search. `final` falls back to the
+// legacy flat `results` when no stage snapshot exists, so pre-staging rows keep
+// comparing on their final results.
+export function stageHits(
+  detail: SearchDetail,
+  stage: SearchStage,
+): SearchResultHit[] {
+  const stages = detail.stages;
+  switch (stage) {
+    case "retrieval-vector":
+      return stages?.retrieval?.vector ?? [];
+    case "retrieval-keyword":
+      return stages?.retrieval?.keyword ?? [];
+    case "fusion":
+      return stages?.fusion?.results ?? [];
+    case "rerank":
+      return stages?.reranking?.results ?? [];
+    case "final":
+      return stages?.final ?? detail.results;
+  }
+}
+
+// Whether a stage produced any ranking in this search (so the UI can disable
+// stages that don't apply — e.g. fusion for a non-hybrid run).
+export function stageAvailable(detail: SearchDetail, stage: SearchStage): boolean {
+  if (stage === "final") return true;
+  return stageHits(detail, stage).length > 0;
+}
+
+// Stages present in at least one of the selected searches, in pipeline order.
+export function availableStages(details: SearchDetail[]): SearchStage[] {
+  const order: SearchStage[] = [
+    "retrieval-vector",
+    "retrieval-keyword",
+    "fusion",
+    "rerank",
+    "final",
+  ];
+  return order.filter((stage) =>
+    details.some((detail) => stageAvailable(detail, stage)),
+  );
+}
 
 // One hit flattened out of a selected search, carrying enough context to be
 // grouped by chunk, by document or by rank.
@@ -88,13 +149,16 @@ function chunkKeyOf(
   return fallback;
 }
 
-export function flattenHits(details: SearchDetail[]): CombinedHit[] {
+export function flattenHits(
+  details: SearchDetail[],
+  stage: SearchStage = "final",
+): CombinedHit[] {
   // When the selection spans several queries ("allow different inputs"), the
   // run name alone no longer identifies a search, so the query is folded into
   // each search's display label.
   const multiQuery = new Set(details.map((d) => d.inputText)).size > 1;
   return details.flatMap((detail, searchIdx) =>
-    detail.results.map((hit, rank) => ({
+    stageHits(detail, stage).map((hit, rank) => ({
       searchId: detail.id,
       searchName: multiQuery
         ? `${searchLabel(detail)} · “${detail.inputText}”`

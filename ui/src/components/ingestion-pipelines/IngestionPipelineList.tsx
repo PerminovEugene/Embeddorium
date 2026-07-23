@@ -1,6 +1,8 @@
 import React from "react";
 import { IngestionPipeline } from "./types";
 import StatusBadge from "./StatusBadge";
+import MasterList, { MasterListItem } from "../common/MasterList";
+import { Button } from "../ui";
 
 interface IngestionPipelineListProps {
   pipelines: IngestionPipeline[];
@@ -26,70 +28,58 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
   onDelete,
   busyId,
   loading,
-}) => {
-  if (loading) {
-    return <p className="text-ink-muted text-sm p-3">Loading…</p>;
-  }
-  if (pipelines.length === 0) {
-    return <p className="text-ink-muted text-sm p-3">No pipelines yet.</p>;
-  }
-
-  return (
-    <ul className="flex flex-col gap-2 max-h-[60vh] overflow-auto">
-      {pipelines.map((p) => {
-        const busy = busyId === p.id;
-        // "running" can't be launched again; pending launches, terminal relaunches.
-        const canLaunch = p.status !== "running";
-        const launchLabel = p.status === "pending" ? "Launch" : "Relaunch";
-        const subtitle = [p.collection, p.embedModel].filter(Boolean).join(" · ");
-        const selected = selectedId === p.id;
-
-        return (
-          <li
-            key={p.id}
-            onClick={() => onSelect(p)}
-            className={`rounded-md border bg-surface-input px-3 py-2.5 flex flex-col gap-2 cursor-pointer transition-colors ${
-              selected
-                ? "border-accent ring-2 ring-accent/40"
-                : "border-line hover:border-accent/50"
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium truncate">{p.name}</span>
-              <StatusBadge status={p.status} />
-            </div>
-            {subtitle && (
-              <span className="text-xs opacity-70 truncate">{subtitle}</span>
-            )}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
+}) => (
+  <MasterList<IngestionPipeline>
+    items={pipelines}
+    getKey={(p) => p.id}
+    selectedKey={selectedId}
+    onSelect={onSelect}
+    loading={loading}
+    empty="No pipelines yet."
+    className="min-h-0 flex-1"
+    renderItem={(p, { selected }) => {
+      const busy = busyId === p.id;
+      // "running" can't be launched again; pending launches, terminal relaunches.
+      const canLaunch = p.status !== "running";
+      const launchLabel = p.status === "pending" ? "Launch" : "Relaunch";
+      const subtitle = [p.collection, p.embedModel].filter(Boolean).join(" · ");
+      return (
+        <MasterListItem
+          selected={selected}
+          title={p.name}
+          badge={<StatusBadge status={p.status} />}
+          subtitle={subtitle || undefined}
+          actions={
+            <>
+              <Button
+                size="sm"
+                variant="primary"
                 disabled={busy || !canLaunch}
+                loading={busy}
                 onClick={(e) => {
                   e.stopPropagation();
                   onLaunch(p);
                 }}
-                className="px-3 py-1.5 rounded-md border border-accent/40 bg-accent/15 text-accent text-sm font-semibold hover:bg-accent/25 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {busy ? "…" : launchLabel}
-              </button>
-              <button
-                type="button"
+                {launchLabel}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
                 disabled={busy}
                 onClick={(e) => {
                   e.stopPropagation();
                   onDelete(p);
                 }}
-                className="px-3 py-1.5 rounded-md border border-danger text-danger text-sm font-semibold hover:bg-danger/10 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Delete
-              </button>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-};
+              </Button>
+            </>
+          }
+        />
+      );
+    }}
+  />
+);
 
 export default IngestionPipelineList;

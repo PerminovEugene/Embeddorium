@@ -6,7 +6,8 @@ import ProviderSelector from "./ProviderSelector";
 import SubmitButton from "./Submit";
 import SourceModeSelector from "./SourceModeSelector";
 import RunSelector from "./RunSelector";
-import SearchParamsSection from "./SearchParamsSection";
+import PipelineContextSummary from "./search-config/PipelineContextSummary";
+import SearchPipelineForm from "./search-config/SearchPipelineForm";
 import { useFormContext } from "./FormContext";
 import { LoadingState, Panel, PanelBody, PanelHeader } from "./ui";
 
@@ -20,6 +21,9 @@ import { LoadingState, Panel, PanelBody, PanelHeader } from "./ui";
 const CompareComponent = () => {
   const { state, loading } = useFormContext();
   const isDb = state.sourceType === "db";
+  const hasResults = isDb
+    ? state.dbMatches.length > 0
+    : state.matches.length > 0;
 
   return (
     <div className="flex flex-col gap-3">
@@ -58,13 +62,14 @@ const CompareComponent = () => {
       {isDb && (
         <Panel>
           <PanelHeader
-            title="Search parameters"
-            description="The pipeline run to query, retrieval method, result count and optional reranking."
+            title="Retrieval pipeline"
+            description="The search runs as sequential stages: retrieval, fusion, reranking and output."
           />
           <PanelBody>
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-4">
               <RunSelector />
-              <SearchParamsSection />
+              <PipelineContextSummary />
+              <SearchPipelineForm />
             </div>
           </PanelBody>
         </Panel>
@@ -108,18 +113,23 @@ const CompareComponent = () => {
 
       <SubmitButton />
 
-      <Panel>
-        <PanelHeader title="Matches" />
-        {loading ? (
-          <LoadingState label="Running search…" />
-        ) : (
-          <PanelBody padding="none">
-            <div className="overflow-x-auto">
-              <ResultTable />
-            </div>
-          </PanelBody>
-        )}
-      </Panel>
+      {/* The results panel only appears once a search is running or has
+          returned rows, so an empty "Matches" panel never trails the form
+          with dead vertical space before the first search. */}
+      {(loading || hasResults) && (
+        <Panel>
+          <PanelHeader title="Matches" />
+          {loading ? (
+            <LoadingState label="Running search…" />
+          ) : (
+            <PanelBody padding="none">
+              <div className="overflow-x-auto">
+                <ResultTable />
+              </div>
+            </PanelBody>
+          )}
+        </Panel>
+      )}
     </div>
   );
 };

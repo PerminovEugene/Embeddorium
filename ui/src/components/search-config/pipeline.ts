@@ -1,0 +1,339 @@
+// The staged search-pipeline configuration model, shared by the form UI and
+// the request serialization. The pipeline is four explicit stages —
+// retrieval -> fusion -> reranking -> output — so it is always clear which
+// candidate/result limit governs which stage (the old flat "Top K" made that
+// impossible to tell).
+//
+// Numeric fields are held as **strings** in form state so the number inputs can
+// be typed/cleared smoothly; they are parsed at validation and serialization
+// time. This module is intentionally pure (no React) so the transitions,
+// validation, migration and serialization are unit-testable.
+
+export type RetrievalMode = "vector" | "keyword" | "hybrid";
+export type FusionStrategyId = "rrf" | "dbsf" | "weighted" | "union";
+export type NormalizationId = "minmax" | "zscore";
+
+export interface RetrievalFormConfig {
+  mode: RetrievalMode;
+  vectorCandidateLimit: string;
+  keywordCandidateLimit: string;
+}
+
+export interface FusionFormConfig {
+  strategy: FusionStrategyId;
+  candidateLimit: string;
+  // RRF
+  rankConstant: string;
+  // Weighted
+  vectorWeight: string;
+  keywordWeight: string;
+  normalization: NormalizationId;
+}
+
+export interface RerankingFormConfig {
+  enabled: boolean;
+  providerId: string | null;
+}
+
+export interface OutputFormConfig {
+  resultLimit: string;
+}
+
+export interface PipelineConfig {
+  retrieval: RetrievalFormConfig;
+  fusion: FusionFormConfig;
+  reranking: RerankingFormConfig;
+  output: OutputFormConfig;
+}
+
+export const FUSION_STRATEGIES: {
+  id: FusionStrategyId;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: "rrf",
+    label: "Reciprocal Rank Fusion",
+    description:
+      "Combines the two rankings by position. Robust default — ignores the retrievers' incomparable score scales.",
+  },
+  {
+    id: "dbsf",
+    label: "Distribution-Based Score Fusion",
+    description:
+      "Standardises each retriever's score distribution (z-score) and sums them, keeping score shape rather than just rank.",
+  },
+  {
+    id: "weighted",
+    label: "Weighted Score Fusion",
+    description:
+      "Normalises each retriever's scores, then combines them with the weights below.",
+  },
+  {
+    id: "union",
+    label: "Union Only",
+    description:
+      "Merges and deduplicates the candidates without a fusion ranking. Intended for pipelines where a reranker sets the final order.",
+  },
+];
+
+export const DEFAULT_RANK_CONSTANT = 60;
+
+export function defaultPipeline(): PipelineConfig {
+  return {
+    retrieval: {
+      mode: "vector",
+      vectorCandidateLimit: "50",
+      keywordCandidateLimit: "50",
+    },
+    fusion: {
+      strategy: "rrf",
+      candidateLimit: "30",
+      rankConstant: String(DEFAULT_RANK_CONSTANT),
+      vectorWeight: "0.5",
+      keywordWeight: "0.5",
+      normalization: "minmax",
+    },
+    reranking: { enabled: false, providerId: null },
+    output: { resultLimit: "10" },
+  };
+}
+
+// ---- integer helpers ------------------------------------------------------ //
+
+/** Parse a positive integer, or null when the value is empty/non-integer/<=0. */
+export function toPositiveInt(value: string): number | null {
+  if (value.trim() === "") return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) return null;
+  return n;
+}
+
+function intOr(value: string, fallback: number): number {
+  return toPositiveInt(value) ?? fallback;
+}
+
+// ---- derived counts ------------------------------------------------------- //
+
+/** Upper bound on candidates leaving retrieval (sum of both for hybrid). */
+export function retrievalInputLimit(p: PipelineConfig): number {
+  const v = intOr(p.retrieval.vectorCandidateLimit, 0);
+  const k = intOr(p.retrieval.keywordCandidateLimit, 0);
+  if (p.retrieval.mode === "hybrid") return v + k;
+  if (p.retrieval.mode === "keyword") return k;
+  return v;
+}
+
+/** Candidates leaving fusion (or retrieval, for non-hybrid modes). */
+export function fusedPoolLimit(p: PipelineConfig): number {
+  if (p.retrieval.mode === "hybrid") {
+    return Math.min(intOr(p.fusion.candidateLimit, 0), retrievalInputLimit(p));
+  }
+  return retrievalInputLimit(p);
+}
+
+/**
+ * Candidates entering the final (output) stage — i.e. the reranker's input when
+ * reranking is on. Derived, never stored: it always follows the previous active
+ * stage.
+ */
+export function finalStageInputLimit(p: PipelineConfig): number {
+  return fusedPoolLimit(p);
+}
+
+// ---- request serialization ------------------------------------------------ //
+
+/**
+ * Build the nested `configuration` payload the backend `/search` expects.
+ * Inactive stages are omitted so the request reflects the effective pipeline
+ * (no fusion for non-hybrid, no reranker fields when disabled).
+ */
+export function toWireConfig(p: PipelineConfig): Record<string, unknown> {
+  const mode = p.retrieval.mode;
+  const retrieval: Record<string, unknown> = { mode };
+  if (mode === "vector" || mode === "hybrid") {
+    retrieval.vector = { candidateLimit: intOr(p.retrieval.vectorCandidateLimit, 0) };
+  }
+  if (mode === "keyword" || mode === "hybrid") {
+    retrieval.keyword = { candidateLimit: intOr(p.retrieval.keywordCandidateLimit, 0) };
+  }
+
+  const config: Record<string, unknown> = {
+    retrieval,
+    output: { resultLimit: intOr(p.output.resultLimit, 0) },
+  };
+
+  if (mode === "hybrid") {
+    config.fusion = {
+      strategy: p.fusion.strategy,
+      candidateLimit: intOr(p.fusion.candidateLimit, 0),
+      parameters: fusionParameters(p.fusion),
+    };
+  }
+
+  if (p.reranking.enabled) {
+    config.reranking = { enabled: true, providerId: p.reranking.providerId };
+  }
+
+  return config;
+}
+
+function fusionParameters(f: FusionFormConfig): Record<string, unknown> {
+  if (f.strategy === "rrf") {
+    return { rankConstant: intOr(f.rankConstant, DEFAULT_RANK_CONSTANT) };
+  }
+  if (f.strategy === "weighted") {
+    return {
+      vectorWeight: Number(f.vectorWeight) || 0,
+      keywordWeight: Number(f.keywordWeight) || 0,
+      normalization: f.normalization,
+    };
+  }
+  // dbsf / union take no parameters.
+  return {};
+}
+
+/** Weights renormalised to sum to 1 — communicated to the user, never silent. */
+export function normalizedWeights(
+  f: Pick<FusionFormConfig, "vectorWeight" | "keywordWeight">
+): {
+  vector: number;
+  keyword: number;
+} {
+  const v = Math.max(Number(f.vectorWeight) || 0, 0);
+  const k = Math.max(Number(f.keywordWeight) || 0, 0);
+  const total = v + k;
+  if (total <= 0) return { vector: 0.5, keyword: 0.5 };
+  return { vector: v / total, keyword: k / total };
+}
+
+// ---- execution plan ------------------------------------------------------- //
+
+export interface ExecutionPlanRow {
+  label: string;
+  count: number;
+  unit: "candidates" | "results";
+}
+
+export interface ExecutionPlan {
+  rows: ExecutionPlanRow[];
+  // e.g. "50 vector + 50 keyword → RRF 30 → rerank 5"
+  compact: string;
+}
+
+const STRATEGY_SHORT: Record<FusionStrategyId, string> = {
+  rrf: "RRF",
+  dbsf: "DBSF",
+  weighted: "Weighted",
+  union: "Union",
+};
+
+/** Live description of the effective pipeline; omits inactive stages. */
+export function executionPlan(p: PipelineConfig): ExecutionPlan {
+  const rows: ExecutionPlanRow[] = [];
+  const compactParts: string[] = [];
+  const mode = p.retrieval.mode;
+
+  const vectorN = intOr(p.retrieval.vectorCandidateLimit, 0);
+  const keywordN = intOr(p.retrieval.keywordCandidateLimit, 0);
+
+  if (mode === "vector" || mode === "hybrid") {
+    rows.push({ label: "Vector search", count: vectorN, unit: "candidates" });
+  }
+  if (mode === "keyword" || mode === "hybrid") {
+    rows.push({ label: "Keyword search", count: keywordN, unit: "candidates" });
+  }
+
+  if (mode === "hybrid") {
+    compactParts.push(`${vectorN} vector + ${keywordN} keyword`);
+    const pool = fusedPoolLimit(p);
+    rows.push({
+      label: `${strategyLabel(p.fusion.strategy)} fusion`,
+      count: pool,
+      unit: "candidates",
+    });
+    compactParts.push(`${STRATEGY_SHORT[p.fusion.strategy]} ${pool}`);
+  } else {
+    compactParts.push(
+      mode === "vector" ? `${vectorN} vector` : `${keywordN} keyword`,
+    );
+  }
+
+  const resultN = intOr(p.output.resultLimit, 0);
+  if (p.reranking.enabled) {
+    rows.push({ label: "Rerank (cross-encoder)", count: resultN, unit: "results" });
+    compactParts.push(`rerank ${resultN}`);
+  } else {
+    rows.push({ label: "Final results", count: resultN, unit: "results" });
+    if (mode === "hybrid") compactParts.push(`top ${resultN}`);
+    else compactParts.push(`top ${resultN}`);
+  }
+
+  return { rows, compact: compactParts.join(" → ") };
+}
+
+function strategyLabel(id: FusionStrategyId): string {
+  return STRATEGY_SHORT[id];
+}
+
+// ---- legacy migration ----------------------------------------------------- //
+
+// The pre-refactor flat form fields, as persisted in localStorage before the
+// staged pipeline existed. Migrated into a PipelineConfig so a returning user
+// keeps their selection instead of silently losing it.
+export interface LegacyFormFields {
+  searchMethod?: string;
+  topK?: string;
+  useReranking?: boolean;
+  rerankerProviderId?: string | null;
+  rerankerTopK?: string;
+}
+
+/**
+ * Migrate the old flat form state onto the staged pipeline. Documented rules,
+ * mirroring the backend `_migrate_legacy` so a persisted config and a persisted
+ * form state resolve to the same pipeline:
+ *   semantic/embedding -> vector; keyword -> keyword; hybrid -> hybrid + RRF.
+ * Reranking (hybrid + useReranking) carries the provider and makes rerankerTopK
+ * the final result count.
+ */
+export function migrateLegacyForm(legacy: LegacyFormFields): PipelineConfig {
+  const base = defaultPipeline();
+  const topK = legacy.topK && legacy.topK.trim() !== "" ? legacy.topK : "10";
+  const method = (legacy.searchMethod ?? "semantic").toLowerCase();
+
+  if (method === "keyword" || method === "bm25") {
+    return {
+      ...base,
+      retrieval: { ...base.retrieval, mode: "keyword", keywordCandidateLimit: topK },
+      output: { resultLimit: topK },
+    };
+  }
+  if (method === "hybrid") {
+    const reranking =
+      legacy.useReranking && legacy.rerankerProviderId
+        ? { enabled: true, providerId: legacy.rerankerProviderId }
+        : { enabled: false, providerId: null };
+    const resultLimit =
+      reranking.enabled && legacy.rerankerTopK && legacy.rerankerTopK.trim() !== ""
+        ? legacy.rerankerTopK
+        : topK;
+    return {
+      ...base,
+      retrieval: {
+        mode: "hybrid",
+        vectorCandidateLimit: topK,
+        keywordCandidateLimit: topK,
+      },
+      fusion: { ...base.fusion, strategy: "rrf", candidateLimit: topK },
+      reranking,
+      output: { resultLimit },
+    };
+  }
+  // semantic / embedding / anything else -> vector
+  return {
+    ...base,
+    retrieval: { ...base.retrieval, mode: "vector", vectorCandidateLimit: topK },
+    output: { resultLimit: topK },
+  };
+}

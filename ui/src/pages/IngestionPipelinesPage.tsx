@@ -158,14 +158,15 @@ const IngestionPipelinesPage = () => {
           </Badge>
         )
       }
+      layout="workspace"
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex h-full min-h-0 flex-col gap-3">
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
-        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[20rem_1fr] xl:grid-cols-[22rem_1fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_1fr] xl:grid-cols-[22rem_1fr]">
           {/* Left: live pipeline list with per-row launch/delete and status.
               Selecting a row opens it read-only. */}
-          <Panel className="lg:sticky lg:top-0">
+          <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
             <PanelHeader
               title="Pipelines"
               description={`${pipelines.length} configured`}
@@ -180,7 +181,10 @@ const IngestionPipelinesPage = () => {
                 </Button>
               }
             />
-            <PanelBody padding="none">
+            <PanelBody
+              padding="none"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
               <IngestionPipelineList
                 pipelines={pipelines}
                 selectedId={selectedId}
@@ -195,7 +199,7 @@ const IngestionPipelinesPage = () => {
 
           {/* Right: a read-only view of the selected pipeline, or the create
               form when "create new" is active. */}
-          <Panel>
+          <Panel className="flex min-h-0 flex-col">
             <PanelHeader
               title={selectedPipeline ? selectedPipeline.name : "New pipeline"}
               description={
@@ -209,7 +213,7 @@ const IngestionPipelinesPage = () => {
                 )
               }
             />
-            <PanelBody>
+            <PanelBody className="min-h-0 flex-1 overflow-y-auto">
               <IngestionPipelineForm
                 pipeline={selectedPipeline}
                 providers={providers}

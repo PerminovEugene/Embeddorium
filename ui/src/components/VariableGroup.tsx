@@ -39,7 +39,7 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
   };
 
   return (
-    <div className="mb-6 p-4 border border-line rounded-md bg-surface-panel shadow-sm">
+    <div className="mb-3 p-3 border border-line rounded-md bg-surface-panel shadow-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-ink">
           Variable Group {groupIndex}
@@ -105,7 +105,7 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
         </div>
       ))}
 
-      <div className="mt-4">
+      <div className="mt-3">
         <AddButton
           onClick={() => addVariable(type, groupId)}
           text="+ Add Variable"

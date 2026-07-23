@@ -48,7 +48,9 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: /Datasets/ })).toBeInTheDocument();
     expect(screen.getByText("search page")).toBeInTheDocument();
     // Let the health poll settle so its state update lands inside the test.
-    await waitFor(() => expect(screen.getByText("healthy")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText("API reachable")).toBeInTheDocument()
+    );
   });
 
   it("marks the active route for assistive tech", async () => {
@@ -57,7 +59,9 @@ describe("AppShell", () => {
       "aria-current",
       "page"
     );
-    await waitFor(() => expect(screen.getByText("healthy")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText("API reachable")).toBeInTheDocument()
+    );
   });
 
   it("reports API health once the probe resolves", async () => {

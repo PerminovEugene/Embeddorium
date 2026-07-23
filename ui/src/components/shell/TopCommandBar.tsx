@@ -1,30 +1,18 @@
 import React from "react";
 import { BookOpen } from "lucide-react";
-import { HealthState } from "../../api/system";
 import { SidebarToggle } from "./Sidebar";
-import { Badge, Tone } from "../ui";
 
 const DOCS_URL = "https://github.com/PerminovEugene/Embeddorium/tree/master/docs";
 
-const HEALTH_TONE: Record<HealthState, Tone> = {
-  healthy: "ok",
-  unreachable: "danger",
-  checking: "neutral",
-};
-
-const HEALTH_TEXT: Record<HealthState, string> = {
-  healthy: "healthy",
-  unreachable: "unreachable",
-  checking: "checking",
-};
-
 interface TopCommandBarProps {
-  health: HealthState;
   onOpenSidebar: () => void;
 }
 
 /**
- * Global bar: environment and API health.
+ * Global bar: sidebar toggle and a docs link.
+ *
+ * Environment mode and API health used to live here too, but they duplicated
+ * the sidebar footer, so they were removed from the bar.
  *
  * The command palette is still there, but keyboard-only (⌘K / Ctrl+K) — the
  * bar no longer carries a search trigger.
@@ -35,7 +23,6 @@ interface TopCommandBarProps {
  * runs as a local single-user instance. They are left out rather than stubbed.
  */
 export const TopCommandBar: React.FC<TopCommandBarProps> = ({
-  health,
   onOpenSidebar,
 }) => {
   return (
@@ -43,12 +30,6 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
       <SidebarToggle onClick={onOpenSidebar} />
 
       <div className="ml-auto flex items-center gap-1.5">
-        <Badge tone="neutral" mono>
-          {import.meta.env.MODE}
-        </Badge>
-        <Badge tone={HEALTH_TONE[health]} dot title="Backend API status">
-          {HEALTH_TEXT[health]}
-        </Badge>
         <a
           href={DOCS_URL}
           target="_blank"

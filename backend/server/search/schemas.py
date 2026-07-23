@@ -92,11 +92,17 @@ class SearchSummaryOut(_CamelModel):
 
 
 class SearchDetailOut(SearchSummaryOut):
-    """A persisted search including its stored result hits.
+    """A persisted search including its stored result hits and stage snapshot.
 
-    ``results`` is the JSONB list saved by ``_persist_search`` — hits keep the
-    order they were returned in (sorted by score at search time), so a hit's
-    list index is its rank.
+    ``results`` is the JSONB list saved by ``_persist_search`` — the *final*
+    hits, in returned order (sorted by score at search time), so a hit's list
+    index is its rank.
+
+    ``stages`` is the per-stage snapshot (per-retriever candidates, fused pool,
+    reranked pool, final results, plus timing). Empty ``{}`` for legacy rows
+    saved before staged search existed — the Search Lab falls back to
+    ``results`` (final stage only) for those.
     """
 
     results: list[dict]
+    stages: dict = {}

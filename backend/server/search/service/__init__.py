@@ -8,41 +8,23 @@ The caller selects a *pipeline run* (``runId``) rather than a raw collection +
 model: the run records both the Qdrant collection it populated and the
 embedding provider/model it was built with, so we read those straight off it.
 That guarantees the query is embedded with the same model the collection was
-indexed with (matching dimensions), with no chance of the user mismatching them:
+indexed with (matching dimensions), with no chance of the user mismatching them.
 
-1. Load the run from Postgres; read ``collection`` from
-   ``actor_configs.vector_store`` and the embed provider snapshot from
-   ``actor_configs.embed_chunks.provider``.
-2. Embed the query with that model (via Ollama or mock).
-3. Ask Qdrant for the nearest ``topK`` vectors (a per-request parameter,
-   defaulting to ``DEFAULT_TOP_K``). The distance metric is fixed at
-   collection-creation time; Qdrant ranks for us.
-4. Each hit's payload carries ``chunk_id``/``document_id`` (written by the
-   embed_chunks actor), so we join back to Postgres for chunk text and document
-   metadata.
+The retrieval *behaviour* is chosen per request via a **staged pipeline
+configuration** (``service/config.py``): retrieval -> fusion -> reranking ->
+output. ``configuration`` may be the nested new shape or the legacy flat
+``searchMethod``/``topK`` shape (migrated transparently). Each query is run
+through the stages by ``service/execute.py``, which also captures a per-stage
+snapshot so the Search Lab can compare how fusion/reranking reshape the ranking.
 
-The retrieval *strategy* is chosen per request via
-``configuration["searchMethod"]``:
-
-* ``semantic`` — the dense-vector path described above (the default, and what
-  ``/search`` always did; ``"embedding"`` is accepted as a legacy alias). See
-  ``service/semantic.py``.
-* ``keyword`` — BM25 sparse retrieval over the chunk text via
-  ``ChunkRepository.search_bm25``, scoped to the selected run's chunks. No
-  embedding model is used, so the query never touches Ollama/Qdrant. See
-  ``service/keyword.py``.
-* ``hybrid`` — runs both the dense and the BM25 halves and fuses their rankings
-  with Reciprocal Rank Fusion (see ``service/hybrid.py`` and ``service/rrf.py``).
-
-This module is the thin orchestrator: it parses the request, loads the run,
-prepares the shared dense inputs (embedding model + Qdrant store), then
-dispatches each query to the selected strategy and persists the result.
+This module is the thin orchestrator: it parses/validates the config, loads the
+run, prepares the shared dense inputs (embedding model + Qdrant store), then
+executes each query and persists its final results plus stage snapshot.
 """
 
 from __future__ import annotations
 
 import logging
-import uuid
 
 from fastapi import HTTPException
 from qdrant_client import QdrantClient
@@ -50,7 +32,13 @@ from qdrant_client import QdrantClient
 from backend.plugins.provider_types.registry import resolve_embed_target
 from backend.server.compare.embedder import get_embeddings
 from backend.server.pipeline.runs import get_pipeline_run
-from backend.server.search.service.hybrid import hybrid_search
+from backend.server.search.service.config import (
+    SearchConfigError,
+    SearchPipelineConfig,
+    parse_config,
+)
+from backend.server.search.service.execute import run_query_pipeline
+from backend.server.search.service.hybrid import fuse_candidates, hybrid_retrieve
 from backend.server.search.service.keyword import keyword_search
 from backend.server.search.service.params import (
     DEFAULT_TOP_K,
@@ -59,6 +47,7 @@ from backend.server.search.service.params import (
     parse_top_k,
 )
 from backend.server.search.service.reranker import (
+    RerankerSelection,
     rerank_results,
     resolve_reranker_selection,
 )
@@ -71,16 +60,20 @@ from backend.shared.storage.vector.vector_store import VectorStore
 __all__ = [
     "DEFAULT_TOP_K",
     "RRF_K",
+    "SearchPipelineConfig",
+    "fuse_candidates",
     "get_embeddings",
     "get_pipeline_run",
-    "hybrid_search",
+    "hybrid_retrieve",
     "keyword_search",
+    "parse_config",
     "parse_reranker_top_k",
     "parse_strategy",
     "parse_top_k",
     "reciprocal_rank_fusion",
     "rerank_results",
     "resolve_reranker_selection",
+    "run_query_pipeline",
     "search_db",
     "semantic_search",
 ]
@@ -91,39 +84,20 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
     if not run_id:
         raise HTTPException(status_code=400, detail="No pipeline run selected")
 
-    top_k = parse_top_k(request.configuration.get("topK"))
-    if top_k is None:
-        raise HTTPException(status_code=400, detail="topK must be a positive integer")
+    try:
+        cfg = parse_config(request.configuration)
+    except SearchConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
-    strategy = parse_strategy(request.configuration.get("searchMethod"))
-    if strategy is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Unknown search strategy; expected one of semantic, keyword, hybrid",
-        )
-
-    # Optional cross-encoder reranking, hybrid-only. When enabled, the fused RRF
-    # pool is re-scored and cut to ``rerankerTopK``. The provider selection is
-    # hard-validated here (unknown id / wrong capability -> HTTP 400); the
-    # model load/predict itself degrades gracefully at call time.
-    reranker_selection = None
-    reranker_provider_id: str | None = None
-    reranker_top_k = 0
-    if strategy == "hybrid" and request.configuration.get("useReranking"):
-        reranker_provider_id = request.configuration.get("rerankerProviderId")
-        if not reranker_provider_id:
-            raise HTTPException(
-                status_code=400,
-                detail="rerankerProviderId is required when useReranking is true",
-            )
-        reranker_top_k = parse_reranker_top_k(request.configuration.get("rerankerTopK"))
-        if reranker_top_k is None:
-            raise HTTPException(
-                status_code=400, detail="rerankerTopK must be a positive integer"
-            )
+    # Reranking is an independent stage now (any retrieval mode). Resolve and
+    # hard-validate the provider up front so a bad selection is a 400 rather
+    # than a mid-search failure; the model load/predict still degrades
+    # gracefully at call time (see service/reranker.py).
+    reranker_selection: RerankerSelection | None = None
+    if cfg.reranking.enabled:
         try:
             reranker_selection = resolve_reranker_selection(
-                store_sql, reranker_provider_id
+                store_sql, cfg.reranking.provider_id
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
@@ -133,26 +107,18 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
         raise HTTPException(status_code=404, detail="Unknown pipeline run")
 
     # A single Qdrant collection can hold vectors from several pipeline runs, so
-    # an unfiltered query would return hits from every run that ever wrote to it.
-    # Each vector's payload carries the ``pipeline_id`` of the run that embedded
-    # it (written by the embed_chunks actor), so we filter on the selected run's
-    # id to keep results scoped to this pipeline alone. The same run id scopes
-    # the BM25 half (via ``search_bm25(pipeline_id=...)``).
+    # every query is scoped to the selected run's id (written to each vector's
+    # payload by embed_chunks; the BM25 half is scoped the same way).
     pipeline_id = str(run.id)
-
-    # Every hit necessarily belongs to the selected run's own dataset (that is
-    # exactly what the pipeline_id filter above already guarantees), so the
-    # dataset name is read once from the run rather than carried per-hit.
     dataset_name = run.dataset.get("name", "")
 
     queries = request.source.inputs
 
-    # Only the dense strategies (semantic/hybrid) need an embedding model, the
-    # Qdrant collection, and the query embeddings. The keyword path skips all of
+    # Only modes that read dense vectors need an embedding model, the Qdrant
+    # collection and the query embeddings. The keyword-only path skips all of
     # that — it never touches Ollama or Qdrant.
-    needs_dense = strategy in ("semantic", "hybrid")
+    needs_dense = cfg.retrieval.mode in ("vector", "hybrid")
     store: VectorStore | None = None
-    model_name: str | None = None
     query_embeddings: list | None = None
 
     if needs_dense:
@@ -161,34 +127,27 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
         # embedded the same way the collection was.
         actor_cfg = run.actor_configs
         vector_store_cfg = actor_cfg.get("vector_store", {})
-        # Provider snapshot lives in actor_configs.embed_chunks.provider,
-        # mirroring where it was stored at run-creation time (embed_chunks is
-        # the actor that uses it).
         provider_snap = actor_cfg.get("embed_chunks", {}).get("provider", {})
 
         collection = vector_store_cfg.get("collection", "")
         configured_type = provider_snap.get("provider_type", "")
         configured_model_type = provider_snap.get("model_type") or "embedding"
         provider_values = provider_snap.get("config") or provider_snap
-        # resolve_embed_target is used only for the worker-key/model labels in
-        # the log line below; the client itself is built from the raw
-        # (provider_type, model_type, config) snapshot inside get_embeddings.
         target = resolve_embed_target(
             configured_type, configured_model_type, provider_values
         )
-        provider_type = target.provider
-        model_name = target.model
 
         logging.info(
-            "DB search: run=%s strategy=%s collection=%s provider=%s model=%s pipeline=%s queries=%d top_k=%d",
+            "DB search: run=%s mode=%s collection=%s provider=%s model=%s "
+            "pipeline=%s queries=%d result_limit=%d",
             run_id,
-            strategy,
+            cfg.retrieval.mode,
             collection,
-            provider_type,
-            model_name,
+            target.provider,
+            target.model,
             pipeline_id,
             len(queries),
-            top_k,
+            cfg.output.result_limit,
         )
 
         query_embeddings = await get_embeddings(
@@ -200,63 +159,40 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
         store = VectorStore(collection=collection, client=qdrant)
     else:
         logging.info(
-            "DB search: run=%s strategy=%s pipeline=%s queries=%d top_k=%d",
+            "DB search: run=%s mode=%s pipeline=%s queries=%d result_limit=%d",
             run_id,
-            strategy,
+            cfg.retrieval.mode,
             pipeline_id,
             len(queries),
-            top_k,
+            cfg.output.result_limit,
         )
 
+    # "Save run to Search Lab" — when off, the run is executed and returned but
+    # not persisted to history/comparison. Defaults on (legacy behaviour).
+    save_results = request.configuration.get("saveResults", True)
+
     results: list[dict] = []
+    stages_by_source: dict[str, dict] = {}
     for index, query in enumerate(queries):
         embedding = query_embeddings[index] if query_embeddings is not None else None
 
-        if strategy == "semantic":
-            query_results = semantic_search(
-                store_sql,
-                store,
-                query,
-                embedding,
-                top_k,
-                pipeline_id,
-                dataset_name,
-            )
-        elif strategy == "keyword":
-            query_results = keyword_search(
-                store_sql, query, top_k, pipeline_id, dataset_name
-            )
-        else:  # hybrid
-            query_results = hybrid_search(
-                store_sql,
-                store,
-                query,
-                embedding,
-                top_k,
-                pipeline_id,
-                dataset_name,
-            )
-            if reranker_selection is not None:
-                # Rerank the full fused pool, then keep the best ``rerankerTopK``.
-                query_results = await rerank_results(
-                    reranker_selection, query, query_results, reranker_top_k
-                )
-
-        results.extend(query_results)
-        _persist_search(
-            store_sql,
-            query,
-            run.id,
-            query_results,
-            top_k,
-            strategy,
-            reranker_provider_id=(
-                reranker_provider_id if reranker_selection is not None else None
-            ),
-            reranker_top_k=reranker_top_k if reranker_selection is not None else None,
+        final, stages = await run_query_pipeline(
+            cfg,
+            store_sql=store_sql,
+            store=store,
+            query=query,
+            embedding=embedding,
+            pipeline_id=pipeline_id,
+            dataset_name=dataset_name,
+            reranker_selection=reranker_selection,
         )
 
-    return {"status": "success", "results": results}
+        results.extend(final)
+        stages_by_source[query.id] = stages
+        if save_results:
+            _persist_search(store_sql, query, run.id, cfg, final, stages)
+
+    return {"status": "success", "results": results, "stages": stages_by_source}
 
 
 def _resolve_query(store_sql: SqlStore, query) -> SearchQuery | None:
@@ -300,44 +236,38 @@ def _resolve_query(store_sql: SqlStore, query) -> SearchQuery | None:
 def _persist_search(
     store_sql: SqlStore,
     query,
-    pipeline_id: uuid.UUID,
-    query_results: list[dict],
-    top_k: int,
-    search_method: str,
-    *,
-    reranker_provider_id: str | None = None,
-    reranker_top_k: int | None = None,
+    pipeline_id,
+    cfg: SearchPipelineConfig,
+    final_results: list[dict],
+    stages: dict,
 ) -> None:
-    """Save one query execution (query reference + text snapshot + results).
+    """Save one query execution: query reference, text snapshot, effective
+    config, final results and the per-stage snapshot.
 
-    ``query_text`` is written as an immutable snapshot of what was actually
-    executed. That is what lets a Search Query be renamed, re-worded or deleted
-    later without rewriting this execution's history.
+    ``query_text`` is an immutable snapshot of what was executed, so a Search
+    Query can be renamed/deleted later without rewriting history.
 
-    ``search_method`` records the strategy actually used
-    (``semantic``/``keyword``/``hybrid``) so the history endpoints report how a
-    search was run. When cross-encoder reranking was applied (hybrid only),
-    ``reranked``/``reranker_provider_id``/``reranker_top_k`` are recorded in the
-    same ``search_config`` blob so history reflects it — ``search_method`` stays
-    ``"hybrid"`` since reranking is a post-fusion refinement of that strategy.
+    ``search_config`` stores the full effective stage-based config *plus*
+    ``search_method``/``top_n`` mirrored flat so the older history summaries
+    keep rendering. ``stages`` stores the per-retriever/fused/reranked/final
+    rankings the Search Lab compares.
 
-    Best-effort: a persistence failure must never break search for the user,
-    so any error is logged and swallowed.
+    Best-effort: a persistence failure must never break search for the user.
     """
     try:
         search_query = _resolve_query(store_sql, query)
-        search_config: dict = {"top_n": top_k, "search_method": search_method}
-        if reranker_provider_id is not None:
-            search_config["reranked"] = True
-            search_config["reranker_provider_id"] = reranker_provider_id
-            search_config["reranker_top_k"] = reranker_top_k
+        search_config = cfg.model_dump(by_alias=True)
+        # Mirror the two flat fields the history summary still reads.
+        search_config["search_method"] = cfg.retrieval.mode
+        search_config["top_n"] = cfg.output.result_limit
         store_sql.searches.create(
             Search(
                 pipeline_id=pipeline_id,
                 query_id=search_query.id if search_query else None,
                 query_text=query.text,
                 search_config=search_config,
-                results=query_results,
+                results=final_results,
+                stages=stages,
             )
         )
     except Exception:

@@ -32,10 +32,18 @@ class Search(BaseModel):
         never rewrite what a past execution actually asked, so completed results
         and Evaluation Runs stay reproducible and inspectable.
     search_config
-        Opaque snapshot of the search parameters used (e.g. ``top_n`` and
-        ``search_method``), stored as JSONB.
+        Opaque snapshot of the search parameters used. Holds the effective
+        stage-based configuration (``retrieval``/``fusion``/``reranking``/
+        ``output``) plus ``top_n``/``search_method`` mirrored flat so history
+        summaries keep rendering. Stored as JSONB.
     results
-        The list of result hits returned for this execution, stored as JSONB.
+        The list of *final* result hits returned for this execution, stored as
+        JSONB.
+    stages
+        Snapshot of every pipeline stage's ranking (per-retriever candidates,
+        fused pool, reranked pool, final results) plus per-stage timing, so the
+        Search Lab can compare how fusion/reranking reshape results. Stored as
+        JSONB; empty for legacy rows created before staged search existed.
     created_at
         Set by the database server on insert.
     """
@@ -46,4 +54,5 @@ class Search(BaseModel):
     query_text: str = ""
     search_config: Dict = Field(default_factory=dict)
     results: Union[List[Dict], Dict] = Field(default_factory=list)
+    stages: Dict = Field(default_factory=dict)
     created_at: Optional[datetime] = None

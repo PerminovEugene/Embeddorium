@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { cx } from "./cx";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
-type Size = "sm" | "md";
+type Size = "sm" | "md" | "lg";
 
 // Variant styling lives here only. Pages must not re-declare button classes.
 const VARIANTS: Record<Variant, string> = {
@@ -24,6 +24,7 @@ const VARIANTS: Record<Variant, string> = {
 const SIZES: Record<Size, string> = {
   sm: "h-6 px-2 text-[11px] gap-1",
   md: "h-7 px-2.5 text-[12px] gap-1.5",
+  lg: "h-8 px-3 text-[13px] gap-2",
 };
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -47,7 +48,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       type = "button",
       ...rest
     },
-    ref
+    ref,
   ) => (
     <button
       ref={ref}
@@ -59,7 +60,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         "cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed",
         SIZES[size],
         VARIANTS[variant],
-        className
+        className,
       )}
       {...rest}
     >
@@ -70,12 +71,11 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       )}
       {children}
     </button>
-  )
+  ),
 );
 Button.displayName = "Button";
 
-interface IconButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   // Required: icon-only controls carry no visible text.
   label: string;
   icon: React.ReactNode;
@@ -102,7 +102,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
       "cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed",
       size === "sm" ? "h-6 w-6" : "h-7 w-7",
       VARIANTS[variant],
-      className
+      className,
     )}
     {...rest}
   >

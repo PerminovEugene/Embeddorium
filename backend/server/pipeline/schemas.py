@@ -65,6 +65,9 @@ class PipelineRunOut(_CamelModel):
     name: Optional[str] = None
     dataset: Dict[str, Any]
     actor_configs: Dict[str, Any]
+    # The vector size the run's collection was built for. Surfaced so the search
+    # pipeline context summary can show the embedding dimensions.
+    dimension: Optional[int] = None
     status: str
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
@@ -152,6 +155,9 @@ def pipeline_run_to_out(
         name=run.name,
         dataset=run.dataset,
         actor_configs=run.actor_configs,
+        # The embedding dimension is recorded inside the vector_store snapshot
+        # (VectorStoreSettings.dimension), not at the top level of the run.
+        dimension=(run.actor_configs or {}).get("vector_store", {}).get("dimension"),
         status=run.status,
         started_at=run.started_at,
         finished_at=run.finished_at,

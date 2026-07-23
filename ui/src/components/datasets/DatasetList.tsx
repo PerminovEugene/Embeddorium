@@ -1,5 +1,5 @@
 import React from "react";
-import ScrollableList from "../common/ScrollableList";
+import MasterList, { MasterListItem } from "../common/MasterList";
 import PreparationBadge from "./PreparationBadge";
 import { Dataset } from "./types";
 
@@ -10,38 +10,34 @@ interface DatasetListProps {
   loading?: boolean;
 }
 
-// Dataset-specific binding of the generic ScrollableList.
+// Dataset-specific binding of the shared MasterList.
 const DatasetList: React.FC<DatasetListProps> = ({
   datasets,
   selectedId,
   onSelect,
   loading,
-}) => {
-  if (loading) {
-    return <p className="text-ink-muted text-sm p-3">Loading…</p>;
-  }
-
-  return (
-    <ScrollableList<Dataset>
-      items={datasets}
-      getKey={(d) => d.id}
-      selectedKey={selectedId}
-      onSelect={onSelect}
-      emptyMessage="No datasets yet."
-      className="max-h-[60vh]"
-      renderItem={(d) => (
-        <div className="flex flex-col gap-1 min-w-0">
-          <span className="font-medium truncate">{d.name}</span>
-          <span className="text-xs opacity-70 uppercase tracking-wide">
-            {d.sourceType}
-          </span>
-          {/* Preparation state decides whether a pipeline can index this
-              dataset at all, so it belongs in the list, not just the detail. */}
-          <PreparationBadge status={d.preparationStatus} />
-        </div>
-      )}
-    />
-  );
-};
+}) => (
+  <MasterList<Dataset>
+    items={datasets}
+    getKey={(d) => d.id}
+    selectedKey={selectedId}
+    onSelect={onSelect}
+    loading={loading}
+    empty="No datasets yet."
+    className="min-h-0 flex-1"
+    renderItem={(d, { selected }) => (
+      <MasterListItem
+        selected={selected}
+        title={d.name}
+        // Preparation state decides whether a pipeline can index this dataset
+        // at all, so it belongs in the list, not just the detail.
+        badge={<PreparationBadge status={d.preparationStatus} />}
+        subtitle={
+          <span className="uppercase tracking-wide">{d.sourceType}</span>
+        }
+      />
+    )}
+  />
+);
 
 export default DatasetList;

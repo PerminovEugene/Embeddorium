@@ -48,3 +48,4 @@ tmp
 .DS_Store
 .claude/commit-context.md
 .codex/commit-context.md
+ui/.claude/commit-context.md
