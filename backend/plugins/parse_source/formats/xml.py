@@ -4,7 +4,7 @@ The parser itself is deliberately thin. All of the work — safe parsing,
 structural analysis and markdown rendering — lives in
 :mod:`backend.plugins.parse_source.xml_markdown`, which is schema-agnostic: it
 classifies nodes by *shape* (child composition, text weight, sibling repetition,
-attribute content) rather than by any vocabulary, so an Estonian legal act, an
+attribute content) rather than by any vocabulary.
 Atom feed and a hand-rolled export all render through the same rules.
 
 Documents belonging to a schema with conventions the generic algorithm cannot

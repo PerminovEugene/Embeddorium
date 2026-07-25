@@ -42,8 +42,8 @@ every pipeline you ever build from that dataset — including pipelines that do 
   providers, each carrying a full configuration snapshot.
 - Inspect per-source status, errors, skip reasons, provenance, and the raw/parsed artifacts
   on disk.
-- Run semantic (dense), keyword (BM25), and hybrid (RRF) retrieval, with optional
-  cross-encoder reranking.
+- Run vector/semantic, keyword/BM25, or hybrid retrieval with independent candidate limits,
+  selectable RRF, DBSF, weighted, or union fusion, and optional cross-encoder reranking.
 - Compare persisted searches side by side by chunk, document, or rank.
 - Build a reusable retrieval benchmark and score pipelines on Hit Rate, Recall, MRR, nDCG,
   and Passage Coverage.
@@ -55,7 +55,7 @@ every pipeline you ever build from that dataset — including pipelines that do 
 | --- | --- |
 | Validate an ingestion pipeline end to end | Use the `mock` provider to exercise every stage without a model server |
 | Compare chunking choices | Several pipelines over one prepared dataset, differing only in `chunk_document` |
-| Compare retrieval strategies | Run semantic / keyword / hybrid / hybrid+rerank against the same pipeline, then compare on the Search page's Compare tab |
+| Compare retrieval strategies | Vary retrieval mode, candidate depths, fusion strategy, reranking, and final result count against the same pipeline, then compare on the Search page's Compare tab |
 | Debug a bad result | Trace a hit back through chunk metadata, parsed text on disk, and the provider snapshot |
 | Measure a change | Annotate relevant passages once, then run an evaluation across pipelines |
 | Build domain-specific ingestion | Add a parser or chunker; the `legal_xml` chunker is a worked example |
@@ -115,7 +115,7 @@ MCP-dependent LangGraph prototype.
 | [Getting started](getting-started.md) | Install, quick start, local development, testing |
 | [Architecture](architecture.md) | Services, the two workflows, ingestion and retrieval flow, domain model, security |
 | [Ingestion](ingestion.md) | Datasets, preparation, pipelines, chunking, walkthroughs, troubleshooting |
-| [Retrieval](retrieval.md) | Semantic, keyword, hybrid, reranking, search comparison, evaluation |
+| [Retrieval](retrieval.md) | Staged search configuration, retrieval methods, fusion algorithms, reranking, search comparison, evaluation, and possible improvements |
 | [Plugins](plugins.md) | The plugin model, the API contract, and how to add one |
 | [Reference](reference.md) | Environment variables, HTTP API, capabilities matrix, troubleshooting |
 

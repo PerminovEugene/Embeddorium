@@ -8,7 +8,7 @@ fixture that motivated the rewrite.
 from pathlib import Path
 
 from backend.plugins.parse_source.formats.xml import XmlFormatParser
-from backend.shared.xml_utils import extract_act_title
+from backend.shared.xml_utils import extract_document_title
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -17,32 +17,33 @@ def _load_fixture(name: str) -> str:
     return (FIXTURES_DIR / name).read_text(encoding="utf-8")
 
 
-# --- shared act-title helper ------------------------------------------------
+# --- shared title helper ----------------------------------------------------
 #
-# `extract_act_title` still exists for the `filter_documents` actor. The XML
-# parser no longer depends on it; act titles reach the renderer through the
-# Juurakt *profile* instead.
+# `extract_document_title` is a schema-agnostic best-effort title used by the
+# `filter_documents` actor. It shares the renderer's analysis, so a Juurakt act
+# title is found through the Juurakt *profile* while generic documents fall back
+# to the conventional title-tag strategy — no vocabulary is hard-coded here.
 
 
-def test_extract_act_title_returns_pealkiri_text():
-    assert extract_act_title(_load_fixture("sample_act.xml")) == "Land Tax Act"
+def test_extract_document_title_returns_act_title_via_profile():
+    assert extract_document_title(_load_fixture("sample_act.xml")) == "Land Tax Act"
 
 
-def test_extract_act_title_returns_empty_string_when_missing():
+def test_extract_document_title_returns_empty_string_when_missing():
     content = "<oigusakt xmlns='Juurakt'><sisu>no title here</sisu></oigusakt>"
 
-    assert extract_act_title(content) == ""
+    assert extract_document_title(content) == ""
 
 
-def test_extract_act_title_returns_empty_string_on_malformed_xml():
-    assert extract_act_title("<not <valid xml") == ""
+def test_extract_document_title_returns_empty_string_on_malformed_xml():
+    assert extract_document_title("<not <valid xml") == ""
 
 
-def test_generic_parser_does_not_import_the_act_title_helper():
-    """The generic parser must not be coupled to legal-act vocabulary."""
+def test_generic_parser_does_not_import_the_title_helper():
+    """The generic parser must not be coupled to the shared title helper."""
     source = Path(XmlFormatParser.__module__.replace(".", "/") + ".py").read_text()
 
-    assert "extract_act_title" not in source
+    assert "extract_document_title" not in source
 
 
 # --- plugin contract --------------------------------------------------------

@@ -15,9 +15,11 @@ from backend.tests.actors.pipeline_helpers import (
     uow_of,
 )
 
-# XML fixtures — use the ``pealkiri`` tag that extract_act_title looks for.
-_RELEVANT_XML = "<doc><pealkiri>Income Regulations</pealkiri></doc>"
-_NON_RELEVANT_XML = "<doc><pealkiri>General Provisions</pealkiri></doc>"
+# XML fixtures. These flat docs carry no extractable title, so the keyword
+# strategy matches against the raw body text — the same path web/HTML content
+# takes when extract_document_title returns "".
+_RELEVANT_XML = "<doc><title>Income Regulations</title></doc>"
+_NON_RELEVANT_XML = "<doc><title>General Provisions</title></doc>"
 
 _FILTER_KEYWORDS = "income,tax"
 
@@ -146,7 +148,7 @@ def test_no_keywords_is_passthrough(monkeypatch):
 
 def test_excluded_document_is_skipped(monkeypatch):
     """A document matching the exclude list is dropped even if it matches include."""
-    excluded_xml = "<doc><pealkiri>Income Regulations (repealed)</pealkiri></doc>"
+    excluded_xml = "<doc><title>Income Regulations (repealed)</title></doc>"
     monkeypatch.setattr(_filter_handler, "read_source_file", lambda p: excluded_xml)
 
     target = make_target(status=CrawlTargetStatus.FETCHED)

@@ -2,7 +2,7 @@ import React from "react";
 import { useFormContext } from "../FormContext";
 import { Field, NumberInput } from "../ui";
 import StageSection from "./StageSection";
-import { finalStageInputLimit } from "./pipeline";
+import { finalStageInputLimit, toPositiveInt } from "./pipeline";
 
 // Stage 4. The single control for how many results the *whole* search operation
 // returns — available whether or not reranking is on. When reranking is
@@ -12,6 +12,7 @@ const OutputStage: React.FC = () => {
   const { state, updatePipeline } = useFormContext();
   const { output, reranking } = state.pipeline;
   const cap = finalStageInputLimit(state.pipeline);
+  const resultCount = toPositiveInt(output.resultLimit) ?? 0;
 
   return (
     <StageSection
@@ -23,11 +24,9 @@ const OutputStage: React.FC = () => {
         <Field
           label="Final results"
           htmlFor="final-results"
-          description={
-            reranking.enabled
-              ? "Kept after reranking."
-              : `Top of the ${cap} candidates.`
-          }
+          description={`Top ${resultCount} of ${cap} candidates.${
+            reranking.enabled ? " Kept after reranking." : ""
+          }`}
         >
           <NumberInput
             id="final-results"

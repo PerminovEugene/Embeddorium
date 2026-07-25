@@ -1,21 +1,89 @@
 # Retrieval
 
-Embeddorium retrieves chunks with dense vector search, BM25 keyword search, or hybrid fusion
-with optional cross-encoder reranking — then lets you compare and score the results. For the
-request/response internals, see [Retrieval flow](architecture.md#retrieval-flow).
+Embeddorium runs retrieval as an explicit pipeline:
+**retrieval → fusion → optional reranking → output**. Retrieval can be dense vector search,
+BM25 keyword search, or both; hybrid search can use one of four fusion algorithms. Each stage
+has its own candidate or result limit.
+
+For the service-level implementation, see
+[Retrieval flow](architecture.md#retrieval-flow). For background, see
+[semantic search](https://en.wikipedia.org/wiki/Semantic_search),
+[vector databases](https://en.wikipedia.org/wiki/Vector_database), and
+[information retrieval](https://en.wikipedia.org/wiki/Information_retrieval).
+
+## Search pipeline
+
+The **Search** tab exposes the same stages the backend executes:
+
+1. **Retrieval** selects `vector`, `keyword`, or `hybrid` and sets an independent candidate
+   limit for each active retriever.
+2. **Fusion** appears only for hybrid retrieval. It combines and deduplicates the vector and
+   keyword rankings, then caps the pool passed downstream.
+3. **Reranking** is optional after any retrieval mode. A cross-encoder re-scores the active
+   candidate pool.
+4. **Output** sets the final number of results, whether reranking is enabled or not.
+
+The selected pipeline run fixes the dataset, Qdrant collection, embedding provider and model,
+vector dimension, and similarity metric. Search-time controls change retrieval behavior; they
+do not change how the run was indexed.
+
+Suggested scheme: a left-to-right flowchart starting with **query + selected pipeline run**.
+Retrieval branches into **Vector / Qdrant** and **Keyword / PostgreSQL BM25**. In hybrid mode
+the branches converge into a **Fusion** box; in single-retriever modes they bypass it. All
+paths then pass through a dashed, optional **Cross-encoder reranker** box and end at
+**Final results**. Label the edges with vector candidates, keyword candidates, fusion pool,
+and final results. Add a side branch from every executed stage to a **stage snapshot /
+Search Lab history** box.
+
+{{SCHEME_NEEDED}}
+
+### Candidate and result limits
+
+The limits are upper bounds, not promises that the corpus contains that many unique matches.
+The fresh UI starts with vector retrieval at 50 candidates and 10 final results. Its hybrid
+controls are prefilled with 50 vector candidates, 50 keyword candidates, an RRF pool of 30,
+and rank constant 60.
+
+| UI control | Wire field | Meaning |
+| --- | --- | --- |
+| Vector candidates | `retrieval.vector.candidateLimit` | Dense hits fetched before fusion or reranking |
+| Keyword candidates | `retrieval.keyword.candidateLimit` | BM25 hits fetched before fusion or reranking |
+| Fusion candidate pool size | `fusion.candidateLimit` | Maximum deduplicated hybrid candidates passed to reranking or output |
+| Final results | `output.resultLimit` | Maximum results returned by the whole search |
+
+For hybrid search, the fusion pool cannot exceed the sum of the two retriever limits. Final
+results cannot exceed the candidates entering the final stage. Fewer results are returned
+safely when retrieval produces fewer hits or both retrievers return the same chunks.
+
+Without reranking, the active retrieval or fusion ranking is truncated directly to
+`output.resultLimit`. With reranking, the whole active pool is scored and the reranker keeps
+`output.resultLimit`.
 
 ## Running a search
 
-`POST /search` takes one strategy and one or more query texts. Every strategy is scoped to a
-**pipeline run**, which fixes the collection, the embedding provider snapshot, and the ID used
-to filter results — so the query is always embedded with exactly the model the index was
-built with.
+`POST /search` takes a staged configuration and one or more query texts. This hybrid example
+asks each retriever for a different number of candidates, fuses them with RRF, and returns ten
+results without reranking:
 
 ```sh
 curl -sS -X POST http://localhost:8000/search \
   -H 'Content-Type: application/json' \
   -d '{
-    "configuration": { "runId": "<run-uuid>", "searchMethod": "semantic", "topK": 10 },
+    "configuration": {
+      "runId": "<run-uuid>",
+      "saveResults": true,
+      "retrieval": {
+        "mode": "hybrid",
+        "vector": { "candidateLimit": 50 },
+        "keyword": { "candidateLimit": 30 }
+      },
+      "fusion": {
+        "strategy": "rrf",
+        "candidateLimit": 40,
+        "parameters": { "rankConstant": 60 }
+      },
+      "output": { "resultLimit": 10 }
+    },
     "source": { "inputs": [{"id":"q1","text":"your query"}] }
   }'
 ```
@@ -25,11 +93,16 @@ curl -sS -X POST http://localhost:8000/search \
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `runId` | yes | The pipeline run to search |
-| `searchMethod` | no | `semantic` (default), `keyword`, or `hybrid`. `embedding` is a legacy alias for `semantic` |
-| `topK` | no | Positive integer; defaults to `10` |
-| `useReranking` | no | Hybrid only; see [Reranking](#reranking) |
-| `rerankerProviderId` | with reranking | A `cross-encoder` provider ID |
-| `rerankerTopK` | with reranking | Positive integer, no default |
+| `saveResults` | no | Save final results, configuration, and stage snapshots to Search Lab history; defaults to `true` |
+| `retrieval.mode` | no | `vector` (default), `keyword`, or `hybrid` |
+| `retrieval.vector.candidateLimit` | no | Positive integer; defaults to `10` at the API model layer when vector retrieval is active |
+| `retrieval.keyword.candidateLimit` | no | Positive integer; defaults to `10` at the API model layer when keyword retrieval is active |
+| `fusion.strategy` | no | In hybrid mode: `rrf` (default), `dbsf`, `weighted`, or `union` |
+| `fusion.candidateLimit` | no | In hybrid mode: positive integer; maximum fused candidates passed downstream; defaults to `10` |
+| `fusion.parameters` | no | Strategy-dependent RRF rank constant or weighted-fusion weights and normalization |
+| `reranking.enabled` | no | Enable cross-encoder reranking after any retrieval mode |
+| `reranking.providerId` | with reranking | ID of a current `cross-encoder` provider |
+| `output.resultLimit` | no | Positive integer; final result count, default `10` |
 
 Each item in `source.inputs` needs `id` and `text`, and optionally carries query identity:
 
@@ -39,77 +112,199 @@ Each item in `source.inputs` needs `id` and `text`, and optionally carries query
 | `saveQuery` | Create (or reuse) a saved query for this text inline |
 | `queryLabel` | Label used when `saveQuery` creates one |
 
-With none of these, the search is ad hoc: the text is still recorded as an unsaved query row
-so history works, without cluttering the saved-query picker.
+With none of these, a persisted search is recorded as an unsaved query so history works
+without cluttering the saved-query picker. If `saveResults` is `false`, no search execution
+or query row is written.
 
-The response is `{"status":"success","results":[...]}`. Hits carry query ID and text, score,
-chunk and document IDs, chunk index and text, dataset name, source URL, and chunk metadata.
-One `searches` row is written per query input, with results in ranked order — so a hit's list
-index is its rank. This write is best-effort and never fails a search.
+The response contains `results` plus `stages`, keyed by input ID. A stage snapshot records
+the active per-retriever rankings, hybrid fusion results, reranked results when enabled, final
+results, per-stage latency, and candidate counts. Inactive stages are omitted. Hits carry
+query ID and text, score, chunk and document IDs, chunk index and text, dataset name, source
+URL, and chunk metadata.
 
-## Semantic (dense vector) search
+When `saveResults` is enabled, one `searches` row is written per query input. Results remain
+in ranked order, so a hit's list index is its rank. Persistence is best-effort and never fails
+an otherwise successful search.
+
+### Legacy flat configuration
+
+The backend still accepts the old flat fields for saved clients and UI state. New integrations
+should use the staged shape because it makes every limit unambiguous.
+
+| Legacy input | Effective staged configuration |
+| --- | --- |
+| `searchMethod: semantic` or `embedding`, `topK: N` | Vector candidates `N`, final results `N` |
+| `searchMethod: keyword`, `topK: N` | Keyword candidates `N`, final results `N` |
+| `searchMethod: hybrid`, `topK: N` | Vector candidates `N`, keyword candidates `N`, RRF pool `N`, final results `N` |
+| Hybrid plus `useReranking`, `rerankerProviderId`, `rerankerTopK: M` | Same hybrid pool; reranking enabled; final results `M` |
+
+Legacy `topK` defaults to `10`. Legacy hybrid always maps to RRF with rank constant `60`.
+Legacy reranking remains hybrid-only; the staged configuration is required to rerank vector-
+or keyword-only retrieval.
+
+## Retrieval methods
+
+### Vector (semantic) search
 
 The server builds an embedding client from the run's provider snapshot, embeds the query with
 L2 normalization, and asks the run's Qdrant collection for the nearest points filtered by
 `pipeline_run_id`. The collection's configured distance controls ranking, and the returned
 score is the Qdrant similarity score — **higher is better**.
 
-In the UI: **Search → Select pipeline results**, choose the run, set method **Semantic
-(vector)**, enter a query, choose Top K, submit.
+Use vector search when conceptual similarity matters more than literal term overlap. It can
+find paraphrases and related wording, but its quality depends on the embedding model and the
+corpus. See [semantic search](https://en.wikipedia.org/wiki/Semantic_search),
+[word embeddings](https://en.wikipedia.org/wiki/Word_embedding), and
+[nearest-neighbor search](https://en.wikipedia.org/wiki/Nearest_neighbor_search).
+
+`retrieval.vector.candidateLimit` controls the dense candidate depth. The list can be
+truncated directly, or passed to the optional reranker.
 
 Semantic search requires the run's embedding provider to still be reachable from the API
 container. Do not judge relevance on a mock-backed run — mock query and chunk vectors are
 random.
 
-## Keyword (BM25) search
+### Keyword (BM25) search
 
 PostgreSQL ranks `document_chunks.text` with the `pg_textsearch` `<@>` operator, scoped to the
-selected pipeline. Keyword search never calls the embedding provider or Qdrant.
+selected pipeline. Keyword search never calls the embedding provider or Qdrant. It is useful
+for exact names, identifiers, quoted phrases, and domain terms that an embedding model may
+blur. See [Okapi BM25](https://en.wikipedia.org/wiki/Okapi_BM25) and the
+[bag-of-words model](https://en.wikipedia.org/wiki/Bag-of-words_model).
 
-```sh
-curl -sS -X POST http://localhost:8000/search \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "configuration": { "runId": "<run-uuid>", "searchMethod": "keyword", "topK": 10 },
-    "source": { "inputs": [{"id":"q1","text":"exact product or legal term"}] }
-  }'
-```
+`retrieval.keyword.candidateLimit` controls the BM25 candidate depth. The ranking can be
+truncated directly, or passed to the optional reranker.
 
 The raw operator score is **negated**: a lower, more-negative score is a better match. This is
-the opposite convention from Qdrant, RRF, and rerankers.
+the opposite convention from Qdrant, fusion outputs, and rerankers. The hybrid boundary flips
+the sign before score-based fusion so every fusion algorithm receives a higher-is-better
+signal.
 
 If the migration that creates the BM25 extension and index failed, this path cannot run;
 re-run `scripts/migrate.sh` and inspect its output and the `postgres` logs.
 
-## Hybrid search and RRF
+### Hybrid search
 
-Hybrid runs the dense and BM25 paths at the same `topK` depth and combines their chunk
-*rankings* — not their raw scores — with Reciprocal Rank Fusion:
+Hybrid search runs vector and keyword retrieval independently, each at its own candidate
+depth. A selected [fusion algorithm](#fusion-algorithms) deduplicates the combined candidates,
+orders them, and caps the fused pool before optional reranking or final output.
+
+Use hybrid search when both semantic recall and literal precision matter. A chunk returned by
+both retrievers appears once in the fused pool, but both signals can affect its fused score.
+
+```json
+{
+  "retrieval": {
+    "mode": "hybrid",
+    "vector": { "candidateLimit": 60 },
+    "keyword": { "candidateLimit": 40 }
+  },
+  "fusion": {
+    "strategy": "weighted",
+    "candidateLimit": 50,
+    "parameters": {
+      "vectorWeight": 0.7,
+      "keywordWeight": 0.3,
+      "normalization": "minmax"
+    }
+  },
+  "output": { "resultLimit": 10 }
+}
+```
+
+The two retrieval calls currently execute one after the other. Their hydrated rankings are
+also recorded separately in the stage snapshot, which makes it possible to inspect what
+fusion promoted or demoted.
+
+## Fusion algorithms
+
+Fusion is active only in hybrid mode. Vector similarity is already higher-is-better; the
+backend negates the stored BM25 score before fusion so both ranked inputs use the same
+orientation. Fusion scores replace the retriever score in the fused result and are meaningful
+only within that fused list.
+
+### Reciprocal Rank Fusion (RRF)
+
+[Reciprocal Rank Fusion](https://doi.org/10.1145/1571941.1572114) combines positions and
+ignores raw retriever scores:
 
 ```text
-score(chunk) = sum over lists of 1 / (RRF_K + one_based_rank),   RRF_K = 60
+RRF(chunk) = sum over lists containing the chunk of
+             1 / (rankConstant + one_based_rank)
 ```
 
-The fused list is sorted by descending RRF score, with chunk ID as a deterministic tie-break,
-and cut to `topK`.
+`rankConstant` defaults to `60` and is configurable with
+`fusion.parameters.rankConstant`. Larger values flatten the difference between early and
+later ranks. A chunk appearing in both rankings receives a contribution from both. Results
+sort by descending score, with chunk ID as a deterministic tie-break.
 
-```sh
-curl -sS -X POST http://localhost:8000/search \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "configuration": { "runId": "<run-uuid>", "searchMethod": "hybrid", "topK": 20 },
-    "source": { "inputs": [{"id":"q1","text":"your query"}] }
-  }'
+RRF is the robust default when dense and BM25 score scales are incomparable or unstable. The
+tradeoff is that a retriever's confidence gap between its first and second result is discarded.
+It is a form of [rank aggregation](https://en.wikipedia.org/wiki/Rank_aggregation).
+
+### Distribution-Based Score Fusion (DBSF)
+
+DBSF preserves score-distribution shape. It independently converts each retriever's candidate
+scores to [z-scores](https://en.wikipedia.org/wiki/Standard_score), then sums the available
+standardized scores for each chunk:
+
+```text
+z = (score - retriever_mean) / retriever_standard_deviation
+DBSF(chunk) = z_vector(chunk) + z_keyword(chunk)
 ```
 
-`topK` is both the per-half candidate depth and the final limit. There are no separate
-dense/sparse depths, and `RRF_K` is fixed rather than user-tunable.
+There are no configurable DBSF parameters. If every score in one retriever is equal, that
+retriever's normalized values are all zero and it contributes no discriminating signal. DBSF
+can preserve a strong confidence gap that RRF ignores, but it is more sensitive to small
+candidate pools and unusual score distributions.
+
+### Weighted Score Fusion
+
+Weighted fusion normalizes each retriever independently, then takes a weighted sum:
+
+```text
+Weighted(chunk) =
+    normalized_vector_weight  * normalized_vector_score
+  + normalized_keyword_weight * normalized_keyword_score
+```
+
+`vectorWeight` and `keywordWeight` must be non-negative and at least one must be non-zero.
+The backend normalizes them to sum to one, so `2:1` and `0.667:0.333` express the same
+preference.
+
+The `normalization` parameter selects one of two methods:
+
+- `minmax` maps each retriever's scores to `[0, 1]`. If all scores are equal, they all map to
+  `1.0`. See [min-max normalization](https://en.wikipedia.org/wiki/Feature_scaling#Rescaling_%28min-max_normalization%29).
+- `zscore` centers scores at zero with unit population variance. If variance is zero, all
+  values map to `0.0`. See [standard scores](https://en.wikipedia.org/wiki/Standard_score).
+
+Weighted fusion is useful when evaluation shows that one retriever is consistently more
+reliable. Its weights and normalization should be tuned on representative queries rather than
+chosen from raw score magnitudes.
+
+### Union Only
+
+Union Only merges and deduplicates the two candidate lists without constructing a meaningful
+cross-retriever relevance ranking. Each chunk is ordered by its best zero-based rank across
+the inputs; `1 / (1 + best_rank)` is stored only as a stable positional proxy.
+
+Use Union Only when a downstream reranker will establish the final order. Without reranking,
+the UI warns that vector rank 1 and keyword rank 1 are not inherently comparable.
 
 ## Reranking
 
-An optional second stage, available **only** for hybrid search. A saved `cross-encoder`
-provider scores each `(query, chunk text)` pair from the fused pool, replaces the score, sorts
-descending, and keeps `rerankerTopK`.
+Reranking is an optional stage after vector, keyword, or hybrid retrieval. A saved
+`cross-encoder` provider reads each `(query, chunk text)` pair jointly, replaces the active
+pool's score, sorts descending, and returns `output.resultLimit` results. This is the familiar
+two-stage pattern described under
+[learning to rank](https://en.wikipedia.org/wiki/Learning_to_rank#In_information_retrieval):
+fast retrieval creates a candidate set and a more expensive model refines it.
+
+Only candidates with non-empty `chunkText` can be reranked. Reranking improves precision only
+within its input pool; it cannot recover a relevant chunk that the retriever or fusion stage
+did not include. Increasing candidate limits can improve reranker recall but can also increase
+latency.
 
 The backend expects an HTTP service with a Jina/Cohere-style rerank contract: the request
 carries `model`, `query`, and `documents`; each result carries `index` and either
@@ -147,29 +342,79 @@ curl -sS -X POST http://localhost:8000/search \
   -d '{
     "configuration": {
       "runId": "<run-uuid>",
-      "searchMethod": "hybrid",
-      "topK": 30,
-      "useReranking": true,
-      "rerankerProviderId": "<cross-encoder-provider-uuid>",
-      "rerankerTopK": 5
+      "retrieval": {
+        "mode": "hybrid",
+        "vector": { "candidateLimit": 50 },
+        "keyword": { "candidateLimit": 50 }
+      },
+      "fusion": {
+        "strategy": "rrf",
+        "candidateLimit": 30,
+        "parameters": { "rankConstant": 60 }
+      },
+      "reranking": {
+        "enabled": true,
+        "providerId": "<cross-encoder-provider-uuid>"
+      },
+      "output": { "resultLimit": 5 }
     },
     "source": { "inputs": [{"id":"q1","text":"your query"}] }
   }'
 ```
 
-The provider ID and a positive `rerankerTopK` are both required. An unknown ID or a
-non-cross-encoder provider returns HTTP 400. A runtime rerank failure is logged and degrades to
-the original hybrid order, capped to `rerankerTopK`.
+The provider ID and a positive final result limit are required. An unknown ID or a
+non-cross-encoder provider returns HTTP 400. A runtime rerank failure is logged and degrades
+to the input pool's original order, capped to `output.resultLimit`, so an otherwise valid
+search still succeeds.
 
 Unlike ingestion, reranking is **not** part of a run snapshot: it is selected per search.
 
 ## Comparing scores across strategies
 
 Scores from different strategies do not share a scale. A BM25 raw score, a Qdrant similarity
-score, an RRF score, and a reranker score are not comparable in magnitude, and BM25 is
-lower-is-better while the others are higher-is-better.
+score, any fusion score, and a reranker score are not comparable in magnitude. BM25 results
+stored at the retrieval stage are lower-is-better; vector, fusion, and reranker scores are
+higher-is-better.
 
 **Compare rankings, not score values.**
+
+## Choosing a starting configuration
+
+| Goal | Suggested starting point |
+| --- | --- |
+| Exact identifiers, names, or legal terms | Keyword, 30–50 candidates, final 10 |
+| Paraphrases and conceptual similarity | Vector, 30–50 candidates, final 10 |
+| General-purpose retrieval | Hybrid, 50 vector + 50 keyword, RRF pool 30, final 10 |
+| Best top-of-list precision | Retrieve broadly, fuse to 30–100 candidates, rerank to 5–10 |
+| Test a learned reranker's value without fusion effects | Vector or keyword plus reranking |
+| Let the reranker make all cross-retriever ordering decisions | Hybrid + Union Only + reranking |
+
+These are starting points, not universal defaults. Compare configurations on the same saved
+queries and use [retrieval evaluation](#retrieval-evaluation) before adopting one.
+
+## Possible search improvements
+
+The following ideas are **not implemented**. They are candidates for future work and should be
+validated against representative evaluation sets before becoming defaults.
+
+| Area | Candidate method | Potential value | Main cost or risk |
+| --- | --- | --- | --- |
+| Lexical retrieval | Language-aware analyzers, stemming, phrase/proximity operators, fielded BM25/BM25F | Better handling of morphology and structured documents | Index schema and language-specific configuration |
+| Learned sparse retrieval | [SPLADE](https://arxiv.org/abs/2107.05720) | Semantic expansion while retaining sparse term matching | Another model and a larger sparse index |
+| Late interaction | [ColBERT](https://arxiv.org/abs/2004.12832) | Token-level semantic matching that can outperform one-vector-per-chunk retrieval | Larger indexes and more query-time computation |
+| Query processing | [Query expansion](https://en.wikipedia.org/wiki/Query_expansion), multi-query retrieval, or pseudo-relevance feedback | Higher recall for short or ambiguous queries | Query drift, extra model calls, and more candidates |
+| Fusion | CombSUM/CombMNZ, [Borda count](https://en.wikipedia.org/wiki/Borda_count), robust/quantile normalization, or query-adaptive weights | More choices for corpora where RRF or fixed weights underperform | More parameters and greater overfitting risk |
+| Diversification | Maximal Marginal Relevance or result clustering | Reduces near-duplicate chunks and broadens coverage | Can demote the single most relevant passage |
+| Learned ranking | Train a [learning-to-rank](https://en.wikipedia.org/wiki/Learning_to_rank) model from judgments or interaction data | Query-dependent use of retrieval, metadata, and quality signals | Requires sufficient unbiased labels and model operations |
+| Filtering | Metadata, language, date, document-type, tenant, or access-control filters | Narrows retrieval to the valid search space before ranking | Filter semantics must be supported consistently by Qdrant and PostgreSQL |
+| Context assembly | Neighbor-chunk expansion or parent/child retrieval after ranking | Returns enough surrounding context without indexing only large chunks | More deduplication and evaluation complexity |
+| Operations | Execute hybrid retrievers concurrently; add timeouts, caching, batched reranking, and circuit breakers | Lower and more predictable latency | Concurrency limits and cache invalidation |
+| Tuning | Grid or Bayesian search over candidate depths, fusion parameters, and result limits using evaluation metrics | Replaces guesswork with corpus-specific settings | Compute cost and evaluation-set overfitting |
+| Evaluation UI | Reuse the staged Search form for evaluation runs and parameter sweeps | Makes all fusion, reranking, and limit choices comparable without hand-written API requests | More run combinations and result-presentation complexity |
+
+A practical implementation order is: parallel hybrid retrieval and timeout controls; metadata
+filters; evaluation-driven tuning of the existing limits and fusion parameters; then new
+retrievers or learned ranking once the evaluation corpus is large enough to justify them.
 
 ## Search queries
 
@@ -203,9 +448,10 @@ The **Compare** tab of the Search page (`/?tab=compare`) compares searches that 
 executed and persisted. It does not run retrieval and computes no metrics — it is inspection
 and comparison. For scoring, use [retrieval evaluation](#retrieval-evaluation).
 
-Run each configuration from the **Search** tab first — for example semantic, keyword, hybrid,
-and hybrid with reranking on the same query. The **History** tab lists every saved launch;
-opening one shows its stored results, and **Compare** queues it into the Compare tab.
+Run each configuration from the **Search** tab first — for example vector, keyword, each hybrid
+fusion strategy, and reranked variants on the same query. The **History** tab lists every
+saved launch; opening one shows its stored results, and **Compare** queues it into the Compare
+tab.
 
 ### Selection rules
 
@@ -304,14 +550,20 @@ Click **Run evaluation** and choose:
 - **Pipelines** — only pipelines built from this set's dataset are listed. Comparing across
   corpora is meaningless: the ground-truth offsets index documents a foreign pipeline never
   saw.
-- **Retrieval method** and **Top K** — passed straight through to the normal search path.
+- **Retrieval method** and **Top K** — the current UI's simplified controls, passed through
+  the production search path via the legacy configuration mapping. Hybrid therefore uses RRF
+  with rank constant 60 and the same `topK` for both retrievers, fusion, and output.
 - **Match threshold** — how much of an expected passage a retrieved chunk must cover to count
   as a hit.
 
+REST callers can instead put the staged configuration under the evaluation request's
+`searchConfig` field (without `runId`, which the runner adds for each selected pipeline). This
+supports independent limits, every fusion strategy, and reranking even though the current
+Evaluation UI does not expose those controls yet.
+
 If any judgment is stale, the run is blocked until you review it. A failing query is recorded
 with its error and counted rather than abandoning the run. Each run snapshots the selected
-pipelines, retrieval method, top-K, fusion and reranking config, the matching policy, and the
-corpus fingerprint.
+pipelines, complete supplied search configuration, matching policy, and corpus fingerprint.
 
 ### How chunk-to-passage matching works
 

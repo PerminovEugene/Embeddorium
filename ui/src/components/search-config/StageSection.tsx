@@ -21,12 +21,12 @@ const StageSection: React.FC<StageSectionProps> = ({
   muted,
   children,
 }) => (
-  <section className="rounded-lg border border-line bg-surface-panel">
-    <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+  <section className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface-panel">
+    <header className="flex items-center justify-between gap-3 border-b border-line bg-surface-raised/25 px-4 py-2.5">
       <div className="flex min-w-0 items-center gap-2.5">
         <span
           aria-hidden
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line text-[11px] font-semibold text-ink-dim tabular-nums"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/10 text-[10px] font-semibold text-accent tabular-nums"
         >
           {index}
         </span>
@@ -39,7 +39,7 @@ const StageSection: React.FC<StageSectionProps> = ({
       </div>
       {actions && <div className="shrink-0">{actions}</div>}
     </header>
-    <div className={`px-4 py-3 ${muted ? "opacity-60" : ""}`}>{children}</div>
+    <div className={`px-4 py-3 ${muted ? "opacity-70" : ""}`}>{children}</div>
   </section>
 );
 

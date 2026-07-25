@@ -61,8 +61,8 @@ def _build_chunk_input(*, document, store: SqlStore) -> ChunkInput:
 
     The raw content is re-read from disk via the persisted ``raw_content_path``
     on the document's source fetch — the structured tree (e.g. the parsed XML
-    act) is lost once the parse stage flattens it into ``document.text_path`` —
-    so structure-aware chunkers (e.g. ``legal_xml``) re-parse the raw bytes
+    document) is lost once the parse stage flattens it into
+    ``document.text_path`` — so structure-aware chunkers re-parse the raw bytes
     themselves. Both files are Dataset-owned artifacts read read-only here.
     ``raw_content`` is ``None`` when no fetch row or raw file exists, which
     every chunker must tolerate.

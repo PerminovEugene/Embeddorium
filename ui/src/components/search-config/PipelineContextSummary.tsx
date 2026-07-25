@@ -35,21 +35,28 @@ const PipelineContextSummary: React.FC = () => {
   }
 
   return (
-    <div className="rounded-md border border-line bg-surface-panel p-3">
-      <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
-        <Item label="Pipeline" value={run.name} />
-        <Item label="Dataset" value={run.group} />
-        <Item label="Collection" value={run.collection} mono />
-        <Item
-          label="Embedding"
-          value={`${run.embedProvider} / ${run.embedModel}`}
-        />
-        <Item
-          label="Dimensions"
-          value={run.dimension != null ? String(run.dimension) : "—"}
-          mono
-        />
-        <Item label="Similarity" value={run.similarity} />
+    <div className="rounded-md border border-line bg-surface-raised/35 p-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-0">
+        <div className="flex min-w-0 flex-col gap-3 sm:pr-4">
+          <Item label="Pipeline" value={run.name} />
+          <Item
+            label="Embedding"
+            value={`${run.embedProvider} / ${run.embedModel}`}
+            mono
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-3 border-t border-line pt-3 sm:border-t-0 sm:border-l sm:px-4 sm:pt-0">
+          <Item label="Dataset" value={run.group} />
+          <Item
+            label="Dimensions"
+            value={run.dimension != null ? String(run.dimension) : "—"}
+            mono
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-3 border-t border-line pt-3 sm:border-t-0 sm:border-l sm:pl-4 sm:pt-0">
+          <Item label="Collection" value={run.collection} mono />
+          <Item label="Similarity" value={run.similarity} />
+        </div>
       </div>
     </div>
   );

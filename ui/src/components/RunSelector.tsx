@@ -110,12 +110,17 @@ const RunSelector: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col mr-5" style={{ minWidth: 320 }}>
-      <label className="text-sm font-medium text-ink mb-1">
+    <div className="flex min-w-0 flex-col gap-1">
+      <label
+        htmlFor="pipeline-run"
+        className="text-[11px] font-medium text-ink-dim"
+      >
         Pipeline run
       </label>
-      <div className="flex flex-row items-center gap-2">
-        <select className={controlClass}
+      <div className="flex min-w-0 items-center gap-2">
+        <select
+          id="pipeline-run"
+          className={controlClass}
           value={selectedRun?.id ?? ""}
           onChange={handleChange}
         >
@@ -135,7 +140,11 @@ const RunSelector: React.FC = () => {
           icon={<RefreshCw size={14} className={loading ? "animate-spin" : undefined} />}
         />
       </div>
-      {error && <span className="text-danger text-sm mt-1">{error}</span>}
+      {error && (
+        <span role="alert" className="text-[11px] text-danger">
+          {error}
+        </span>
+      )}
       {/* The selected run's metadata is rendered by PipelineContextSummary,
           which sits directly below this selector, so it is not duplicated here. */}
     </div>

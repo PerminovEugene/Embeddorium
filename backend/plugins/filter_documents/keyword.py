@@ -47,14 +47,14 @@ class KeywordFilter(FilterStrategy):
                 label="Include keywords",
                 type="text",
                 default="",
-                placeholder="income, tax",
+                placeholder="Some word, another word",
             ),
             FieldSpec(
                 key="exclude_keywords",
                 label="Exclude keywords",
                 type="text",
                 default="",
-                placeholder="draft, repealed",
+                placeholder="Some word, another word",
             ),
         ],
     )

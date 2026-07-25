@@ -2,8 +2,7 @@
 
 The classifier answers one question per node — *what structural role does this
 play?* — using shape alone: child composition, text weight, sibling repetition
-and attribute content. It never consults a schema's vocabulary, so the same
-rules serve an Estonian legal act, an Atom feed and a hand-rolled export.
+and attribute content. It never consults a schema's vocabulary.
 
 The decision order below matters; each test assumes the earlier ones failed.
 

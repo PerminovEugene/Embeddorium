@@ -1,45 +1,32 @@
-"""Small shared XML helpers for the Estonian legal-act (``Juurakt``) format.
+"""Shared helper for pulling a human-readable title out of raw document XML.
 
-``extract_act_title`` pulls the act's ``pealkiri`` (title) out of raw act XML.
-It is shared because two unrelated consumers need it without depending on each
+``extract_document_title`` returns a best-effort title for any XML document. It
+is shared because two unrelated consumers need it without depending on each
 other's internals: the ``filter_documents`` actor (to obtain a document title
 for keyword filtering) and the ``parse_source`` XML format parser (to render the
-title as a heading). Keeping it here avoids ``filter_documents`` reaching into a
-``parse_source`` plugin module.
+title as a heading). Keeping it here lets ``filter_documents`` stay clear of the
+``parse_source`` plugin internals.
+
+Title detection is schema-agnostic: it reuses the same analysis the XML renderer
+runs, so no vocabulary is hard-coded here. A conventionally named title element
+(``title``, ``name``, ``heading``, ...) is picked up generically, and any
+schema-specific rule (e.g. the Estonian legal-act ``pealkiri``) lives in that
+package's rendering profiles rather than in this module.
 """
 
 from __future__ import annotations
 
-from xml.etree import ElementTree
-
-_TITLE_TAG = "pealkiri"
+from backend.plugins.parse_source.xml_markdown import XmlParseError, build_document
 
 
-def strip_namespace(tag: str) -> str:
-    """Return *tag* without its ``{namespace}`` prefix.
+def extract_document_title(content: str) -> str:
+    """Return the document's title, or ``""`` when it has none or isn't XML.
 
-    ``ElementTree`` reports namespaced tags as ``{uri}local``; every consumer
-    here cares about the local name only.
+    Non-XML input (e.g. HTML web pages) and titleless documents both yield
+    ``""``; callers fall back to matching the body text in that case.
     """
-    return tag.rsplit("}", 1)[-1]
-
-
-def parse_tree(content: str) -> ElementTree.Element | None:
-    """Parse *content* into an element tree, or ``None`` when it is not XML."""
     try:
-        return ElementTree.fromstring(content)
-    except ElementTree.ParseError:
-        return None
-
-
-def extract_act_title(content: str) -> str:
-    """Return the act's title (``pealkiri``), or ``""`` if it can't be found."""
-    root = parse_tree(content)
-    if root is None:
+        document, _ = build_document(content)
+    except XmlParseError:
         return ""
-
-    for elem in root.iter():
-        if strip_namespace(elem.tag) == _TITLE_TAG:
-            return "".join(elem.itertext()).strip()
-
-    return ""
+    return document.title

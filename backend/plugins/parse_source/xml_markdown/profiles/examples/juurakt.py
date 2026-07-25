@@ -1,13 +1,17 @@
-"""Rendering profile for the Estonian legal-act (``Juurakt``) schema.
+"""EXAMPLE custom profile — Estonian legal-act (``Juurakt``) schema.
 
-Every Juurakt-specific rule lives in this module. The generic renderer knows
-nothing about the vocabulary below, and removing this file changes nothing
-except that acts lose their ``# <title>`` heading and render the title as an
-ordinary field instead.
+This module is **not** part of Embeddorium's domain-agnostic core. It is a
+bundled, illustrative example of a schema-specific rendering profile, shipped so
+authors have a concrete reference to copy for their own document schemas. Delete
+it and nothing else changes — Juurakt documents simply fall back to the generic
+renderer (losing only the ``# <title>`` heading, which becomes an ordinary
+field). See ``../README.md`` for how to write your own profile.
 
-The one thing the generic algorithm cannot infer here is the title: the act's
-name sits at ``aktinimi/nimi/pealkiri``, and no generic, conservative strategy
-should promote an arbitrarily-named nested scalar to the document title.
+Every Juurakt-specific rule lives in this one module; the generic renderer knows
+nothing about the vocabulary below. The one thing the generic algorithm cannot
+infer here is the title: the act's name sits at ``aktinimi/nimi/pealkiri``, and
+no generic, conservative strategy should promote an arbitrarily-named nested
+scalar to the document title.
 """
 
 from __future__ import annotations

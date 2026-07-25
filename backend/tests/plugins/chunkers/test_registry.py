@@ -18,7 +18,6 @@ _BUILTIN_NAMES = {
     "text_fixed",
     "text_sentence",
     "text_sliding_window",
-    "legal_xml",
 }
 
 
@@ -56,8 +55,3 @@ def test_build_chunker_fills_defaults_for_missing_settings():
 def test_text_section_has_no_size_fields():
     cfg = get_chunker_class("text_section").config
     assert cfg.fields == []
-
-
-def test_legal_xml_has_restrictions_note():
-    cfg = get_chunker_class("legal_xml").config
-    assert "XML" in cfg.restrictions

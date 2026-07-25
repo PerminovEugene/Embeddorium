@@ -210,6 +210,7 @@ export function normalizedWeights(
 // ---- execution plan ------------------------------------------------------- //
 
 export interface ExecutionPlanRow {
+  kind: "vector" | "keyword" | "fusion" | "reranking" | "output";
   label: string;
   count: number;
   unit: "candidates" | "results";
@@ -217,7 +218,7 @@ export interface ExecutionPlanRow {
 
 export interface ExecutionPlan {
   rows: ExecutionPlanRow[];
-  // e.g. "50 vector + 50 keyword → RRF 30 → rerank 5"
+  // e.g. "50 vector + 50 keyword → RRF 30 → top 5"
   compact: string;
 }
 
@@ -238,16 +239,27 @@ export function executionPlan(p: PipelineConfig): ExecutionPlan {
   const keywordN = intOr(p.retrieval.keywordCandidateLimit, 0);
 
   if (mode === "vector" || mode === "hybrid") {
-    rows.push({ label: "Vector search", count: vectorN, unit: "candidates" });
+    rows.push({
+      kind: "vector",
+      label: "Vector search",
+      count: vectorN,
+      unit: "candidates",
+    });
   }
   if (mode === "keyword" || mode === "hybrid") {
-    rows.push({ label: "Keyword search", count: keywordN, unit: "candidates" });
+    rows.push({
+      kind: "keyword",
+      label: "Keyword search",
+      count: keywordN,
+      unit: "candidates",
+    });
   }
 
   if (mode === "hybrid") {
     compactParts.push(`${vectorN} vector + ${keywordN} keyword`);
     const pool = fusedPoolLimit(p);
     rows.push({
+      kind: "fusion",
       label: `${strategyLabel(p.fusion.strategy)} fusion`,
       count: pool,
       unit: "candidates",
@@ -261,13 +273,20 @@ export function executionPlan(p: PipelineConfig): ExecutionPlan {
 
   const resultN = intOr(p.output.resultLimit, 0);
   if (p.reranking.enabled) {
-    rows.push({ label: "Rerank (cross-encoder)", count: resultN, unit: "results" });
-    compactParts.push(`rerank ${resultN}`);
-  } else {
-    rows.push({ label: "Final results", count: resultN, unit: "results" });
-    if (mode === "hybrid") compactParts.push(`top ${resultN}`);
-    else compactParts.push(`top ${resultN}`);
+    rows.push({
+      kind: "reranking",
+      label: "Reranking",
+      count: finalStageInputLimit(p),
+      unit: "candidates",
+    });
   }
+  rows.push({
+    kind: "output",
+    label: "Final results",
+    count: resultN,
+    unit: "results",
+  });
+  compactParts.push(`top ${resultN}`);
 
   return { rows, compact: compactParts.join(" → ") };
 }

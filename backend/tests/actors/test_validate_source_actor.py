@@ -191,7 +191,7 @@ def test_url_normalisation_lowercases_and_strips_trailing_slash() -> None:
 
 def test_local_file_saves_target_and_enqueues_fetch(tmp_path: Path) -> None:
     file_path = tmp_path / "501012020001.xml"
-    file_path.write_text("<doc><pealkiri>Sample Document</pealkiri></doc>")
+    file_path.write_text("<doc><title>Sample Document</title></doc>")
     store = _make_store()
     broker = _make_broker()
 

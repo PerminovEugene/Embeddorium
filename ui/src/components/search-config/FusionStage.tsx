@@ -32,7 +32,7 @@ const FusionStage: React.FC = () => {
       description="How the vector and keyword rankings are combined."
     >
       <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <Field
             label="Fusion strategy"
             htmlFor="fusion-strategy"

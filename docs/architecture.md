@@ -65,7 +65,7 @@ A React 19 single-page application (TypeScript, Vite 6) calling `VITE_SERVER_URL
 
 | Path | Header label | Purpose |
 | --- | --- | --- |
-| `/` | Search | Three tabs over one workspace, selected by `?tab=`: **Search** (manual embedding comparison or pipeline-scoped retrieval), **Compare** (`?tab=compare`, compare persisted search executions) and **History** (`?tab=history`, browse saved searches and their stored results). `/search-comparison` redirects to the Compare tab. |
+| `/` | Search | Four tabs over one workspace, selected by `?tab=`: **Search** (manual embedding comparison or pipeline-scoped retrieval), **Compare** (`?tab=compare`, compare persisted search executions), **History** (`?tab=history`, browse saved searches and their stored results), and **Queries** (`?tab=queries`, manage reusable search queries). `/search-comparison` redirects to the Compare tab. |
 | `/datasets` | Datasets | Create/view/delete datasets, edit prep config, prepare, browse the corpus |
 | `/evaluation` | Evaluation | Evaluation sets, annotation workspace, evaluation runs |
 | `/providers` | LLM Providers | Create/view/delete provider configs |
@@ -239,7 +239,12 @@ RabbitMQ, target state, and worker logs.
 
 ## Retrieval flow
 
-The search API orchestrates retrieval synchronously for each query in the request.
+The search API orchestrates an explicit
+**retrieval → fusion → optional reranking → output** pipeline for each query in the request.
+The nested request configuration is validated by `backend/server/search/service/config.py`;
+older flat `searchMethod` / `topK` requests are migrated to the staged model before execution.
+See [Retrieval](retrieval.md#search-pipeline) for every method, fusion algorithm, parameter,
+and limit.
 
 ### Pipeline scoping
 
@@ -247,10 +252,26 @@ A search selects a **pipeline run**, not a raw collection: the run supplies the 
 provider snapshot, collection, and ID used to scope results.
 
 - Dense — Qdrant points carry a `pipeline_run_id` payload field and are filtered on it.
-- BM25 — `document_chunks` is joined to `crawl_targets` on `document_id`, filtered by
-  `crawl_targets.pipeline_id`.
+- BM25 — `document_chunks` is filtered directly on its `pipeline_id`.
 
 Both paths hydrate chunk text and document source URLs from PostgreSQL.
+
+### Stage execution
+
+1. **Retrieval** runs vector search, BM25, or both. Vector and keyword retrievers have
+   independent candidate limits. Keyword-only search does not resolve an embedding provider
+   and never touches Qdrant.
+2. **Fusion** runs only for hybrid retrieval. The selected registry strategy is RRF, DBSF,
+   weighted score fusion, or Union Only. It deduplicates candidate IDs and caps the fused pool.
+3. **Reranking** is optional for every retrieval mode. A current `cross-encoder` provider
+   re-scores the active pool; it is deliberately not part of the indexing run snapshot.
+4. **Output** truncates either the active retrieval/fusion ranking or the reranked ranking to
+   `output.resultLimit`.
+
+The response includes a stage snapshot keyed by query input ID: active retriever rankings,
+fusion and reranking outputs when present, final results, candidate counts, and per-stage
+latency. When result storage is enabled, the same snapshot and the effective nested
+configuration are persisted with the search execution.
 
 ### Result shape
 
@@ -259,11 +280,11 @@ chunk index and text, dataset name, source URL, and custom metadata.
 
 ### Error handling
 
-Missing or invalid run IDs, methods, `topK` values, or reranker configuration are HTTP
-errors. Embedding, Qdrant, and BM25 runtime failures propagate from the request. Only
-reranker runtime failures degrade gracefully, falling back to the original hybrid order
-capped to `rerankerTopK`. Search-history persistence failures are logged and swallowed, so
-they never fail a search.
+Missing or invalid run IDs, retrieval/fusion methods, positive limits, cross-stage limit
+relationships, weights, or reranker configuration are HTTP errors. Embedding, Qdrant, and
+BM25 runtime failures propagate from the request. Only reranker runtime failures degrade
+gracefully, falling back to the active input pool's order capped to `output.resultLimit`.
+Search-history persistence failures are logged and swallowed, so they never fail a search.
 
 Evaluation runs go through `search_db` — the exact function serving interactive `/search` —
 so a benchmark measures the implementation users actually query.

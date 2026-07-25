@@ -55,8 +55,9 @@ class DocumentChunkORM(Base):
         Integer,
         nullable=False,
     )
-    # Legal chunk classification + structured legal metadata. Defaults keep
-    # rows written by the generic text splitter (and pre-migration rows) valid.
+    # Structural chunk classification + structured metadata emitted by
+    # structure-aware chunkers. Defaults keep rows written by the generic text
+    # splitter (and pre-migration rows) valid.
     chunk_type: Mapped[str] = mapped_column(
         Text,
         nullable=False,

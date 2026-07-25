@@ -172,9 +172,9 @@ plugin `FieldSpec.key` values stay snake_case. There is no authentication.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/search` | Run one retrieval strategy for one or more queries |
+| POST | `/search` | Run a staged retrieval/fusion/reranking/output pipeline for one or more queries |
 | GET | `/searches` | List persisted executions (without hits) |
-| GET | `/searches/{id}` | One execution with its ordered results |
+| GET | `/searches/{id}` | One execution with its ordered final results and stage snapshot |
 | POST | `/compare` | Manual text-to-text embedding comparison |
 | GET | `/search-queries` | List queries (`savedOnly`, default `true`) |
 | POST | `/search-queries` | Create a saved query, reusing an identical one |
@@ -258,16 +258,25 @@ Statuses: **Supported** — implemented and usable. **Experimental** — present
 | `mock` | `embedding` | Supported | Random vectors; flow validation only |
 | `ollama` | `embedding` | Supported | External/host service |
 | `openai` | `embedding` | Supported | OpenAI-compatible; no explicit client HTTP timeout |
-| `ollama` | `cross-encoder` | Supported | Jina/Cohere-style HTTP contract; hybrid search only |
+| `ollama` | `cross-encoder` | Supported | Jina/Cohere-style HTTP contract; reranks vector, keyword, or hybrid candidates |
 
 ### Retrieval
 
-| Strategy | Status | Notes |
+| Strategy or capability | Status | Notes |
 | --- | --- | --- |
-| Semantic (dense) | Supported | Qdrant; `embedding` is a legacy alias |
+| Vector / semantic (dense) | Supported | Qdrant; `semantic` and `embedding` remain legacy request names |
 | Keyword (BM25) | Supported | PostgreSQL `pg_textsearch` |
-| Hybrid (RRF) | Supported | Fixed `RRF_K = 60`, single `topK` |
-| Cross-encoder reranking | Supported | Hybrid only |
+| Hybrid | Supported | Independent vector and keyword candidate limits |
+| RRF fusion | Supported | Configurable rank constant; default `60` |
+| DBSF fusion | Supported | Per-retriever z-score normalization and sum |
+| Weighted score fusion | Supported | Vector/keyword weights; min-max or z-score normalization |
+| Union Only | Supported | Deduplicated pool intended for downstream reranking |
+| Cross-encoder reranking | Supported | Optional after vector, keyword, or hybrid retrieval |
+| Stage-specific limits | Supported | Vector candidates, keyword candidates, fusion pool, and final results |
+| Stage snapshots | Supported | Per-retriever, fusion, reranking, final rankings, counts, and latency |
+
+See [Retrieval](retrieval.md) for the nested request shape, formulas, legacy-field mapping,
+score orientation, and configuration constraints.
 
 ### Evaluation
 

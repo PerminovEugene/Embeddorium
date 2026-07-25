@@ -1,4 +1,5 @@
 import React from "react";
+import { ChevronRight } from "lucide-react";
 import { useFormContext } from "../FormContext";
 import { Field, NumberInput, Select } from "../ui";
 import StageSection from "./StageSection";
@@ -92,12 +93,16 @@ const RetrievalStage: React.FC = () => {
           )}
         </div>
 
-        <details className="group text-[12px]">
-          <summary className="cursor-pointer list-none font-medium text-ink-muted hover:text-ink">
-            <span className="group-open:hidden">Advanced retrieval settings</span>
-            <span className="hidden group-open:inline">Hide advanced settings</span>
+        <details className="group overflow-hidden rounded-md border border-line bg-surface-input text-[12px]">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 font-medium text-ink-dim transition-colors hover:bg-surface-raised/50 hover:text-ink">
+            <ChevronRight
+              aria-hidden
+              size={13}
+              className="shrink-0 transition-transform group-open:rotate-90"
+            />
+            <span>Advanced retrieval settings</span>
           </summary>
-          <p className="mt-2 text-[11px] text-ink-muted">
+          <p className="border-t border-line px-3 py-2.5 text-[11px] text-ink-muted">
             No retriever-specific parameters for this collection yet. The distance
             metric and embedding model are fixed by the selected pipeline run.
           </p>

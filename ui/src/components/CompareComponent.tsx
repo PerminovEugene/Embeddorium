@@ -62,8 +62,8 @@ const CompareComponent = () => {
       {isDb && (
         <Panel>
           <PanelHeader
-            title="Retrieval pipeline"
-            description="The search runs as sequential stages: retrieval, fusion, reranking and output."
+            title="Pipeline run configuration"
+            description="Configure how candidates are retrieved, combined, reranked, and returned."
           />
           <PanelBody>
             <div className="flex flex-col gap-4">

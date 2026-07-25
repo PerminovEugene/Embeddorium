@@ -1,16 +1,21 @@
-"""Optional schema-specific rendering profiles.
+"""Optional, schema-specific rendering profiles (domain-agnostic core).
 
 The generic renderer is complete on its own — every document renders correctly
-with :data:`GENERIC_PROFILE`. A profile exists only to improve output for a
-schema whose conventions the generic algorithm cannot infer, and it can override
-a bounded set of decisions: title extraction, section labelling, inline element
-mappings, extra ignored attributes, and table/list recognition.
+with :data:`GENERIC_PROFILE`, and Embeddorium ships no domain assumptions. A
+profile exists only to improve output for a schema whose conventions the generic
+algorithm cannot infer, and it can override a bounded set of decisions: title
+extraction, section labelling, inline element mappings, extra ignored
+attributes, and table/list recognition.
+
+This module and :data:`GENERIC_PROFILE` are domain-agnostic and reference no
+particular vocabulary. Concrete, schema-specific profiles are *custom examples*
+that live under :mod:`.examples` (e.g. the Estonian ``Juurakt`` legal-act
+profile) — see ``README.md``.
 
 Profiles are selected by the document's **root namespace URI**, and are
-discovered the way the rest of the repo's plugins are: every module in this
-package is imported once and registers itself. That keeps schema knowledge
-entirely inside its own module — no generic module and no format parser
-references any particular vocabulary.
+discovered the way the rest of the repo's plugins are: every profile module
+(including those under :mod:`.examples`) is imported once and registers itself,
+keeping each schema's knowledge entirely inside its own module.
 """
 
 from __future__ import annotations
@@ -71,11 +76,15 @@ def profile_for(namespace: str) -> RenderProfile:
 
 
 def _discover() -> None:
-    """Import every profile module once so registration side effects run."""
+    """Import every profile module once so registration side effects run.
+
+    Walks submodules recursively so bundled example profiles under
+    :mod:`.examples` register themselves exactly like a top-level profile would.
+    """
     global _discovered
     if _discovered:
         return
     # Set first: a profile module importing this package must not re-enter.
     _discovered = True
-    for module in pkgutil.iter_modules(__path__):
-        importlib.import_module(f"{__name__}.{module.name}")
+    for module in pkgutil.walk_packages(__path__, prefix=f"{__name__}."):
+        importlib.import_module(module.name)

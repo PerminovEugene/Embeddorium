@@ -43,8 +43,8 @@ def test_exclude_wins_over_include():
 
 
 def test_exclude_matches_body_when_title_empty_web_like():
-    # Web/HTML content: extract_act_title returns "" so the title is empty and
-    # both gates fall back to the raw body.
+    # Web/HTML content: extract_document_title returns "" so the title is empty
+    # and both gates fall back to the raw body.
     strategy = _filter(exclude_keywords="repealed")
     body = "<html><body>This regulation has been repealed.</body></html>"
     assert strategy.is_relevant(title="", text=body) is False

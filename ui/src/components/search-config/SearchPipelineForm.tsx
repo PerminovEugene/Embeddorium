@@ -18,27 +18,31 @@ const SearchPipelineForm: React.FC = () => {
   const { warnings } = validatePipeline(state.pipeline);
 
   return (
-    <div className="flex flex-col gap-3">
-      <RetrievalStage />
-      {isHybrid && <FusionStage />}
-      <RerankingStage />
-      <OutputStage />
+    <div className="grid min-w-0 grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,7fr)_minmax(17rem,3fr)]">
+      <div className="flex min-w-0 flex-col gap-3">
+        <RetrievalStage />
+        {isHybrid && <FusionStage />}
+        <RerankingStage />
+        <OutputStage />
 
-      {warnings.length > 0 && (
-        <div className="flex flex-col gap-1.5 rounded-md border border-warn/40 bg-warn/10 p-2.5">
-          {warnings.map((w) => (
-            <div
-              key={w}
-              className="flex items-start gap-2 text-[11px] text-ink"
-            >
-              <AlertTriangle size={13} className="mt-px shrink-0 text-warn" />
-              <span>{w}</span>
-            </div>
-          ))}
-        </div>
-      )}
+        {warnings.length > 0 && (
+          <div className="flex flex-col gap-1.5 rounded-md border border-warn/40 bg-warn/10 p-2.5">
+            {warnings.map((w) => (
+              <div
+                key={w}
+                className="flex items-start gap-2 text-[11px] text-ink"
+              >
+                <AlertTriangle size={13} className="mt-px shrink-0 text-warn" />
+                <span>{w}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
-      <ExecutionPlan />
+      <aside className="min-w-0 xl:sticky xl:top-4">
+        <ExecutionPlan />
+      </aside>
     </div>
   );
 };

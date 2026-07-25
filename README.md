@@ -25,6 +25,8 @@ building, inspecting, and comparing RAG retrieval pipelines.
 
 * **Plugin-Based:** Extend Embeddorium with custom parsers, filters, chunkers, embedding providers, rerankers, and other pipeline components. When a data format, model provider, or processing strategy is not supported, add a plugin, refresh the UI, and use it as part of the same pipeline. Spend less time on integration boilerplate and more time improving retrieval.
 
+* **Domain-Agnostic:** The core makes no assumptions about your documents. Any schema-, format-, or domain-specific behavior lives in plugins. A few bundled plugins ship purely as *custom examples* you can copy or delete — for instance the Estonian legal-act (`Juurakt`) XML rendering profile in [`backend/plugins/parse_source/xml_markdown/profiles/examples/`](backend/plugins/parse_source/xml_markdown/profiles/README.md). Embeddorium is not tied to any single domain.
+
 * **Knowledge-Connected:** Turn websites, local files, and structured documents into searchable datasets for applications and AI agents. Use the built-in UI to configure pipelines and inspect retrieval behavior, then expose indexed knowledge through the HTTP API and MCP server.
 
 * **Evaluation-Driven:** Build evaluation sets from real queries, mark expected relevant passages, and compare retrieval configurations using metrics such as Recall@K, MRR, and nDCG. Measure individual search cases or aggregate results across a dataset to understand which pipeline configuration performs best.

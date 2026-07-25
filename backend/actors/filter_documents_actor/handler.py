@@ -35,7 +35,7 @@ from backend.shared.models import (
     CrawlTargetStatus,
     OutboxEvent,
 )
-from backend.shared.xml_utils import extract_act_title
+from backend.shared.xml_utils import extract_document_title
 from backend.shared.pipeline.actor_config import load_prep_config
 from backend.shared.pipeline.source_files import read_source_file
 from backend.shared.storage.sql.sql_store import SqlStore
@@ -80,10 +80,11 @@ def filter_documents(
         raise RuntimeError(f"source fetch missing for target {target_id}")
 
     raw = read_source_file(fetch.raw_content_path)
-    # extract_act_title is XML/Estonian-act specific and returns "" for HTML
-    # (web) content. That is fine: the keyword strategy falls back to the raw
-    # body when the title is empty, so web docs are gated on their content.
-    title = extract_act_title(raw)
+    # extract_document_title returns "" for non-XML (e.g. HTML web) content and
+    # for titleless documents. That is fine: the keyword strategy falls back to
+    # the raw body when the title is empty, so web docs are gated on their
+    # content.
+    title = extract_document_title(raw)
     logger.info("title_extracted id=%s title=%r", target_id, title)
 
     # The filter strategy owns the relevance decision (gate toggle + include/

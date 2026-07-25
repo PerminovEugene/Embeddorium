@@ -120,11 +120,11 @@ embedding batch has finished. Vectors appear in the Qdrant dashboard at
 ### 6. Run a search
 
 **Search → Select pipeline results**, choose the completed pipeline, enter a query, select
-**Keyword (BM25)**, and submit. Semantic and hybrid work mechanically with mock vectors, but
-their dense ranking is random.
+retrieval mode **Keyword**, keep the final result limit at its default, and submit. Vector and
+hybrid work mechanically with mock vectors, but their dense ranking is random.
 
 Each query is persisted with its ordered results. Continue with
-[Retrieval](retrieval.md).
+[Retrieval](retrieval.md) to configure independent candidate limits, fusion, and reranking.
 
 ## Local development setup
 

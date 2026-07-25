@@ -27,7 +27,6 @@ def test_list_chunkers_returns_builtins_with_camelcase_body():
         "text_section",
         "text_recursive",
         "text_fixed",
-        "legal_xml",
     } <= set(by_name)
 
     markdown = by_name["text_markdown"]
@@ -46,12 +45,6 @@ def test_list_chunkers_returns_builtins_with_camelcase_body():
     assert chunk_size_field["required"] is False
     assert chunk_size_field["default"] == 1200
     assert chunk_size_field["min"] == 1
-
-
-def test_legal_xml_declares_restrictions():
-    resp = client.get("/chunkers")
-    by_name = {entry["name"]: entry for entry in resp.json()}
-    assert by_name["legal_xml"]["restrictions"]
 
 
 def test_text_section_has_no_configurable_fields():

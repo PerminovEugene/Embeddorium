@@ -38,13 +38,13 @@ export const AppShell: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex overflow-hidden bg-surface-app">
+    <div className="flex min-h-dvh overflow-hidden bg-surface-app">
+      {" "}
       <Sidebar
         health={health}
         mobileOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
       />
-
       <div className="flex min-w-0 flex-1 flex-col">
         <TopCommandBar onOpenSidebar={() => setSidebarOpen(true)} />
         {/* The routed page owns its own scrolling so page headers and sticky
@@ -53,7 +53,6 @@ export const AppShell: React.FC = () => {
           <Outlet />
         </main>
       </div>
-
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}

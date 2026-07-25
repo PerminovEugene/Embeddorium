@@ -141,7 +141,7 @@ const RerankingStage: React.FC = () => {
           >
             <div
               id="reranker-model"
-              className="truncate rounded-md border border-line bg-surface-input px-2 py-1 font-mono text-[12px] text-ink-dim"
+              className="flex h-7 items-center truncate rounded-sm border border-line bg-surface-input px-2 font-mono text-[12px] text-ink-dim"
             >
               {selected?.config.model_name ?? "—"}
             </div>
@@ -151,7 +151,7 @@ const RerankingStage: React.FC = () => {
             label="Input candidates"
             description="Derived from the previous stage."
           >
-            <div className="rounded-md border border-line bg-surface-input px-2 py-1 font-mono tabular-nums text-[12px] text-ink-dim">
+            <div className="flex h-7 items-center rounded-sm border border-line bg-surface-input px-2 font-mono tabular-nums text-[12px] text-ink-dim">
               {inputCandidates}
             </div>
           </Field>

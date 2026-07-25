@@ -33,9 +33,9 @@ class Chunk:
     """One chunk of a document, as produced by a chunker plugin.
 
     ``chunk_type`` defaults to the generic searchable "passage" type; a
-    structure-aware chunker (e.g. ``legal_xml``) may emit other types
-    (``legal_body``, ``act_title``, ...) via ``metadata``/``chunk_type`` so
-    downstream retrieval can distinguish them.
+    structure-aware chunker may emit other types (e.g. ``title``, ``section``,
+    ``table``, ...) via ``metadata``/``chunk_type`` so downstream retrieval can
+    distinguish them.
 
     ``start_offset``/``end_offset`` are character offsets of the chunk within
     ``ChunkInput.text`` (start inclusive, end exclusive). Optional: chunkers

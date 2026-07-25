@@ -122,12 +122,38 @@ describe("executionPlan", () => {
     p.reranking = { enabled: true, providerId: "p" };
     p.output.resultLimit = "5";
     const plan = executionPlan(p);
-    expect(plan.compact).toBe("50 vector + 50 keyword → RRF 30 → rerank 5");
+    expect(plan.compact).toBe("50 vector + 50 keyword → RRF 30 → top 5");
     expect(plan.rows).toEqual([
-      { label: "Vector search", count: 50, unit: "candidates" },
-      { label: "Keyword search", count: 50, unit: "candidates" },
-      { label: "RRF fusion", count: 30, unit: "candidates" },
-      { label: "Rerank (cross-encoder)", count: 5, unit: "results" },
+      {
+        kind: "vector",
+        label: "Vector search",
+        count: 50,
+        unit: "candidates",
+      },
+      {
+        kind: "keyword",
+        label: "Keyword search",
+        count: 50,
+        unit: "candidates",
+      },
+      {
+        kind: "fusion",
+        label: "RRF fusion",
+        count: 30,
+        unit: "candidates",
+      },
+      {
+        kind: "reranking",
+        label: "Reranking",
+        count: 30,
+        unit: "candidates",
+      },
+      {
+        kind: "output",
+        label: "Final results",
+        count: 5,
+        unit: "results",
+      },
     ]);
   });
 });

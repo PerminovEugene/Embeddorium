@@ -5,10 +5,6 @@
 -- start inclusive / end exclusive. Written by chunk_document from the chunker
 -- plugin's output so retrieval can highlight or locate a chunk in its source.
 --
--- Both columns are nullable: existing rows predate position tracking, and
--- chunkers whose output is not a contiguous slice of the source (e.g. the
--- structure-aware legal_xml chunker) legitimately don't report positions.
---
 -- Idempotent (the runner re-applies every file on every boot): IF NOT EXISTS
 -- guards both columns.
 

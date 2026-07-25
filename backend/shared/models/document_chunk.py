@@ -22,8 +22,6 @@ class DocumentChunk(BaseModel):
     pipeline_id: Optional[uuid.UUID] = None
     text: str
     chunk_index: int
-    # "passage" for generic text chunks; legal_body/act_title/amendment_history/
-    # legal_metadata for chunks produced by the legal XML chunker.
     chunk_type: str = "passage"
     chunk_metadata: JsonObject = Field(default_factory=dict)
     # Character offsets of this chunk within the parsed source text
