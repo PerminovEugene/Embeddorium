@@ -62,4 +62,5 @@ class ContentTypeParse(ParseStrategy):
             intermediate=result.intermediate,
             output_format=result.output_format or parser.config.output_format,
             parser_name=result.parser_name or parser.config.name,
+            links=result.links,
         )

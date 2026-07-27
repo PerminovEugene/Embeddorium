@@ -82,6 +82,20 @@ def test_schedules_links_marks_them_and_finalizes():
     uow.set_status.assert_called_once_with(target.id, CrawlTargetStatus.PROCESSED)
 
 
+def test_depth_limit_finalizes_without_scheduling_child_links():
+    target = make_target(status=CrawlTargetStatus.PARSED, depth=3)
+    doc_id = uuid.uuid4()
+    store = _store_with_document(target, doc_id=doc_id, links=[_link(doc_id)])
+
+    schedule_discovered_links(crawl_target_id=str(target.id), store=store)
+
+    store.discovered_links.list_pending_by_document.assert_not_called()
+    uow = uow_of(store)
+    assert outbox_for_queue(uow, VALIDATE_SOURCE_QUEUE) == []
+    uow.mark_links_scheduled.assert_called_once_with([])
+    uow.set_status.assert_called_once_with(target.id, CrawlTargetStatus.PROCESSED)
+
+
 def test_finalizes_without_consulting_any_embed_state():
     """Preparation completion must not depend on chunking or embedding."""
     target = make_target(status=CrawlTargetStatus.PARSED)

@@ -211,10 +211,11 @@ Format parsers live under `backend/plugins/parse_source/formats` and declare a
 `prep_config.parse_source.parser` override or by the fetched content type; no match sets the
 crawl target to `skipped_unsupported`.
 
-A structured parser may return text, custom metadata, an intermediate JSON artifact, and an
-output format, all of which reach the chunker through `ChunkInput`. A chunker can restrict
-itself with `ChunkerConfig.accepted_input_formats`, which is validated against the parser's
-output format.
+A structured parser may return text, custom metadata, an intermediate JSON artifact, an
+output format, and explicit crawl links. Text and parser artifacts reach the chunker through
+`ChunkInput`; crawl links are persisted by `parse_source` and never depend on chunking. A
+chunker can restrict itself with `ChunkerConfig.accepted_input_formats`, which is validated
+against the parser's output format.
 
 Because the frontend selects a parser by content type, a new parser is discovered by the
 backend but selecting it from the UI requires a frontend change.

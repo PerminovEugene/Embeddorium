@@ -52,26 +52,26 @@ def _infer_source_type(url: str) -> str:
     return "web" if url.startswith(("http://", "https://")) else "local"
 
 
+def _resolve_parent_target(
+    *, payload: ValidateSourcePayload, store: SqlStore
+) -> CrawlTarget | None:
+    if payload.parent_document_id is None:
+        return None
+    return store.crawl_targets.get_by_document_id(payload.parent_document_id)
+
+
 def _resolve_log_dir(
-    *, payload: ValidateSourcePayload, source: NormalizedSource, store: SqlStore
+    *, source: NormalizedSource, parent_target: CrawlTarget | None
 ) -> str:
     """Compute this target's nested log_dir.
 
     Seeds (no parent) get a root-level folder; a child link's folder nests
     inside its parent target's folder, mirroring the discovery chain.
     """
-    parent_log_dir = None
-    if payload.parent_document_id is not None:
-        parent_target = store.crawl_targets.get_by_document_id(
-            payload.parent_document_id
-        )
-        if parent_target is not None:
-            parent_log_dir = parent_target.log_dir
-
     return build_log_dir(
         url=source.original_url,
         normalized_url=source.normalized_url,
-        parent_log_dir=parent_log_dir,
+        parent_log_dir=parent_target.log_dir if parent_target is not None else None,
     )
 
 
@@ -103,7 +103,13 @@ def handle(
     strategy = build_validation_strategy(source_type)
 
     source = strategy.normalize(payload=payload, settings=settings)
-    log_dir = _resolve_log_dir(payload=payload, source=source, store=store)
+    parent_target = _resolve_parent_target(payload=payload, store=store)
+    log_dir = _resolve_log_dir(source=source, parent_target=parent_target)
+    depth = (
+        parent_target.depth + 1
+        if parent_target is not None
+        else int(payload.parent_document_id is not None)
+    )
 
     with log_to(log_dir):
         # Shared dedup gate: when on, an already-active target with the same
@@ -149,14 +155,16 @@ def handle(
                 parent_document_id=payload.parent_document_id,
                 parent_chunk_id=payload.parent_chunk_id,
                 log_dir=log_dir,
+                depth=depth,
             )
         )
 
         logger.info(
-            "crawl_target_created id=%s url=%s source_type=%s log_dir=%s",
+            "crawl_target_created id=%s url=%s source_type=%s depth=%d log_dir=%s",
             target.id,
             source.original_url,
             source_type,
+            target.depth,
             log_dir,
         )
 

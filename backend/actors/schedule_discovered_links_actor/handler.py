@@ -14,12 +14,13 @@ outgoing links scheduled — preparation is complete for it. Crawl targets carry
 lets Dataset preparation finish without ever creating chunks, embeddings, or a
 vector collection.
 
-Links come from ``parse_source`` (extracted from the canonical parsed text), so
-this stage — and discovery as a whole — works with no chunker involved.
+Links come from ``parse_source`` parser output, so this stage — and discovery as
+a whole — works with no chunker involved.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Optional
 from uuid import UUID
 
@@ -39,6 +40,8 @@ from backend.shared.clients.queue.queue_names import (
 from backend.shared.models import CrawlTargetStatus, OutboxEvent
 from backend.shared.pipeline.actor_config import load_prep_config
 from backend.shared.storage.sql.sql_store import SqlStore
+
+logger = logging.getLogger(__name__)
 
 
 def schedule_discovered_links(
@@ -71,10 +74,23 @@ def schedule_discovered_links(
     # with no outgoing links. This is Dataset-owned preparation config.
     settings = load_prep_config(store, payload.dataset_id).schedule_discovered_links
 
+    depth_limit_reached = target.depth >= settings.max_depth
+    if depth_limit_reached:
+        logger.info(
+            "crawl_depth_limit_reached target_id=%s depth=%d max_depth=%d",
+            target_id,
+            target.depth,
+            settings.max_depth,
+        )
+
     document = store.documents.get_by_crawl_target(target_id)
     pending = (
         store.discovered_links.list_pending_by_document(document.id)
-        if document is not None and settings.follow_child_links
+        if (
+            document is not None
+            and settings.follow_child_links
+            and not depth_limit_reached
+        )
         else []
     )
 

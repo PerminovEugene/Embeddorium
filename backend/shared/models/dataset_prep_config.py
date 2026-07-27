@@ -91,8 +91,9 @@ class ScheduleDiscoveredLinksSettings(BaseModel):
 
     This is the single source of truth for crawl scope (there are no
     dataset-level crawl fields). ``follow_child_links`` gates whether discovered
-    links are scheduled back to the frontier at all. ``follow_cross_domain`` /
-    ``max_depth`` are stored crawl-scope knobs that are not yet enforced.
+    links are scheduled back to the frontier at all. ``max_depth`` limits child
+    scheduling using the root target as depth zero. ``follow_cross_domain`` is
+    stored but is not yet enforced; web validation remains same-origin.
     """
 
     follow_child_links: bool = True

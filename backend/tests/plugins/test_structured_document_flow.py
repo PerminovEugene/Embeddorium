@@ -10,6 +10,7 @@ from backend.plugins.chunkers.base import (
 )
 from backend.plugins.structured_data import (
     ParsedDocument,
+    ParsedLink,
     StructuredDataError,
     normalize_parsed_document,
     validate_json_size,
@@ -22,15 +23,18 @@ def test_legacy_parser_text_is_adapted() -> None:
 
 
 def test_structured_parser_result_is_preserved() -> None:
+    link = ParsedLink(url="https://example.test/child", label="Child")
     result = normalize_parsed_document(
         ParsedDocument(
             text="act",
             metadata={"nested": {"values": [1, True, None]}},
             intermediate={"nodes": [{"id": "p1"}]},
             output_format="legal-ir/v1",
+            links=(link,),
         )
     )
     assert result.intermediate == {"nodes": [{"id": "p1"}]}
+    assert result.links == (link,)
 
 
 def test_parser_chunker_format_compatibility() -> None:

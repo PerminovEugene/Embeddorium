@@ -81,8 +81,8 @@ This describes the current repository, not future commitments.
   and XML files.
 - Built-in parsing supports HTML/XHTML, plain text, and XML. The parser selector offers
   `pdf`, but no PDF parser exists.
-- `follow_child_links` is enforced; `max_depth` and `follow_cross_domain` are stored but
-  **not** enforced. Discovered links are always restricted to the parent document's origin.
+- `follow_child_links` and `max_depth` are enforced. Root sources are depth `0`, while
+  `follow_cross_domain` is stored but not enforced; crawling remains same-origin.
 - Qdrant collections are named per **dataset and embedding model**, not per pipeline
   (`<QDRANT_COLLECTION_BASE>_<dataset-name>_<provider>_<model>_d<dim>`). The dimension is read
   from the provider at run creation, so switching models — or resizing one behind an unchanged

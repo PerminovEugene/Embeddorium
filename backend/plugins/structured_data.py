@@ -40,14 +40,23 @@ def validate_json_size(
 
 
 @dataclass(frozen=True)
+class ParsedLink:
+    """A crawl candidate explicitly discovered by a source parser."""
+
+    url: str
+    label: str | None = None
+
+
+@dataclass(frozen=True)
 class ParsedDocument:
-    """Normalized text plus optional opaque, versioned structured output."""
+    """Normalized text, parser artifacts, and explicit crawl candidates."""
 
     text: str
     metadata: JsonObject = field(default_factory=dict)
     intermediate: JsonValue = None
     output_format: str | None = None
     parser_name: str | None = None
+    links: tuple[ParsedLink, ...] = ()
 
 
 def normalize_parsed_document(value: str | ParsedDocument) -> ParsedDocument:
@@ -59,5 +68,6 @@ def normalize_parsed_document(value: str | ParsedDocument) -> ParsedDocument:
             intermediate=value.intermediate,
             output_format=value.output_format,
             parser_name=value.parser_name,
+            links=tuple(value.links),
         )
     return ParsedDocument(text=value)

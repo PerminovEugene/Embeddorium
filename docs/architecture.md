@@ -156,9 +156,10 @@ POST /datasets/{id}/prepare
 Preparation never chunks or embeds. It completes with no chunk, embedding, or vector
 collection in existence — which is exactly what makes the corpus reusable.
 
-Discovered links are extracted by `parse_source` from the canonical parsed text and keyed to
-the source document, so link discovery never depends on a chunker. Changing the chunker
-cannot change which sources belong to the dataset.
+Discovered links are extracted by format parsers from the raw source, with canonical
+Markdown links retained as a fallback, then keyed to the source document by `parse_source`.
+Link discovery therefore never depends on a chunker, and changing the chunker cannot change
+which sources belong to the dataset.
 
 Crawl target statuses:
 

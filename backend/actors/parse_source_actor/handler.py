@@ -6,14 +6,15 @@ local-file XML chain re-joins this stage after ``filter_documents``), loads the
 persisted ``SourceFetch``, runs it through the Dataset's parse strategy plugin
 (``backend/plugins/parse_source``) to get normalized text, and in one
 transaction stores the canonical Document under the Dataset (with provenance +
-``text_hash``), persists the links discovered in that text, advances to PARSED
-and writes the outbox event that continues discovered-link processing.
+``text_hash``), persists links explicitly discovered by the parser plus the
+Markdown-link fallback, advances to PARSED and writes the outbox event that
+continues discovered-link processing.
 
 This stage **never enqueues chunking**. Chunking, embedding and vector indexing
 belong to a pipeline's indexing workflow, which is triggered separately once the
 Dataset is prepared — that separation is what lets many pipelines reuse one
-prepared corpus. Link extraction likewise happens here, from the canonical text,
-so discovery never depends on a chunker.
+prepared corpus. Link extraction likewise happens here, from parser output, so
+discovery never depends on a chunker.
 
 Parser selection (explicit override vs content type) lives in the strategy —
 see ``backend/plugins/parse_source/base.py`` for the plugin interface and
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import logging
 from typing import Optional
+from urllib.parse import urljoin, urlsplit
 from uuid import UUID
 
 from backend.plugins.parse_source.registry import (
@@ -181,26 +183,34 @@ def parse_source(
         dataset_id=payload.dataset_id,
     )
 
-    # Discovered-link extraction is a Dataset-preparation concern and runs from
-    # the canonical parsed text here — never from a chunker. This keeps link
-    # discovery (which sources belong to the Dataset) independent of chunking:
-    # changing the chunker can never change the Dataset's source set. Links are
-    # keyed to the canonical document, not to any pipeline's chunk.
+    # Discovered-link extraction is a Dataset-preparation concern. Parsers may
+    # return explicit links discovered from the raw source (HTML does this so
+    # readable-text cleanup cannot erase the crawl frontier); Markdown links in
+    # canonical text remain the fallback for legacy/plain parsers. Neither path
+    # involves a chunker, so changing chunking cannot change the source set.
     extractor = LinkExtractor()
+    extracted_links = [(link.url, link.label) for link in parsed.links] + [
+        (link["url"], link.get("label")) for link in extractor.extract_links(text)
+    ]
 
     with store.unit_of_work() as uow:
         saved = uow.upsert_document(document)
 
-        links = [
-            DiscoveredLink(
-                source_document_id=saved.id,
-                source_chunk_id=None,
-                raw_url=link["url"],
-                normalized_url=normalize_url(link["url"]),
-                anchor_text=link.get("label"),
+        links = []
+        for raw_url, label in extracted_links:
+            absolute_url = urljoin(fetch.final_url, raw_url.strip())
+            parsed_url = urlsplit(absolute_url)
+            if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+                continue
+            links.append(
+                DiscoveredLink(
+                    source_document_id=saved.id,
+                    source_chunk_id=None,
+                    raw_url=absolute_url,
+                    normalized_url=normalize_url(absolute_url),
+                    anchor_text=label,
+                )
             )
-            for link in extractor.extract_links(text)
-        ]
         uow.upsert_discovered_links(links)
 
         uow.set_status(target_id, CrawlTargetStatus.PARSED, document_id=saved.id)

@@ -103,8 +103,9 @@ curl -sS -X PUT http://localhost:8000/datasets/<dataset-uuid>/prep-config \
 
 Notes:
 
-- `follow_child_links` is enforced. `follow_cross_domain` and `max_depth` are stored but
-  **not** enforced; discovered links are always restricted to the parent origin.
+- `follow_child_links` and `max_depth` are enforced. Root sources are depth `0`; links
+  discovered from a source at `max_depth` are recorded but not scheduled. `follow_cross_domain`
+  is stored but not yet enforced; discovered links remain restricted to the parent origin.
 - The filter's include list (`keywords`) passes a document that matches at least one keyword
   in its title, or its body when there is no title. Any `exclude_keywords` match on title or
   body drops it. Exclude wins. Empty lists pass everything.

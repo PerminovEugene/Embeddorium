@@ -75,6 +75,8 @@ class CrawlTarget(BaseModel):
 
     status: CrawlTargetStatus = CrawlTargetStatus.DISCOVERED
 
+    # Root sources are depth 0; every discovered child increments its parent's
+    # depth. schedule_discovered_links stops expanding at the configured limit.
     depth: int = 0
 
     document_id: Optional[uuid.UUID] = None

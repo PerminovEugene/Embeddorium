@@ -26,12 +26,14 @@ def make_target(
     status: CrawlTargetStatus = CrawlTargetStatus.QUEUED,
     url: str = "https://example.com",
     target_id: uuid.UUID | None = None,
+    depth: int = 0,
 ) -> CrawlTarget:
     return CrawlTarget(
         id=target_id or uuid.uuid4(),
         original_url=url,
         normalized_url=url + "/",
         status=status,
+        depth=depth,
     )
 
 

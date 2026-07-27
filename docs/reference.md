@@ -244,7 +244,8 @@ Statuses: **Supported** — implemented and usable. **Experimental** — present
 | --- | --- | --- |
 | Web source (single seed URL) | Supported | Same-origin child links optional |
 | Child-link following | Supported | `follow_child_links`; restricted to the parent origin |
-| `max_depth`, `follow_cross_domain` | Not supported | Stored but not enforced |
+| `max_depth` | Supported | Root sources are depth 0; targets at the limit do not expand |
+| `follow_cross_domain` | Not supported | Stored but not enforced; crawling remains same-origin |
 | Local XML files/directories | Supported | `*.xml` only, under `SOURCE_ROOT` |
 | Other local file types | Not supported | Local ingestion is XML-only |
 

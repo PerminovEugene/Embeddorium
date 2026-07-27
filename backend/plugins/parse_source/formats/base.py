@@ -1,7 +1,8 @@
 """The per-format parser plugin interface.
 
 A :class:`FormatParser` turns one fetched source's raw content into normalized
-text for a specific content type. It declares, via its :class:`FormatParserConfig`:
+text for a specific content type and may return explicit crawl links alongside
+that text. It declares, via its :class:`FormatParserConfig`:
 
 * ``name`` — the stable id used for the explicit ``parser`` override in the
   ``content_type`` strategy (e.g. ``"html"``), and

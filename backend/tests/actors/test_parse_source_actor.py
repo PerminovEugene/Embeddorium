@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
 import backend.actors.parse_source_actor.handler as _parse_handler
 from backend.actors.parse_source_actor import parse_source
+from backend.plugins.structured_data import ParsedDocument, ParsedLink
 from backend.shared.clients.queue.queue_names import (
     CHUNK_DOCUMENT_QUEUE,
     SCHEDULE_DISCOVERED_LINKS_QUEUE,
@@ -180,3 +182,54 @@ def test_parse_extracts_discovered_links_without_a_chunker(tmp_path: Path, monke
     assert all(link.source_document_id == doc_id for link in links)
     assert all(link.source_chunk_id is None for link in links)
     assert {link.normalized_url for link in links} == {"https://emta.ee/decl"}
+
+
+def test_parse_persists_explicit_parser_links_not_present_in_text(
+    tmp_path: Path, monkeypatch
+):
+    import backend.shared.pipeline.source_files as sf
+
+    monkeypatch.setattr(sf, "DATASETS_DIR", tmp_path)
+    monkeypatch.setattr(_parse_handler, "read_source_file", lambda p: "<html/>")
+    strategy = MagicMock()
+    strategy.config.name = "content_type"
+    strategy.parse.return_value = ParsedDocument(
+        text="Role One",
+        parser_name="html",
+        output_format="markdown",
+        links=(
+            ParsedLink(
+                url="/careers/role-one",
+                label="Role One — Read more",
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        _parse_handler,
+        "build_parse_strategy",
+        lambda *_args, **_kwargs: strategy,
+    )
+
+    target = make_target(
+        status=CrawlTargetStatus.FETCHED,
+        url="https://vercel.com/careers",
+    )
+    store = make_store(acquired=target)
+    store.source_fetches.get_by_crawl_target.return_value = _fetch(
+        target.id,
+        content_type="text/html",
+    ).model_copy(update={"final_url": "https://vercel.com/careers"})
+    doc_id = uuid.uuid4()
+    uow = uow_of(store)
+    uow.upsert_document.return_value = Document(
+        id=doc_id,
+        source_url=target.original_url,
+    )
+
+    parse_source(crawl_target_id=str(target.id), store=store)
+
+    links = uow.upsert_discovered_links.call_args.args[0]
+    assert len(links) == 1
+    assert links[0].raw_url == "https://vercel.com/careers/role-one"
+    assert links[0].normalized_url == "https://vercel.com/careers/role-one"
+    assert links[0].anchor_text == "Role One — Read more"

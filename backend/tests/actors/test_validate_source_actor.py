@@ -23,9 +23,12 @@ from backend.shared.models.crawl_target import CrawlTarget, CrawlTargetStatus
 from backend.shared.models.document import Document
 
 
-def _make_store(*, existing_target=None, parent_document=None) -> MagicMock:
+def _make_store(
+    *, existing_target=None, parent_document=None, parent_target=None
+) -> MagicMock:
     store = MagicMock()
     store.crawl_targets.find_active_by_normalized_url.return_value = existing_target
+    store.crawl_targets.get_by_document_id.return_value = parent_target
     store.documents.get.return_value = parent_document
     store.crawl_targets.save.side_effect = lambda t: t.model_copy(
         update={"id": uuid.uuid4()}
@@ -55,6 +58,7 @@ def test_new_root_url_saves_crawl_target() -> None:
     assert saved.original_url == "https://emta.ee"
     assert saved.normalized_url == "https://emta.ee/"
     assert saved.status == CrawlTargetStatus.QUEUED
+    assert saved.depth == 0
     assert saved.parent_document_id is None
     assert saved.parent_chunk_id is None
 
@@ -79,7 +83,16 @@ def test_child_url_same_origin_saves_and_enqueues() -> None:
         source_url="https://emta.ee/page",
         language="et",
     )
-    store = _make_store(parent_document=parent_doc)
+    parent_target = CrawlTarget(
+        original_url=parent_doc.source_url,
+        normalized_url=parent_doc.source_url,
+        status=CrawlTargetStatus.PROCESSED,
+        depth=2,
+    )
+    store = _make_store(
+        parent_document=parent_doc,
+        parent_target=parent_target,
+    )
     broker = _make_broker()
 
     handle(
@@ -90,6 +103,7 @@ def test_child_url_same_origin_saves_and_enqueues() -> None:
     )
 
     store.crawl_targets.save.assert_called_once()
+    assert _saved_target(store).depth == 3
     broker.enqueue.assert_called_once()
 
 
