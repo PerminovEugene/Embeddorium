@@ -32,6 +32,15 @@ const PAGE_SIZE = 50;
 // How often to re-fetch a running pipeline's data.
 const POLL_INTERVAL_MS = 10_000;
 
+// Statuses a run can still leave on its own. A launched run sits at "pending"
+// until a worker picks it up, so polling must cover it too — waiting for
+// "running" leaves the tab frozen on freshly launched runs.
+const ACTIVE_STATUSES: PipelineStatus[] = ["pending", "running"];
+
+function isActive(status: PipelineStatus | undefined): boolean {
+  return status !== undefined && ACTIVE_STATUSES.includes(status);
+}
+
 // Format an ISO datetime string for display; returns "—" for null/undefined.
 function formatDateTime(dt: string | null | undefined): string {
   if (!dt) return "—";
@@ -137,6 +146,31 @@ const IndexingRunsTab = ({
     };
   }, []);
 
+  // True while any run in the list can still change state on its own.
+  const hasActiveRuns = runs.some((r) => isActive(r.status));
+
+  // Re-fetch the runs list on the same interval while anything is pending or
+  // running, so the selector's per-run status stops going stale the moment the
+  // list is first loaded. Depends on the derived boolean (not `runs`) so a poll
+  // result doesn't restart its own interval; stops once every run is terminal.
+  useEffect(() => {
+    if (!hasActiveRuns) return;
+    let cancelled = false;
+    const id = setInterval(() => {
+      fetchPipelineRunSummaries()
+        .then((data) => {
+          if (!cancelled) setRuns(data);
+        })
+        .catch(() => {
+          // Swallow poll errors — same rationale as the run-detail poll below.
+        });
+    }, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [hasActiveRuns]);
+
   // Fetch the selected run's info + current page of targets whenever the
   // selection or page offset changes.
   useEffect(() => {
@@ -168,13 +202,13 @@ const IndexingRunsTab = ({
     };
   }, [selectedId, offset]);
 
-  // Poll every 10 s while the selected run's status is "running". The effect
+  // Poll every 10 s while the selected run is pending or running. The effect
   // re-runs (clearing the previous interval) whenever status or offset changes,
   // so it always polls the current page and stops automatically once the run
-  // leaves the "running" state. A `cancelled` flag guards against setState
+  // reaches a terminal state. A `cancelled` flag guards against setState
   // calls from in-flight fetches after the interval is cleared.
   useEffect(() => {
-    if (!selectedId || selectedRunStatus !== "running") return;
+    if (!selectedId || !isActive(selectedRunStatus)) return;
     let cancelled = false;
     // Restart the countdown bar whenever a new poll window opens (both when
     // polling begins and after each interval tick below).
@@ -194,7 +228,7 @@ const IndexingRunsTab = ({
           // Swallow poll errors — a transient network blip shouldn't interrupt
           // the display of the last-known state.
         });
-    }, 10_000);
+    }, POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
       clearInterval(id);
@@ -227,8 +261,8 @@ const IndexingRunsTab = ({
   const rangeStart = total === 0 ? 0 : offset + 1;
   const rangeEnd = Math.min(offset + PAGE_SIZE, total);
 
-  // The countdown bar is shown only while we're actively polling a running run.
-  const isPolling = Boolean(selectedId) && selectedRunStatus === "running";
+  // The countdown bar is shown only while we're actively polling a live run.
+  const isPolling = Boolean(selectedId) && isActive(selectedRunStatus);
 
   useEffect(() => {
     if (!runsLoading) onCountChange(runs.length);
