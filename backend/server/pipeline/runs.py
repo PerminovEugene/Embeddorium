@@ -10,6 +10,7 @@ same model the collection was indexed with (no more dimension/model mismatches).
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Optional
 
 from backend.shared.models import PipelineRun
@@ -59,3 +60,31 @@ def get_pipeline_run(store: SqlStore, run_id: str) -> Optional[PipelineRun]:
         return None
 
     return store.pipeline_runs.get(parsed)
+
+
+@dataclass(frozen=True)
+class RunDenseContext:
+    """Everything needed to read or write a run's dense vectors.
+
+    Read off the run's *saved launch configuration*, never off user input: a
+    query must be embedded by the same model that indexed the collection, or
+    the vectors it is compared against live in a different space (and, at best,
+    a different number of dimensions).
+    """
+
+    collection: str
+    provider_type: str
+    model_type: str
+    provider_config: dict
+
+
+def run_dense_context(run: PipelineRun) -> RunDenseContext:
+    """Extract a run's collection and embedding-provider snapshot."""
+    actor_cfg = run.actor_configs
+    provider = actor_cfg.get("embed_chunks", {}).get("provider", {})
+    return RunDenseContext(
+        collection=actor_cfg.get("vector_store", {}).get("collection", ""),
+        provider_type=provider.get("provider_type", ""),
+        model_type=provider.get("model_type") or "embedding",
+        provider_config=provider.get("config") or provider,
+    )

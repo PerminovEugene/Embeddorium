@@ -56,6 +56,12 @@ server = [
   "langchain-text-splitters>=0.3",
   "trafilatura>=2",
   "numpy>=1",
+  # Vector-space projection (/projection): PCA runs on numpy alone, but t-SNE
+  # comes from sklearn.manifold. Optional at runtime — the endpoint reports an
+  # algorithm as unavailable rather than failing — but shipped by default so
+  # the Inspect tab offers more than one layout out of the box. UMAP stays out:
+  # umap-learn pulls numba/llvmlite, which is a lot of image for a third option.
+  "scikit-learn>=1.4",
   "httpx>=0.27",
 ]
 

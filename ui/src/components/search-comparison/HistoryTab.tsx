@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { History, GitCompare, Trash2, X } from "lucide-react";
+import { History, GitCompare, Microscope, Trash2, X } from "lucide-react";
 import { SearchSummary, deleteSearch, deleteSearches } from "../../api/searches";
 import { useSearchDetails } from "../../hooks/useSavedSearches";
 import {
@@ -101,6 +101,8 @@ interface HistoryTabProps {
   onRetry: () => void;
   // Queues a search for comparison and switches to the Compare tab.
   onCompare: (id: string) => void;
+  // Open this run in the Inspect tab: one search, traced stage by stage.
+  onInspect: (id: string) => void;
 }
 
 /**
@@ -115,6 +117,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
   error,
   onRetry,
   onCompare,
+  onInspect,
 }) => {
   // The search queued for deletion, awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<SearchSummary | null>(null);
@@ -287,12 +290,24 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
               active.datasetName || "unknown dataset"
             } · ${formatDateTime(active.createdAt)}`}
             actions={
-              <Button
-                icon={<GitCompare size={12} />}
-                onClick={() => onCompare(active.id)}
-              >
-                Compare
-              </Button>
+              <div className="flex items-center gap-1.5">
+                {/* Inspect leads: on a single selected run it is the more
+                    informative next step, since Compare needs a second run to
+                    say anything at all. */}
+                <Button
+                  variant="primary"
+                  icon={<Microscope size={12} />}
+                  onClick={() => onInspect(active.id)}
+                >
+                  Inspect
+                </Button>
+                <Button
+                  icon={<GitCompare size={12} />}
+                  onClick={() => onCompare(active.id)}
+                >
+                  Compare
+                </Button>
+              </div>
             }
           />
           {detailLoading && !detail ? (

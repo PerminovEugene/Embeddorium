@@ -32,6 +32,11 @@
   /* Secondary accent: reranking, fusion, evaluation — later pipeline stages. */
   --color-secondary: #8b6cf6;
 
+  /* Background population in the vector-space plot: present enough to read as
+     a cloud, quiet enough that the query and the results stay legible on top
+     of thousands of them. */
+  --color-plot-context: #4a6f88;
+
   /* Status. Reserved meanings — never use these decoratively. */
   --color-ok: #38d982;
   --color-warn: #e8b34f;

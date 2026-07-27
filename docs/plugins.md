@@ -38,6 +38,16 @@ discovery also associates each `ModelTypeHandler` with the provider package cont
 - Registries cache results for the process lifetime, so a changed plugin requires restarting
   the `server` and the relevant workers.
 
+### Custom (domain-specific) plugins
+
+The core ships **no** domain assumptions. Anything specific to one schema, format, or domain
+is a plugin, and by convention those live in a dedicated **`custom/`** folder inside their
+actor's plugin package — for example `backend/plugins/chunkers/custom/` for chunkers, or
+`backend/plugins/parse_source/xml_markdown/profiles/custom/` for XML rendering profiles.
+Because discovery walks subpackages, a `custom/` folder needs no registration: drop a module
+in, restart, and it appears. The bundled `custom/` plugins are references you can copy or
+delete — see the [Estonian legal-act example](#example-processing-estonian-legal-acts-juurakt).
+
 ### Plugin categories
 
 | Category | Package | Base class | Metadata endpoint | Built-in strategies |
@@ -47,7 +57,7 @@ discovery also associates each `ModelTypeHandler` with the provider package cont
 | Document filter | `backend/plugins/filter_documents` | strategy base | `GET /actor-configs` | `keyword` |
 | Parse strategy | `backend/plugins/parse_source` | strategy base | `GET /actor-configs` | `content_type` |
 | Format parser | `backend/plugins/parse_source/formats` | `FormatParser` | (via parse strategy) | `html`, `xml`, `plain` |
-| Chunker | `backend/plugins/chunkers` | `Chunker` | `GET /chunkers`, `GET /actor-configs` | `text_markdown` (default), `text_fixed`, `text_recursive`, `text_section`, `text_sentence`, `text_sliding_window`, `legal_xml` |
+| Chunker | `backend/plugins/chunkers` | `Chunker` | `GET /chunkers`, `GET /actor-configs` | `text_markdown` (default), `text_fixed`, `text_recursive`, `text_section`, `text_sentence`, `text_sliding_window` |
 | Embed actor strategy | `backend/plugins/embed_chunks` | strategy base | `GET /actor-configs` | `standard` |
 | Provider type | `backend/plugins/provider_types/<name>` | `ProviderTypeAdapter` | `GET /providers/configs` | `mock`, `ollama`, `openai` |
 | Provider capability | `.../<name>/model_types` | `ModelTypeHandler` | `GET /providers/configs` | `embedding`, `cross-encoder` |
@@ -369,3 +379,80 @@ Restart `server` and `worker-embed-chunks`, then:
 curl -sS http://localhost:8000/providers/configs
 .venv/bin/python -m pytest backend/tests/plugins/provider_types -q
 ```
+
+## Example: processing Estonian legal acts (Juurakt)
+
+Embeddorium is domain-agnostic, so support for a specific document type is added entirely
+through **custom plugins** — no core change. This worked example ingests Estonian legal acts
+(the `Juurakt` XML schema, e.g. the files under `sources/`) end to end. It touches two of the
+generic pipeline stages with custom plugins and leaves the rest untouched:
+
+| Stage | Plugin | Custom? |
+| --- | --- | --- |
+| validate / fetch | `local` | no — generic file handling |
+| filter | `keyword` | no — generic title/body match |
+| **parse** | `xml` format parser + **`juurakt` render profile** | profile is custom |
+| **chunk** | **`juurakt_act`** | yes |
+| embed | `standard` | no |
+
+Nothing in the core parses or chunks "legal" content; the two custom pieces below carry all of
+the schema knowledge, and deleting them makes acts fall back to fully generic behavior.
+
+### 1. Custom XML parsing — a render profile
+
+The `xml` format parser renders *any* XML as markdown by structural shape, knowing no
+vocabulary. A **render profile** teaches it one schema's conventions. The Juurakt profile lives
+in the parser's `custom/` folder and only supplies what the generic algorithm cannot infer —
+the act title's location (`aktinimi/nimi/pealkiri`):
+
+```text
+backend/plugins/parse_source/xml_markdown/profiles/
+  README.md            # how profiles work
+  custom/
+    juurakt.py         # register_profile("Juurakt", RenderProfile(name="juurakt", ...))
+```
+
+Profiles are selected by the document's root **XML namespace** (`xmlns="Juurakt"`) and
+auto-register on import. The result is a clean heading hierarchy: `# <act title>`,
+`### peatykk — <n>` (chapters), `#### paragrahv — § <n>` (sections). See the
+[profiles README](../backend/plugins/parse_source/xml_markdown/profiles/README.md).
+
+### 2. Custom chunking — a section-aware chunker
+
+`backend/plugins/chunkers/custom/juurakt_act.py` consumes that markdown and splits it at the
+natural legal retrieval unit — one chunk per `§` section — instead of a blind character window.
+Each chunk optionally carries the act title and chapter as context and is tagged
+`chunk_type="act_section"` with `section` / `chapter` / `act_title` metadata:
+
+```python
+from backend.plugins.chunkers.custom.juurakt_act import JuuraktActChunker
+from backend.plugins.chunkers.base import ChunkInput
+from backend.plugins.parse_source.formats.xml import XmlFormatParser
+
+markdown = XmlFormatParser().parse(open("sources/501022016017.xml").read())
+chunks = JuuraktActChunker({"include_context": True}).chunk(
+    ChunkInput(text=markdown, parser_output_format="markdown")
+)
+# -> ~25 chunks, one per §, chunk_type="act_section"
+```
+
+Because it consumes the profile's markdown rather than re-parsing XML, all `Juurakt`
+vocabulary stays in the one profile module; the chunker only knows the *shape* of the markdown.
+
+### 3. Run it
+
+1. In the dataset's prep config, set the parse override to `xml` (or let content-type
+   selection pick it) and the chunker to `juurakt_act`.
+2. Point a `local` source at an act file or directory (`sources/`).
+3. Restart `server`, `worker-parse-source`, and `worker-chunk-document`, then verify:
+
+   ```sh
+   curl -sS http://localhost:8000/chunkers | grep juurakt_act
+   .venv/bin/python -m pytest backend/tests/plugins/chunkers/test_juurakt_act.py -q
+   ```
+
+### Adapting it to your own schema
+
+Copy both `custom/` modules, change the namespace and heading shape, and you have a
+domain-specific processing chain with no edits to any generic module. See the
+[custom-plugin skill](../.claude/skills/custom-plugin/SKILL.md) for a step-by-step checklist.

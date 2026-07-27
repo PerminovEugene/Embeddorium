@@ -20,6 +20,7 @@ from backend.server.datasets.documents import router as dataset_documents_router
 from backend.server.datasets.router import router as datasets_router
 from backend.server.evaluation.router import router as evaluation_router
 from backend.server.pipeline.router import router as pipeline_router
+from backend.server.projection.router import router as projection_router
 from backend.server.providers.router import router as providers_router
 from backend.server.search.router import router as search_router
 from backend.server.source_files.router import router as source_files_router
@@ -87,6 +88,7 @@ app.include_router(source_files_router)
 app.include_router(chunkers_router)
 app.include_router(actor_configs_router)
 app.include_router(variable_groups_router)
+app.include_router(projection_router)
 
 
 @app.get("/health")

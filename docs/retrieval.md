@@ -442,6 +442,64 @@ Every execution stores an immutable `query_text` snapshot of what actually ran, 
 - **Deleting** a query referenced by an evaluation case is refused — a case without its query
   cannot be run or understood.
 
+## Inspecting one search
+
+The **Inspect** tab of the Search page (`/?tab=inspect&search=<uuid>`) takes a single persisted
+execution apart. Where **Compare** puts several searches side by side at one stage, Inspect is
+the opposite pivot: one search seen through every stage it passed, plus the vector geometry its
+retrieval actually happened in. The **History** tab's **Inspect** button opens the selected run
+here directly.
+
+### Score trace
+
+One row per candidate, one column per stage that ran, each cell carrying that stage's score,
+the rank it implied, and how far the chunk moved. Candidates a retriever produced but the
+pipeline **dropped** keep their rows — a high-scoring chunk that never reached the output is
+usually the most informative row on the page when tuning limits.
+
+Two things to keep in mind while reading it:
+
+- **Scores are not comparable between columns.** Cosine similarity, BM25, an RRF score and a
+  cross-encoder score are four different scales; only rank movement is comparable across
+  stages. The BM25 column is sign-flipped for display (it is stored negated, see
+  [Keyword search](#keyword-bm25-search)) so every column reads higher-is-better.
+- **RRF scores say nothing about relevance.** They are derived from rank position alone, so a
+  fusion score measures how well the two retrievers agreed, not how good the chunk is.
+
+The bump chart above the table plots rank against stage. Parallel lines mean a stage changed
+nothing; a braid means it reordered aggressively. Hovering any row or line highlights that
+chunk in both the chart and the vector plot.
+
+Searches saved before stage snapshots existed show only their final results; the tab says so
+rather than implying the pipeline had one stage.
+
+### Vector space
+
+The query, its results, and a configurable slice of the surrounding corpus, projected into 2D
+or 3D. This answers what a ranked list cannot: whether the query landed inside a tight cluster
+(explaining near-identical results), or in empty space (explaining why even the top hit is
+weak).
+
+| Scope | Shows |
+| --- | --- |
+| Query + results | Only the query and the chunks it returned |
+| Result documents | Every chunk of the documents the results came from — did the best chunk of each document win? |
+| Whole dataset | Every chunk in the run, capped by **Context points** — where the query sits in the corpus, and which neighbourhoods it missed |
+
+| Algorithm | Preserves | Cost |
+| --- | --- | --- |
+| PCA | Global structure; distances between far-apart points stay meaningful | One SVD — re-runs automatically on every change |
+| t-SNE | Local neighbourhoods; separates clusters, but the gaps *between* clusters are meaningless | Iterative — runs on demand via **Run projection** |
+| UMAP | Local structure with more global layout retained than t-SNE | Iterative — runs on demand |
+
+Query and chunks are always reduced in a **single joint fit**, which is what makes "the query
+sits inside this cluster" a true statement about the layout. Result chunks are fetched by ID
+before the context cap is applied, so raising or lowering **Context points** can never sample
+away the hits being inspected; when the background is truncated the footer says so, along with
+each plotted axis's share of the original variance under PCA.
+
+Drag to rotate in 3D, scroll to zoom, hover a point for its text.
+
 ## Comparing searches
 
 The **Compare** tab of the Search page (`/?tab=compare`) compares searches that were already

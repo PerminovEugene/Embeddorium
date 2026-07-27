@@ -182,6 +182,19 @@ plugin `FieldSpec.key` values stay snake_case. There is no authentication.
 | PUT | `/search-queries/{id}` | Update a query (never rewrites history) |
 | DELETE | `/search-queries/{id}` | Delete; refused when referenced by an evaluation case |
 
+### Projection
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/projection/algorithms` | Reduction algorithms this server can run, with tunables and availability |
+| POST | `/projection` | Lay a query and its retrieved chunks out in 2D/3D alongside the surrounding corpus |
+
+`/projection` reduces server-side and returns coordinates, not vectors. PCA needs only numpy;
+t-SNE needs `scikit-learn` (shipped in the `server` extra) and UMAP needs `umap-learn` (not
+shipped). An algorithm whose dependency is missing is reported `available: false` by
+`/projection/algorithms` and answers `501` if requested anyway, so a slim container still
+serves the view with whatever it does have.
+
 ### Evaluation
 
 | Method | Path | Purpose |

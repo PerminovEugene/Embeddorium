@@ -6,6 +6,7 @@ from qdrant_client.models import (
     Distance,
     FieldCondition,
     Filter,
+    MatchAny,
     MatchValue,
     PointIdsList,
     PointStruct,
@@ -28,6 +29,23 @@ _SIMILARITY_TO_DISTANCE = {
 def similarity_to_distance(similarity: str) -> Distance:
     """Resolve a stored similarity name to a Qdrant ``Distance`` (default cosine)."""
     return _SIMILARITY_TO_DISTANCE.get(similarity, Distance.COSINE)
+
+
+def _as_record(point) -> dict:
+    """Flatten a retrieved/scrolled Qdrant point into ``{"id", "vector", **payload}``.
+
+    Embeddorium only ever writes the unnamed default vector, but Qdrant hands
+    back a ``{name: vector}`` mapping for named-vector collections, so unwrap
+    that shape rather than passing a dict off as a vector.
+    """
+    vector = point.vector
+    if isinstance(vector, dict):
+        vector = next(iter(vector.values()), None)
+    return {
+        "id": str(point.id),
+        "vector": list(vector) if vector else [],
+        **(point.payload or {}),
+    }
 
 
 class VectorDimensionMismatch(RuntimeError):
@@ -151,6 +169,105 @@ class VectorStore:
             query_filter=query_filter,
         )
         return [{"score": hit.score, **hit.payload} for hit in results.points]
+
+    def fetch_vectors(self, ids: list[str], *, batch_size: int = 256) -> list[dict]:
+        """Read stored points by id, each as ``{"id", "vector", **payload}``.
+
+        Points are keyed by ``chunk_id`` (see ``embed_chunks``), so this is how
+        a caller that already knows which chunks it cares about — search hits,
+        say — gets their vectors back out without a similarity query. Ids that
+        no longer exist are simply absent from the result; a missing collection
+        yields an empty list, matching :meth:`delete_points`.
+        """
+        if not ids or not self.client.collection_exists(self.collection):
+            return []
+
+        records: list[dict] = []
+        for start in range(0, len(ids), batch_size):
+            found = self.client.retrieve(
+                collection_name=self.collection,
+                ids=list(ids[start : start + batch_size]),
+                with_payload=True,
+                with_vectors=True,
+            )
+            records.extend(_as_record(point) for point in found)
+        return [record for record in records if record["vector"]]
+
+    def scroll_vectors(
+        self,
+        *,
+        pipeline_id: str,
+        limit: int,
+        document_ids: list[str] | None = None,
+        page_size: int = 256,
+    ) -> list[dict]:
+        """Read up to *limit* stored points for one pipeline run.
+
+        Always scoped by ``pipeline_run_id`` for the same reason
+        :meth:`search` is: one collection can hold several runs' vectors.
+        ``document_ids``, when given, narrows further to those documents.
+
+        This is a *bulk read*, not a query — there is no notion of relevance
+        here, so the points come back in whatever order Qdrant pages them. The
+        caller is expected to treat them as an unordered background population.
+        """
+        if limit <= 0 or not self.client.collection_exists(self.collection):
+            return []
+
+        must: list = [
+            FieldCondition(
+                key="pipeline_run_id", match=MatchValue(value=str(pipeline_id))
+            )
+        ]
+        if document_ids is not None:
+            if not document_ids:
+                return []
+            must.append(
+                FieldCondition(
+                    key="document_id",
+                    match=MatchAny(any=[str(doc) for doc in document_ids]),
+                )
+            )
+
+        records: list[dict] = []
+        offset = None
+        while len(records) < limit:
+            points, offset = self.client.scroll(
+                collection_name=self.collection,
+                scroll_filter=Filter(must=must),
+                limit=min(page_size, limit - len(records)),
+                offset=offset,
+                with_payload=True,
+                with_vectors=True,
+            )
+            records.extend(
+                record for record in map(_as_record, points) if record["vector"]
+            )
+            if offset is None:
+                break
+        return records[:limit]
+
+    def count(self, *, pipeline_id: str) -> int:
+        """How many points one pipeline run has in this collection.
+
+        Lets a caller tell "this is everything" from "this is a truncated
+        sample" after a capped :meth:`scroll_vectors`.
+        """
+        if not self.client.collection_exists(self.collection):
+            return 0
+        result = self.client.count(
+            collection_name=self.collection,
+            count_filter=Filter(
+                must=[
+                    FieldCondition(
+                        key="pipeline_run_id",
+                        match=MatchValue(value=str(pipeline_id)),
+                    )
+                ]
+            ),
+            exact=True,
+        )
+        return result.count
 
     def delete_points(self, ids: list[str], *, batch_size: int = 512) -> int:
         """Delete points by id; returns the number of ids submitted.

@@ -173,6 +173,9 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
 
     results: list[dict] = []
     stages_by_source: dict[str, dict] = {}
+    # Persisted execution id per query, so the UI can send the user straight
+    # from a just-run search into Inspect without hunting for it in history.
+    search_ids: dict[str, str] = {}
     for index, query in enumerate(queries):
         embedding = query_embeddings[index] if query_embeddings is not None else None
 
@@ -190,9 +193,16 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
         results.extend(final)
         stages_by_source[query.id] = stages
         if save_results:
-            _persist_search(store_sql, query, run.id, cfg, final, stages)
+            saved = _persist_search(store_sql, query, run.id, cfg, final, stages)
+            if saved is not None and saved.id is not None:
+                search_ids[query.id] = str(saved.id)
 
-    return {"status": "success", "results": results, "stages": stages_by_source}
+    return {
+        "status": "success",
+        "results": results,
+        "stages": stages_by_source,
+        "searchIds": search_ids,
+    }
 
 
 def _resolve_query(store_sql: SqlStore, query) -> SearchQuery | None:
@@ -240,9 +250,10 @@ def _persist_search(
     cfg: SearchPipelineConfig,
     final_results: list[dict],
     stages: dict,
-) -> None:
+) -> Search | None:
     """Save one query execution: query reference, text snapshot, effective
-    config, final results and the per-stage snapshot.
+    config, final results and the per-stage snapshot. Returns the saved row (or
+    ``None`` when persistence failed) so the caller can hand its id to the UI.
 
     ``query_text`` is an immutable snapshot of what was executed, so a Search
     Query can be renamed/deleted later without rewriting history.
@@ -260,7 +271,7 @@ def _persist_search(
         # Mirror the two flat fields the history summary still reads.
         search_config["search_method"] = cfg.retrieval.mode
         search_config["top_n"] = cfg.output.result_limit
-        store_sql.searches.create(
+        return store_sql.searches.create(
             Search(
                 pipeline_id=pipeline_id,
                 query_id=search_query.id if search_query else None,
@@ -274,3 +285,4 @@ def _persist_search(
         logging.exception(
             "Failed to persist search query/results for pipeline=%s", pipeline_id
         )
+        return None

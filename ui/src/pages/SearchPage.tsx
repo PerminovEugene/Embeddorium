@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import CompareComponent from "../components/CompareComponent";
 import { FormProvider } from "../components/FormContext";
@@ -6,18 +6,21 @@ import CompareTab from "../components/search-comparison/CompareTab";
 import HistoryTab from "../components/search-comparison/HistoryTab";
 import QueriesTab from "../components/search-comparison/QueriesTab";
 import { ComparisonView } from "../components/search-comparison/combine";
+import InspectTab from "../components/search-inspect/InspectTab";
 import { useSavedSearches } from "../hooks/useSavedSearches";
 import { useSearchQueries } from "../hooks/useSearchQueries";
 import { useSearchSelection } from "../hooks/useSearchSelection";
 import { Badge, ErrorBanner, Page, Tabs } from "../components/ui";
 
-type TabId = "search" | "compare" | "history" | "queries";
+type TabId = "search" | "inspect" | "compare" | "history" | "queries";
 
-const TAB_IDS: TabId[] = ["search", "compare", "history", "queries"];
+const TAB_IDS: TabId[] = ["search", "inspect", "compare", "history", "queries"];
 
 const DESCRIPTIONS: Record<TabId, string> = {
   search:
     "Query an indexed collection, or compare embeddings for hand-written inputs.",
+  inspect:
+    "Trace one search through every retrieval stage, and see where its results sit in vector space.",
   compare: "Compare stored results from saved search runs side by side.",
   history: "Every saved search launch, with the results it returned.",
   queries: "Saved queries you can reuse across searches and evaluations.",
@@ -45,17 +48,52 @@ const SearchPage = () => {
   const selection = useSearchSelection(savedSearches.summaries);
   const [view, setView] = useState<ComparisonView>("chunks");
 
-  const goToTab = (id: string) => {
-    const next = new URLSearchParams(params);
-    // "search" is the default view, so it stays out of the URL.
-    if (id === "search") next.delete("tab");
-    else next.set("tab", id);
-    setParams(next, { replace: true });
-  };
+  // Every URL update goes through the functional form, so two updates fired in
+  // the same handler (select a search, then switch to Inspect) compose instead
+  // of the second one overwriting the first from a stale snapshot.
+  const goToTab = useCallback(
+    (id: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          // "search" is the default view, so it stays out of the URL.
+          if (id === "search") next.delete("tab");
+          else next.set("tab", id);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
 
   const compareFromHistory = (id: string) => {
     selection.selectForComparison(id);
     goToTab("compare");
+  };
+
+  // Inspect works on exactly one search, so its selection lives in `?search=`
+  // rather than in the multi-select comparison state.
+  const inspectedId = params.get("search");
+
+  const setInspected = useCallback(
+    (id: string | null) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (id) next.set("search", id);
+          else next.delete("search");
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+
+  const inspectFromHistory = (id: string) => {
+    setInspected(id);
+    goToTab("inspect");
   };
 
   return (
@@ -73,6 +111,7 @@ const SearchPage = () => {
         <Tabs
           tabs={[
             { id: "search", label: "Search" },
+            { id: "inspect", label: "Inspect" },
             {
               id: "compare",
               label: "Compare",
@@ -111,6 +150,16 @@ const SearchPage = () => {
         </div>
       </FormProvider>
 
+      {active === "inspect" && (
+        <InspectTab
+          summaries={savedSearches.summaries}
+          summariesLoading={savedSearches.loading}
+          error={savedSearches.error}
+          searchId={inspectedId}
+          onSelect={setInspected}
+        />
+      )}
+
       {active === "compare" && (
         <CompareTab
           summaries={savedSearches.summaries}
@@ -128,6 +177,7 @@ const SearchPage = () => {
           error={savedSearches.error}
           onRetry={savedSearches.reload}
           onCompare={compareFromHistory}
+          onInspect={inspectFromHistory}
         />
       )}
 

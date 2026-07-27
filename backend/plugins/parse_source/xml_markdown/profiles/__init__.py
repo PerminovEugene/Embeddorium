@@ -8,13 +8,13 @@ extraction, section labelling, inline element mappings, extra ignored
 attributes, and table/list recognition.
 
 This module and :data:`GENERIC_PROFILE` are domain-agnostic and reference no
-particular vocabulary. Concrete, schema-specific profiles are *custom examples*
-that live under :mod:`.examples` (e.g. the Estonian ``Juurakt`` legal-act
+particular vocabulary. Concrete, schema-specific profiles are *custom* plugins
+that live under :mod:`.custom` (e.g. the Estonian ``Juurakt`` legal-act
 profile) — see ``README.md``.
 
 Profiles are selected by the document's **root namespace URI**, and are
 discovered the way the rest of the repo's plugins are: every profile module
-(including those under :mod:`.examples`) is imported once and registers itself,
+(including those under :mod:`.custom`) is imported once and registers itself,
 keeping each schema's knowledge entirely inside its own module.
 """
 
@@ -78,8 +78,8 @@ def profile_for(namespace: str) -> RenderProfile:
 def _discover() -> None:
     """Import every profile module once so registration side effects run.
 
-    Walks submodules recursively so bundled example profiles under
-    :mod:`.examples` register themselves exactly like a top-level profile would.
+    Walks submodules recursively so custom profiles under :mod:`.custom`
+    register themselves exactly like a top-level profile would.
     """
     global _discovered
     if _discovered:

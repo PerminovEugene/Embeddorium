@@ -13,6 +13,8 @@ The current codebase includes:
 - Semantic, PostgreSQL BM25, and hybrid RRF search.
 - Optional HTTP cross-encoder reranking for hybrid search.
 - Persisted search history and a Search Lab comparison UI.
+- Per-search Inspect view: stage-by-stage score/rank trace and a 2D/3D vector-space
+  projection (PCA always, t-SNE via scikit-learn, UMAP when installed).
 - Auto-discovered actor, chunker, and provider-type plugins.
 
 ## Released versions
