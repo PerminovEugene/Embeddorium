@@ -8,19 +8,27 @@ a mock for testing). Request/response bodies use camelCase to match the UI's
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from backend.plugins.provider_types.registry import list_provider_type_configs
+from backend.plugins.provider_types.base import ModelDiscoveryError
+from backend.plugins.provider_types.registry import (
+    discover_models,
+    list_provider_type_configs,
+)
 from backend.server.dependencies import get_sql_store
 from backend.server.providers.config_schemas import (
     ProviderTypeConfigOut,
     provider_type_config_to_out,
 )
 from backend.server.providers.schemas import (
+    DiscoveredModelOut,
+    DiscoverModelsIn,
     ProviderIn,
     ProviderOut,
+    discovered_model_to_out,
     provider_in_to_domain,
     provider_to_out,
 )
@@ -53,6 +61,37 @@ async def list_provider_configs() -> list[ProviderTypeConfigOut]:
     return [
         provider_type_config_to_out(config) for config in list_provider_type_configs()
     ]
+
+
+@router.post(
+    "/discover-models",
+    response_model=list[DiscoveredModelOut],
+    response_model_by_alias=True,
+)
+async def discover_provider_models(
+    payload: DiscoverModelsIn,
+) -> list[DiscoveredModelOut]:
+    """Scan a provider's server for the models it is currently serving.
+
+    Takes the connection config being edited rather than a provider id, so the
+    form can offer a scan before the provider exists. POST (not GET) because that
+    config may carry an API key, which has no business in a URL or an access log.
+
+    Only provider types whose config advertises ``supportsModelDiscovery`` accept
+    this (400 otherwise). A provider that is simply unreachable is an upstream
+    failure, not a bad request, so it answers 502.
+    """
+    try:
+        # Discovery is blocking HTTP against a third-party server; keep it off
+        # the event loop, as the rerank and embed paths do.
+        models = await asyncio.to_thread(
+            discover_models, payload.provider_type, payload.config
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ModelDiscoveryError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return [discovered_model_to_out(model) for model in models]
 
 
 def _provider_from_payload(payload: ProviderIn) -> Provider:

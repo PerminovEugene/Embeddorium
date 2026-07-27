@@ -55,7 +55,7 @@ def _make_search(results: list[dict] | None = None) -> Search:
         pipeline_id=_RUN_ID,
         query_id=_QUERY_ID,
         # History reads this immutable snapshot, never the live query's text.
-        query_text="my query",
+        rendered_text="my query",
         search_config={"top_n": 5, "search_method": "embedding"},
         results=results if results is not None else [{"chunkId": "c1", "score": 0.9}],
         created_at=datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc),
@@ -87,9 +87,11 @@ def test_list_searches_joins_run_and_input_info():
     assert item["pipelineId"] == str(_RUN_ID)
     assert item["runName"] == "run-a"
     assert item["datasetName"] == "docs-dataset"
-    assert item["inputText"] == "my query"
+    assert item["renderedText"] == "my query"
     assert item["topK"] == 5
-    assert item["searchMethod"] == "embedding"
+    # Derived from the migrated stage config, so the legacy "embedding" alias is
+    # reported under the one vocabulary the pipeline actually uses.
+    assert item["searchMethod"] == "vector"
     assert item["resultCount"] == 1
     assert "results" not in item
 

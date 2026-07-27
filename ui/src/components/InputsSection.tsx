@@ -1,17 +1,110 @@
 import React from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { useFormContext } from "./FormContext";
-import AddButton from "./AddButton";
-import RemoveButton from "./RemoveButton";
 import { useSearchQueries } from "../hooks/useSearchQueries";
-import { Checkbox, Select, TextInput } from "./ui";
+import {
+  describeToken,
+  malformedPlaceholders,
+  placeholderIndices,
+  substituteVariables,
+  templateArity,
+} from "../utils/helpers";
+import { Button, Checkbox, Field, IconButton, Select, Textarea, TextInput } from "./ui";
+import type { VariableGroup } from "./types";
 
 interface InputsSectionProps {
   type: "source" | "candidate";
-  // When true (DB-search mode), each query row can bind to an existing saved
-  // Search Query or be saved as a new one. Hidden otherwise.
+  // When true, each query row can bind to an existing saved Search Query or be
+  // saved as a new one. Set for the query side in both source modes; candidates
+  // are not queries, so they never get the picker.
   savedQueries?: boolean;
   validationError?: string;
 }
+
+/**
+ * Shows what a template will actually run as, once per variable group.
+ *
+ * Substitution happens server-side, so without this the user writes
+ * "1 {{0}} {{1}}" and gets no feedback until results come back under a text they
+ * never saw. The preview also catches the two mistakes the server rejects — a
+ * placeholder no group fills, and a group too short for the template — before
+ * the search is launched.
+ */
+const TemplatePreview: React.FC<{ text: string; groups: VariableGroup[] }> = ({
+  text,
+  groups,
+}) => {
+  const indices = placeholderIndices(text);
+  const arity = templateArity(text);
+  const malformed = malformedPlaceholders(text);
+
+  // Reported whether or not variable groups exist: a token that looks like a
+  // placeholder but is not one is a defect in the query itself, and staying
+  // silent about it is what makes it so hard to spot.
+  const malformedWarning = malformed.length > 0 && (
+    <p className="text-[11px] text-danger">
+      Not a placeholder:{" "}
+      {malformed.map((token, i) => (
+        <span key={i}>
+          {i > 0 && ", "}
+          <code>{describeToken(token)}</code>
+        </span>
+      ))}{" "}
+      — use {`{{0}}`}, {`{{1}}`} … with plain digits. This text is searched
+      literally.
+    </p>
+  );
+
+  if (groups.length === 0) return malformedWarning || null;
+
+  // Variable groups with nothing to substitute into: every group renders the
+  // same string, so the query would run N identical times.
+  if (indices.length === 0) {
+    return (
+      <div className="flex flex-col gap-1">
+        {malformedWarning}
+        <p className="text-[11px] text-warn">
+          No placeholders — this runs {groups.length} identical time
+          {groups.length === 1 ? "" : "s"}. Add {`{{0}}`} to vary it per group.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      {malformedWarning}
+      <span className="text-[11px] text-ink-muted">
+        Runs as {groups.length} search{groups.length === 1 ? "" : "es"}
+      </span>
+      <ul className="flex flex-col gap-0.5">
+        {groups.map((group, index) => {
+          const short = group.variables.length < arity;
+          return (
+            <li
+              key={group.id}
+              className="flex items-baseline gap-1.5 text-[11px]"
+            >
+              <span className="w-12 shrink-0 text-right text-ink-muted">
+                Group {index + 1}
+              </span>
+              {short ? (
+                <span className="text-danger">
+                  needs {arity} value{arity === 1 ? "" : "s"}, has{" "}
+                  {group.variables.length}
+                </span>
+              ) : (
+                <span className="min-w-0 truncate font-mono text-ink">
+                  {substituteVariables(text, group.variables)}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+};
 
 const InputsSection: React.FC<InputsSectionProps> = ({
   type,
@@ -27,6 +120,7 @@ const InputsSection: React.FC<InputsSectionProps> = ({
     setInputQueryLabel,
   } = useFormContext();
   const rows = state[`${type}Inputs`];
+  const groups = state[`${type}VariableGroups`];
   // Only fetch the saved-query library when a picker will actually be shown.
   const { queries } = useSearchQueries(savedQueries);
 
@@ -40,81 +134,126 @@ const InputsSection: React.FC<InputsSectionProps> = ({
   ];
 
   return (
-    <div>
-      {rows.map((row, index) => (
-        <div key={row.id} className="mb-3 last:mb-0">
-          <div className="flex items-center gap-2 mb-2">
-            <p className="text-sm font-semibold text-ink m-0">
-              {noun} {index}
-            </p>
-          </div>
-
-          {savedQueries && (
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="text-xs text-ink-muted">Use saved query</span>
-              <Select
-                className="max-w-xs"
-                options={options}
-                value={row.queryId ?? ""}
-                onChange={(e) => {
-                  const q = queries.find((x) => x.id === e.target.value);
-                  if (q)
-                    selectSavedQuery(type, row.id, { id: q.id, text: q.text });
-                  // "New query…" unbinds while keeping whatever text is there.
-                  else updateInput(type, row.id, row.text);
-                }}
-              />
-            </div>
-          )}
-
-          <div className="flex flex-row items-start gap-2">
-            <textarea
-              id={`input-${row.id}`}
-              rows={2}
-              value={row.text}
-              onChange={(e) => updateInput(type, row.id, e.target.value)}
-              placeholder={`Enter ${noun.toLowerCase()}...`}
-              className="flex-1 p-2 rounded-md border border-line bg-surface-input text-ink placeholder-ink-muted focus:outline-none focus:ring-2 focus:ring-accent min-h-[3rem]"
-            />
-            {rows.length > 1 && (
-              <RemoveButton
-                onClick={() => removeInput(type, row.id)}
-                text="Remove"
-              />
-            )}
-          </div>
-
-          {/* New (unbound) query: offer to save it as a reusable Search Query. */}
-          {savedQueries && !row.queryId && row.text.trim() !== "" && (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Checkbox
-                label="Save as a reusable query"
-                checked={row.saveQuery ?? false}
-                onChange={(e) => setInputSaveQuery(type, row.id, e.target.checked)}
-              />
-              {row.saveQuery && (
-                <TextInput
-                  className="max-w-xs"
-                  placeholder="Optional label"
-                  value={row.queryLabel ?? ""}
-                  onChange={(e) =>
-                    setInputQueryLabel(type, row.id, e.target.value)
-                  }
+    <div className="flex flex-col gap-2">
+      {rows.map((row, index) => {
+        const indices = placeholderIndices(row.text);
+        return (
+          <div
+            key={row.id}
+            className="rounded-sm border border-line bg-surface-raised"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-ink-dim">
+                  {noun} {index + 1}
+                </span>
+                {/* Which positions this template consumes, so the link to the
+                    variable groups is legible at a glance. The "uses" label is
+                    load-bearing: without it the row number and the placeholder
+                    positions are two bare numbers side by side, and "Query 1
+                    {{1}}" reads as one off-by-one rather than a 1-based row
+                    label next to 0-based positions. */}
+                {indices.length > 0 && (
+                  <span className="text-[11px] text-ink-muted">uses</span>
+                )}
+                {indices.map((i) => (
+                  <code
+                    key={i}
+                    className="text-[11px] text-accent"
+                    title={`Filled by value ${i} of each group`}
+                  >
+                    {`{{${i}}}`}
+                  </code>
+                ))}
+              </div>
+              {rows.length > 1 && (
+                <IconButton
+                  label={`Remove ${noun.toLowerCase()} ${index + 1}`}
+                  variant="danger"
+                  size="sm"
+                  icon={<Trash2 size={12} />}
+                  onClick={() => removeInput(type, row.id)}
                 />
               )}
             </div>
-          )}
 
-          {savedQueries && row.queryId && (
-            <p className="mt-1 text-xs text-ink-muted">
-              Linked to a saved query — editing the text makes it a new query.
-            </p>
-          )}
-        </div>
-      ))}
+            <div className="flex flex-col gap-2 p-2">
+              {savedQueries && (
+                <Field label="Saved query" htmlFor={`saved-${row.id}`}>
+                  <Select
+                    id={`saved-${row.id}`}
+                    options={options}
+                    value={row.queryId ?? ""}
+                    onChange={(e) => {
+                      const q = queries.find((x) => x.id === e.target.value);
+                      if (q)
+                        selectSavedQuery(type, row.id, {
+                          id: q.id,
+                          text: q.text,
+                        });
+                      // "New query…" unbinds while keeping whatever text is there.
+                      else updateInput(type, row.id, row.text);
+                    }}
+                  />
+                </Field>
+              )}
 
-      <div className="mt-3">
-        <AddButton onClick={() => addInput(type)} text={`+ Add ${noun}`} />
+              <Field
+                label={`${noun} text`}
+                htmlFor={`input-${row.id}`}
+                description={
+                  savedQueries && row.queryId
+                    ? "Linked to a saved query — editing the text makes it a new query."
+                    : undefined
+                }
+              >
+                <Textarea
+                  id={`input-${row.id}`}
+                  rows={2}
+                  value={row.text}
+                  onChange={(e) => updateInput(type, row.id, e.target.value)}
+                  placeholder={`Enter a ${noun.toLowerCase()}, e.g. “1 {{0}} {{1}}”`}
+                />
+              </Field>
+
+              <TemplatePreview text={row.text} groups={groups} />
+
+              {/* New (unbound) query: offer to save it as a reusable Search Query. */}
+              {savedQueries && !row.queryId && row.text.trim() !== "" && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Checkbox
+                    label="Save as a reusable query"
+                    checked={row.saveQuery ?? false}
+                    onChange={(e) =>
+                      setInputSaveQuery(type, row.id, e.target.checked)
+                    }
+                  />
+                  {row.saveQuery && (
+                    <TextInput
+                      className="max-w-xs"
+                      placeholder="Optional label"
+                      aria-label="Label for the saved query"
+                      value={row.queryLabel ?? ""}
+                      onChange={(e) =>
+                        setInputQueryLabel(type, row.id, e.target.value)
+                      }
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      <div>
+        <Button
+          size="sm"
+          icon={<Plus size={12} />}
+          onClick={() => addInput(type)}
+        >
+          Add {noun.toLowerCase()}
+        </Button>
       </div>
     </div>
   );

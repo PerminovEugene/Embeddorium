@@ -5,11 +5,10 @@ import {
   fetchPipelineRunDocuments,
   PipelineRunSummary,
   PipelineRunDocumentsPage,
-} from "../api/pipelineRuns";
-import StatusBadge from "../components/ingestion-pipelines/StatusBadge";
-import { PipelineStatus } from "../components/ingestion-pipelines/types";
+} from "../../api/pipelineRuns";
+import StatusBadge from "../ingestion-pipelines/StatusBadge";
+import { PipelineStatus } from "../ingestion-pipelines/types";
 import {
-  Badge,
   Button,
   CodeValue,
   DataTable,
@@ -19,14 +18,13 @@ import {
   LoadingState,
   MetricCard,
   MetricGrid,
-  Page,
   Panel,
   PanelBody,
   PanelHeader,
   Select,
   SelectOption,
   SkeletonRows,
-} from "../components/ui";
+} from "../ui";
 
 // Number of target rows per page.
 const PAGE_SIZE = 50;
@@ -90,7 +88,15 @@ function DocumentStatusBadge({ status }: { status: string }) {
   );
 }
 
-const PipelineRunsPage = () => {
+interface IndexingRunsTabProps {
+  onCountChange: (count: number) => void;
+  onPollingChange: (polling: boolean) => void;
+}
+
+const IndexingRunsTab = ({
+  onCountChange,
+  onPollingChange,
+}: IndexingRunsTabProps) => {
   const [runs, setRuns] = useState<PipelineRunSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [runInfo, setRunInfo] = useState<PipelineRunSummary | null>(null);
@@ -104,6 +110,7 @@ const PipelineRunsPage = () => {
   // Bumped each time a poll cycle starts; used as a React key to restart the
   // countdown-bar CSS animation so the fill always tracks the next poll.
   const [pollCycle, setPollCycle] = useState(0);
+  const selectedRunStatus = runInfo?.status;
 
   // Load the runs list on mount; auto-select the newest (index 0 = newest
   // because the endpoint returns newest-first).
@@ -167,7 +174,7 @@ const PipelineRunsPage = () => {
   // leaves the "running" state. A `cancelled` flag guards against setState
   // calls from in-flight fetches after the interval is cleared.
   useEffect(() => {
-    if (!selectedId || !runInfo || runInfo.status !== "running") return;
+    if (!selectedId || selectedRunStatus !== "running") return;
     let cancelled = false;
     // Restart the countdown bar whenever a new poll window opens (both when
     // polling begins and after each interval tick below).
@@ -192,7 +199,7 @@ const PipelineRunsPage = () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [selectedId, runInfo?.status, offset]);
+  }, [selectedId, selectedRunStatus, offset]);
 
   // Reset to page 0 and clear stale data when the user switches runs.
   const handleSelectRun = (id: string) => {
@@ -221,20 +228,19 @@ const PipelineRunsPage = () => {
   const rangeEnd = Math.min(offset + PAGE_SIZE, total);
 
   // The countdown bar is shown only while we're actively polling a running run.
-  const isPolling = Boolean(selectedId) && runInfo?.status === "running";
+  const isPolling = Boolean(selectedId) && selectedRunStatus === "running";
+
+  useEffect(() => {
+    if (!runsLoading) onCountChange(runs.length);
+  }, [onCountChange, runs.length, runsLoading]);
+
+  useEffect(() => {
+    onPollingChange(isPolling);
+    return () => onPollingChange(false);
+  }, [isPolling, onPollingChange]);
 
   return (
-    <Page
-      title="Indexing Runs"
-      description="Status, progress and per-document results for launched ingestion runs."
-      badge={
-        isPolling ? (
-          <Badge tone="accent" dot>
-            live
-          </Badge>
-        ) : undefined
-      }
-    >
+    <>
       {/* Poll-countdown bar: fills over one poll interval, restarting on each
           poll (keyed by pollCycle), so the user can see when the next data
           refresh will happen. Hidden when the pipeline isn't in progress. */}
@@ -437,8 +443,8 @@ const PipelineRunsPage = () => {
           />
         </Panel>
       )}
-    </Page>
+    </>
   );
 };
 
-export default PipelineRunsPage;
+export default IndexingRunsTab;

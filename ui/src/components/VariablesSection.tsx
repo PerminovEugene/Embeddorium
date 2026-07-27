@@ -1,19 +1,31 @@
 import React, { useState } from "react";
+import { ChevronDown, Library, Plus } from "lucide-react";
 import VariableGroup from "./VariableGroup";
 import { useFormContext } from "./FormContext";
-import AddButton from "./AddButton";
-import { useVariableGroups } from "../hooks/useVariableGroups";
-import { createVariableGroup, deleteVariableGroup } from "../api/variableGroups";
+import { useVariableGroupLibrary } from "./VariableGroupLibrary";
+import { createVariableGroup } from "../api/variableGroups";
+import { Button, DropdownMenu, ErrorBanner } from "./ui";
+import type { MenuItem } from "./ui";
 
 interface VariablesSectionProps {
   type: "source" | "candidate";
   validationError?: string;
 }
 
+/**
+ * The variable groups a query template is expanded with.
+ *
+ * Each group is one set of positional values; every query runs once per group,
+ * so N templates and M groups produce N×M searches. The library is offered as a
+ * picker rather than listed inline: a search uses a couple of groups, so
+ * spelling out every saved one above the form buried the groups actually in play
+ * as soon as the library grew. Curating the library itself lives on the
+ * Variables tab.
+ */
 const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
   const { state, addVariableGroup, loadVariableGroup } = useFormContext();
   const groups = state[`${type}VariableGroups`];
-  const { groups: savedGroups, reload } = useVariableGroups();
+  const { groups: savedGroups, reload } = useVariableGroupLibrary();
   const [error, setError] = useState<string | null>(null);
 
   // Persist a form group's current values under a name, then refresh the list.
@@ -29,71 +41,79 @@ const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
     }
   };
 
-  const removeSaved = async (id: string) => {
-    setError(null);
-    try {
-      await deleteVariableGroup(id);
-      reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete group");
-    }
-  };
+  const savedNameFor = (savedGroupId?: string | null) =>
+    savedGroupId
+      ? (savedGroups.find((sg) => sg.id === savedGroupId)?.name ?? null)
+      : null;
+
+  const libraryItems: MenuItem[] = savedGroups.map((sg) => ({
+    id: sg.id,
+    label: (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="min-w-0 truncate">{sg.name}</span>
+        <span className="tabular-nums text-ink-muted">{sg.values.length}</span>
+      </span>
+    ),
+    onSelect: () => loadVariableGroup(type, sg),
+  }));
+
+  // "Add group" starts an empty group; the library picker appends a saved one.
+  // Both are shown in the same place whether or not the form has groups yet.
+  const actions = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button
+        size="sm"
+        icon={<Plus size={12} />}
+        onClick={() => addVariableGroup(type)}
+      >
+        Add group
+      </Button>
+      {libraryItems.length > 0 && (
+        <DropdownMenu
+          align="left"
+          items={libraryItems}
+          trigger={(triggerProps) => (
+            <Button {...triggerProps} size="sm" icon={<Library size={12} />}>
+              From library
+              <ChevronDown size={12} />
+            </Button>
+          )}
+        />
+      )}
+    </div>
+  );
 
   return (
-    <div>
-      {/* Saved-group library: click a chip to load it into a new group; the ×
-          deletes the saved group. */}
-      {savedGroups.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-ink-muted">Saved groups:</span>
-          {savedGroups.map((sg) => (
-            <span
-              key={sg.id}
-              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface-input px-2 py-1 text-xs"
-            >
-              <button
-                type="button"
-                onClick={() => loadVariableGroup(type, sg.values)}
-                title={`Load "${sg.name}" (${sg.values.join(", ") || "empty"})`}
-                className="cursor-pointer text-ink hover:text-accent"
-              >
-                {sg.name}
-              </button>
-              <button
-                type="button"
-                onClick={() => removeSaved(sg.id)}
-                aria-label={`Delete saved group ${sg.name}`}
-                className="cursor-pointer leading-none text-ink-muted hover:text-danger"
-              >
-                ×
-              </button>
-            </span>
-          ))}
+    <div className="flex flex-col gap-2">
+      {error && <ErrorBanner message={error} />}
+
+      {groups.length === 0 ? (
+        // Deliberately a single line, not a full EmptyState block: variable
+        // groups are optional, and an empty optional feature must not outweigh
+        // the query box it supports.
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-ink-muted">
+            No groups — queries run exactly as written.
+          </span>
+          {actions}
         </div>
-      )}
-
-      {error && <p className="mb-3 text-sm text-danger">{error}</p>}
-
-      {groups.length > 0 ? (
-        groups.map((group, index) => (
-          <VariableGroup
-            key={group.id}
-            groupId={group.id}
-            type={type}
-            groupIndex={index}
-            onSave={(name) => saveGroup(group.id, name)}
-          />
-        ))
       ) : (
-        <p className="text-sm text-ink-muted">No variable groups added yet.</p>
+        <>
+          <div className="flex flex-col gap-2">
+            {groups.map((group, index) => (
+              <VariableGroup
+                key={group.id}
+                groupId={group.id}
+                type={type}
+                groupNumber={index + 1}
+                savedName={savedNameFor(group.savedGroupId)}
+                onSave={(name) => saveGroup(group.id, name)}
+              />
+            ))}
+          </div>
+          {actions}
+        </>
       )}
-
-      <div className="mt-3">
-        <AddButton
-          onClick={() => addVariableGroup(type)}
-          text="+ Add Variable Group"
-        />
-      </div>
     </div>
   );
 };

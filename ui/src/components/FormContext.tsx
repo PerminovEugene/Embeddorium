@@ -76,7 +76,10 @@ interface FormContextType {
   addVariableGroup: (type: "source" | "candidate") => void;
   removeVariableGroup: (type: "source" | "candidate", groupId: string) => void;
   // Append a variable group pre-filled from a saved group's positional values.
-  loadVariableGroup: (type: "source" | "candidate", values: string[]) => void;
+  loadVariableGroup: (
+    type: "source" | "candidate",
+    saved: { id: string; values: string[] }
+  ) => void;
 
   // Inputs
   updateInput: (
@@ -178,6 +181,7 @@ const createInput = (): Input => ({
 const createVariableGroup = (): VariableGroup => ({
   id: crypto.randomUUID(),
   variables: [createVariable()],
+  savedGroupId: null,
 });
 
 const createModel = (): Model => ({
@@ -288,19 +292,21 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const loadVariableGroup = (
     type: "source" | "candidate",
-    values: string[]
+    saved: { id: string; values: string[] }
   ) => {
     const key = getKey(type, "VariableGroups");
     // A group must hold at least one variable; an empty saved group still
     // becomes a single blank slot the user can fill.
-    const variables: Variable[] = (values.length ? values : [""]).map(
-      (value) => ({ id: crypto.randomUUID(), input: value })
-    );
+    const variables: Variable[] = (
+      saved.values.length ? saved.values : [""]
+    ).map((value) => ({ id: crypto.randomUUID(), input: value }));
     setState((prev) => ({
       ...prev,
       [key]: [
         ...(prev[key] as VariableGroup[]),
-        { id: crypto.randomUUID(), variables },
+        // Remembering which library group this came from is what lets the
+        // server attribute the resulting executions to it.
+        { id: crypto.randomUUID(), variables, savedGroupId: saved.id },
       ],
     }));
   };
@@ -311,7 +317,12 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
       ...prev,
       [key]: (prev[key] as VariableGroup[]).map((group) =>
         group.id === groupId
-          ? { ...group, variables: [...group.variables, createVariable()] }
+          ? {
+              ...group,
+              variables: [...group.variables, createVariable()],
+              // Edited: no longer the saved group it was loaded from.
+              savedGroupId: null,
+            }
           : group
       ),
     }));
@@ -331,6 +342,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
             ? {
                 ...group,
                 variables: group.variables.filter((v) => v.id !== variableId),
+                savedGroupId: null,
               }
             : group
         )
@@ -354,6 +366,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
               variables: group.variables.map((v) =>
                 v.id === variableId ? { ...v, input } : v
               ),
+              savedGroupId: null,
             }
           : group
       ),

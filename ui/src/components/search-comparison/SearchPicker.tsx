@@ -32,7 +32,7 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
   const isCompatible = (s: SearchSummary) =>
     anchor === null ||
     (s.datasetName === anchor.datasetName &&
-      (allowDifferentInputs || s.inputText === anchor.inputText));
+      (allowDifferentInputs || s.renderedText === anchor.renderedText));
 
   // Already-selected searches stay visible even if the compatibility rule
   // tightens (e.g. "allow different inputs" is toggled off mid-selection).
@@ -116,8 +116,8 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
                   </span>
                 </td>
                 <td className="py-3 pr-4 max-w-xs">
-                  <span className="block truncate" title={s.inputText}>
-                    {s.inputText || "—"}
+                  <span className="block truncate" title={s.renderedText}>
+                    {s.renderedText || "—"}
                   </span>
                 </td>
                 <td className="py-3 pr-4 text-right tabular-nums">

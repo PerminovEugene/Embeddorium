@@ -160,7 +160,8 @@ def _patch_common(monkeypatch, dense_hits=None):
 
 def _persisted_method(store: MagicMock) -> str:
     saved = store.searches.create.call_args.args[0]
-    return saved.search_config["search_method"]
+    # Derived from the persisted stage config, not a mirrored flat key.
+    return saved.search_config.search_method
 
 
 def test_unknown_strategy_returns_error(monkeypatch):
@@ -292,7 +293,9 @@ class _FakeReranker:
 
 
 def _persisted_config(store: MagicMock) -> dict:
-    return store.searches.create.call_args.args[0].search_config
+    """The persisted config as stored JSONB (camelCase, nested stages)."""
+    saved = store.searches.create.call_args.args[0]
+    return saved.search_config.model_dump(by_alias=True, mode="json")
 
 
 def _rerank_request(**overrides) -> SearchRequest:
@@ -342,7 +345,9 @@ def test_hybrid_reranking_applies_and_records_marker(monkeypatch):
     # Score overwritten with the cross-encoder score (len("chunk body") == 10).
     assert hit["score"] == float(len("chunk body"))
     config = _persisted_config(store)
-    assert config["search_method"] == "hybrid"
+    # The retrieval mode is no longer mirrored flat beside the stages; it is
+    # derived from the stage that owns it.
+    assert _persisted_method(store) == "hybrid"
     # Reranking is now an explicit stage in the persisted nested config, and the
     # final result count lives in output.resultLimit (not a reranker-specific
     # "top k").

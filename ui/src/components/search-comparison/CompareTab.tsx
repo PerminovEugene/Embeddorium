@@ -85,7 +85,7 @@ const CompareTab: React.FC<CompareTabProps> = ({
     [selectedDetails, activeStage],
   );
   const anchor = selectedDetails[0] ?? null;
-  const distinctQueries = new Set(selectedDetails.map((d) => d.inputText)).size;
+  const distinctQueries = new Set(selectedDetails.map((d) => d.renderedText)).size;
 
   return (
     <div className="flex flex-col gap-3">
@@ -143,7 +143,7 @@ const CompareTab: React.FC<CompareTabProps> = ({
               anchor
                 ? distinctQueries > 1
                   ? `${distinctQueries} queries on ${anchor.datasetName || "unknown dataset"}`
-                  : `“${anchor.inputText}” on ${anchor.datasetName || "unknown dataset"}`
+                  : `“${anchor.renderedText}” on ${anchor.datasetName || "unknown dataset"}`
                 : undefined
             }
             actions={

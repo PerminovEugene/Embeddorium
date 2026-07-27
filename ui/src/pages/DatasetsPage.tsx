@@ -8,6 +8,8 @@ import { fetchActorConfigs } from "../api/actorConfigs";
 import DatasetList from "../components/datasets/DatasetList";
 import DatasetForm from "../components/datasets/DatasetForm";
 import DatasetPreparationPanel from "../components/datasets/DatasetPreparationPanel";
+import DatasetPreparationResults from "../components/datasets/DatasetPreparationResults";
+import DatasetArtifactViewer from "../components/datasets/DatasetArtifactViewer";
 import { Dataset, DatasetFormValues } from "../components/datasets/types";
 import { ActorConfigMap } from "../components/actor-settings/types";
 import { Plus } from "lucide-react";
@@ -23,8 +25,9 @@ import {
   Tabs,
 } from "../components/ui";
 
-// Right-hand workspace tabs: dataset source config vs. the preparation workflow.
-type DatasetTab = "config" | "preparation";
+// Right-hand workspace tabs: configuration, preparation, its source-level
+// outcomes, and the raw/canonical artifact reader.
+type DatasetTab = "config" | "preparation" | "results" | "artifacts";
 
 const DatasetsPage = () => {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -185,7 +188,11 @@ const DatasetsPage = () => {
                 title={selectedDataset ? selectedDataset.name : "New dataset"}
                 description={
                   effectiveTab === "preparation"
-                    ? "Parse and chunk this dataset into an indexable corpus."
+                    ? "Fetch, filter and parse this dataset into an indexable corpus."
+                    : effectiveTab === "results"
+                      ? "See which files and URLs were prepared, filtered out, skipped or failed."
+                      : effectiveTab === "artifacts"
+                        ? "Inspect the raw and parsed text stored for each source."
                     : selectedDataset
                       ? "Source configuration for this dataset."
                       : "Register a new local or web source."
@@ -202,6 +209,16 @@ const DatasetsPage = () => {
                     label: "Preparation",
                     disabled: !selectedDataset,
                   },
+                  {
+                    id: "results",
+                    label: "Preparation results",
+                    disabled: !selectedDataset,
+                  },
+                  {
+                    id: "artifacts",
+                    label: "Source artifacts",
+                    disabled: !selectedDataset,
+                  },
                 ]}
               />
               <PanelBody className="min-h-0 flex-1 overflow-y-auto">
@@ -214,6 +231,16 @@ const DatasetsPage = () => {
                     dataset={selectedDataset}
                     actorConfigs={actorConfigs}
                     onDatasetChange={handleDatasetChange}
+                  />
+                ) : effectiveTab === "results" && selectedDataset ? (
+                  <DatasetPreparationResults
+                    key={selectedDataset.id}
+                    datasetId={selectedDataset.id}
+                  />
+                ) : effectiveTab === "artifacts" && selectedDataset ? (
+                  <DatasetArtifactViewer
+                    key={selectedDataset.id}
+                    datasetId={selectedDataset.id}
                   />
                 ) : (
                   <DatasetForm

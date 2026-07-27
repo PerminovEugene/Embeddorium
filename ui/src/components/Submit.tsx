@@ -1,13 +1,33 @@
 import { useState } from "react";
 import { substituteVariables } from "../utils/helpers";
 import { useFormContext } from "./FormContext";
-import { Match, DbMatch } from "./types";
+import { Match, DbMatch, Input, VariableGroup } from "./types";
 import { SERVER_URL } from "./consts";
 import { toWireConfig } from "./search-config/pipeline";
 import { validatePipeline } from "./search-config/validation";
+import { createSearchQuery } from "../api/evaluation";
 import { Button, Panel, PanelBody, PanelHeader, Toggle } from "./ui";
 
+// Joins an input id to a variable-group id when /compare expands a templated
+// row into one entry per group. Only the compare path needs it: DB search sends
+// templates and lets the server report each execution's identity explicitly.
 export const inputIdGroupSeparator = "____";
+
+// Expand rows × variable groups for /compare, substituting in the browser.
+function expandForCompare(
+  inputs: Input[],
+  groups: VariableGroup[],
+): { id: string; text: string }[] {
+  if (!groups.length) {
+    return inputs.map((input) => ({ id: input.id, text: input.text }));
+  }
+  return inputs.flatMap((input) =>
+    groups.map((group) => ({
+      id: input.id + inputIdGroupSeparator + group.id,
+      text: substituteVariables(input.text, group.variables),
+    })),
+  );
+}
 
 // Read the server's error message from a failed response. The API returns
 // `{ "detail": "..." }` (FastAPI's HTTPException shape); fall back to the status
@@ -50,35 +70,35 @@ const SubmitButton = () => {
     return errors.length === 0;
   };
 
-  const buildProcessedSourceInputs = () =>
-    state.sourceInputs
-      .map((input) =>
-        state.sourceVariableGroups.length
-          ? // With variable groups the row expands into one execution per group,
-            // each with different substituted text — so saved-query identity
-            // (which is about a single query text) is not carried here.
-            state.sourceVariableGroups.map((group) => ({
-              id: input.id + inputIdGroupSeparator + group.id,
-              text: substituteVariables(input.text, group.variables),
-            }))
-          : {
-              id: input.id,
-              text: input.text,
-              // Bind the execution to an existing saved query, or ask the
-              // server to save this new query — DB-search mode only.
-              ...(input.queryId ? { queryId: input.queryId } : {}),
-              ...(input.saveQuery
-                ? { saveQuery: true, queryLabel: input.queryLabel ?? null }
-                : {}),
-            },
-      )
-      .flat();
+  // DB search sends *templates*, never rendered text: the server substitutes
+  // the variable groups itself, so each execution it records knows the template
+  // it came from and the group that filled it. Query identity therefore travels
+  // with templated rows too — the reusable thing is the template.
+  const buildSourceQueries = () =>
+    state.sourceInputs.map((input) => ({
+      id: input.id,
+      text: input.text,
+      // Bind the execution to an existing saved query, or ask the server to
+      // save this new query — DB-search mode only.
+      ...(input.queryId ? { queryId: input.queryId } : {}),
+      ...(input.saveQuery
+        ? { saveQuery: true, queryLabel: input.queryLabel ?? null }
+        : {}),
+    }));
+
+  // A group loaded unedited from the library is sent by id, so the server reads
+  // its values from the database and can attribute executions to it. An edited
+  // or hand-built group is sent by value: it renders identically, but there is
+  // no saved group for history to point at.
+  const buildVariableGroups = () =>
+    state.sourceVariableGroups.map((group) => ({
+      ...(group.savedGroupId ? { id: group.savedGroupId } : {}),
+      values: group.variables.map((variable) => variable.input),
+    }));
 
   const handleSearch = async () => {
     if (!validateForm()) return;
     setServerError(null);
-
-    const processedSourceInputs = buildProcessedSourceInputs();
 
     const data = {
       configuration: {
@@ -91,7 +111,10 @@ const SubmitButton = () => {
         // effective configuration.
         ...toWireConfig(state.pipeline),
       },
-      source: { inputs: processedSourceInputs },
+      source: {
+        inputs: buildSourceQueries(),
+        variableGroups: buildVariableGroups(),
+      },
     };
 
     setLoading(true);
@@ -105,14 +128,21 @@ const SubmitButton = () => {
 
       const result = await res.json();
       saveFormToStorage();
-      const dbMatches: DbMatch[] = (result.results ?? []).map(
-        (hit: DbMatch) => {
-          const queryText = processedSourceInputs.find(
-            (input) => input.id === hit.source_id,
-          )?.text;
-          return { ...hit, queryText: queryText ?? hit.queryText };
-        },
+      // The server reports what each execution actually ran, keyed by the same
+      // id its hits carry — so the rendered text is read off the response
+      // instead of being re-derived from a delimiter-joined id.
+      const renderedById = new Map<string, string>(
+        (result.executions ?? []).map(
+          (execution: { id: string; renderedText: string }) => [
+            execution.id,
+            execution.renderedText,
+          ],
+        ),
       );
+      const dbMatches: DbMatch[] = (result.results ?? []).map((hit: DbMatch) => ({
+        ...hit,
+        queryText: renderedById.get(hit.source_id) ?? hit.queryText,
+      }));
       setDbMatches(dbMatches);
     } catch (error) {
       console.error("Error searching collection:", error);
@@ -121,6 +151,22 @@ const SubmitButton = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Manual compare persists nothing server-side, so rows flagged "save as a
+  // reusable query" are written to the Search Query library from here. The
+  // template is saved, not its expansions: the reusable thing is what the user
+  // typed. POST /search-queries returns the existing row for identical text, so
+  // re-running the same form does not duplicate it.
+  const saveFlaggedQueries = async () => {
+    const pending = state.sourceInputs.filter(
+      (input) => input.saveQuery && !input.queryId && input.text.trim() !== "",
+    );
+    await Promise.all(
+      pending.map((input) =>
+        createSearchQuery(input.text, input.queryLabel ?? null),
+      ),
+    );
   };
 
   const handleCompare = async () => {
@@ -132,18 +178,16 @@ const SubmitButton = () => {
     if (!validateForm()) return;
     setServerError(null);
 
-    const processedSourceInputs = buildProcessedSourceInputs();
-
-    const processedCandidateInputs = state.candidateInputs
-      .map((input) =>
-        state.candidateVariableGroups.length
-          ? state.candidateVariableGroups.map((group) => ({
-              id: input.id + inputIdGroupSeparator + group.id,
-              text: substituteVariables(input.text, group.variables),
-            }))
-          : { id: input.id, text: input.text },
-      )
-      .flat();
+    // /compare scores free text against free text and persists nothing, so
+    // there is no execution record to attribute and expansion stays here.
+    const processedSourceInputs = expandForCompare(
+      state.sourceInputs,
+      state.sourceVariableGroups,
+    );
+    const processedCandidateInputs = expandForCompare(
+      state.candidateInputs,
+      state.candidateVariableGroups,
+    );
 
     const data = {
       configuration: {
@@ -176,6 +220,18 @@ const SubmitButton = () => {
         return { ...match, sourceText, candidateText };
       });
       setMatches(enrichedMatches);
+      // Saving the query library is a side errand of a successful compare —
+      // reported if it fails, but never at the cost of the results just shown.
+      try {
+        await saveFlaggedQueries();
+      } catch (error) {
+        console.error("Error saving queries:", error);
+        setServerError(
+          error instanceof Error
+            ? `Compared, but saving the query failed: ${error.message}`
+            : "Compared, but saving the query failed",
+        );
+      }
     } catch (error) {
       console.error("Error sending data to server:", error);
       setMatches([]);

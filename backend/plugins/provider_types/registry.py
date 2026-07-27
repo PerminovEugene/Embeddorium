@@ -23,6 +23,8 @@ model/capability.
   the handler can state it without calling the model.
 - :func:`resolve_rerank_target` / :func:`build_rerank_client` — the rerank
   equivalents.
+- :func:`discover_models` — scan a provider's server for the models it serves,
+  for providers that opt into it.
 
 An unknown ``provider_type`` (or a ``model_type`` the provider does not serve)
 raises ``ValueError``: Embeddorium only talks to remote (ollama/openai) and mock
@@ -35,11 +37,12 @@ import importlib
 import inspect
 import logging
 import pkgutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from backend.plugins._fields import FieldSpec
 from backend.plugins.provider_types.base import (
+    DiscoveredModel,
     ModelTypeHandler,
     ProviderType,
     ProviderTypeAdapter,
@@ -78,6 +81,8 @@ class ProviderTypeView:
     type: ProviderType
     fields: list[FieldSpec]
     model_types: list[ModelTypeView]
+    supports_model_discovery: bool = False
+    detectable_model_types: tuple[str, ...] = ()
 
     @property
     def supported_model_types(self) -> tuple[str, ...]:
@@ -111,6 +116,12 @@ class _ProviderEntry:
             type=cfg.type,
             fields=list(cfg.fields),
             model_types=model_types,
+            supports_model_discovery=cfg.supports_model_discovery,
+            # A capability the provider claims to detect but ships no handler
+            # for could never be scanned for, so it is dropped here too.
+            detectable_model_types=tuple(
+                mt for mt in cfg.detectable_model_types if mt in self.handlers
+            ),
         )
 
 
@@ -263,6 +274,42 @@ def validate_provider(
     adapter = _entry(name).adapter_cls(values)
     handler = _build_handler(name, model_type, values)
     return {**adapter.resolved_config(), **handler.resolved_config()}
+
+
+def discover_models(
+    provider_type: str, values: dict[str, Any] | None
+) -> list[DiscoveredModel]:
+    """Scan the server described by *values* for the models it is serving.
+
+    Connection-level, so it takes no ``model_type``: one catalogue covers every
+    capability, and each result carries the capabilities its server claims. Those
+    claims are filtered down to the model types this provider actually ships a
+    handler for, so the UI can never suggest a combination the provider could not
+    then be saved as. A model whose capabilities are *unknown* (``None``) passes
+    through untouched — there is nothing to filter, and narrowing it to ``()``
+    would turn "did not say" into "said no".
+
+    Raises ``ValueError`` for an unknown provider type or one that does not
+    support discovery, and
+    :class:`~backend.plugins.provider_types.base.ModelDiscoveryError` when the
+    provider's server cannot be reached.
+    """
+    entry = _entry(provider_type)
+    if not entry.adapter_cls.config.supports_model_discovery:
+        raise ValueError(
+            f"Provider type {provider_type!r} does not support model discovery"
+        )
+
+    served = set(entry.handlers)
+    return [
+        model
+        if model.model_types is None
+        else replace(
+            model,
+            model_types=tuple(mt for mt in model.model_types if mt in served),
+        )
+        for model in entry.adapter_cls(values).discover_models()
+    ]
 
 
 def resolve_embed_target(

@@ -5,16 +5,32 @@ import { FormProvider } from "../components/FormContext";
 import CompareTab from "../components/search-comparison/CompareTab";
 import HistoryTab from "../components/search-comparison/HistoryTab";
 import QueriesTab from "../components/search-comparison/QueriesTab";
+import VariablesTab from "../components/search-comparison/VariablesTab";
 import { ComparisonView } from "../components/search-comparison/combine";
 import InspectTab from "../components/search-inspect/InspectTab";
+import { VariableGroupLibraryProvider } from "../components/VariableGroupLibrary";
 import { useSavedSearches } from "../hooks/useSavedSearches";
 import { useSearchQueries } from "../hooks/useSearchQueries";
 import { useSearchSelection } from "../hooks/useSearchSelection";
+import { useVariableGroups } from "../hooks/useVariableGroups";
 import { Badge, ErrorBanner, Page, Tabs } from "../components/ui";
 
-type TabId = "search" | "inspect" | "compare" | "history" | "queries";
+type TabId =
+  | "search"
+  | "inspect"
+  | "compare"
+  | "history"
+  | "queries"
+  | "variables";
 
-const TAB_IDS: TabId[] = ["search", "inspect", "compare", "history", "queries"];
+const TAB_IDS: TabId[] = [
+  "search",
+  "inspect",
+  "compare",
+  "history",
+  "queries",
+  "variables",
+];
 
 const DESCRIPTIONS: Record<TabId, string> = {
   search:
@@ -24,6 +40,8 @@ const DESCRIPTIONS: Record<TabId, string> = {
   compare: "Compare stored results from saved search runs side by side.",
   history: "Every saved search launch, with the results it returned.",
   queries: "Saved queries you can reuse across searches and evaluations.",
+  variables:
+    "Reusable sets of positional values that fill {{0}}, {{1}} … in query templates.",
 };
 
 /**
@@ -45,6 +63,9 @@ const SearchPage = () => {
 
   const savedSearches = useSavedSearches();
   const savedQueries = useSearchQueries();
+  // Owned here rather than inside the search form: the Variables tab curates
+  // the same library the form picks from, and both are mounted at once.
+  const variableGroups = useVariableGroups();
   const selection = useSearchSelection(savedSearches.summaries);
   const [view, setView] = useState<ComparisonView>("chunks");
 
@@ -97,100 +118,117 @@ const SearchPage = () => {
   };
 
   return (
-    <Page
-      title="Search"
-      description={DESCRIPTIONS[active]}
-      badge={
-        active === "compare" && selection.selectedIds.length > 0 ? (
-          <Badge tone="accent" mono>
-            {selection.selectedIds.length} selected
-          </Badge>
-        ) : undefined
-      }
-      tabs={
-        <Tabs
-          tabs={[
-            { id: "search", label: "Search" },
-            { id: "inspect", label: "Inspect" },
-            {
-              id: "compare",
-              label: "Compare",
-              count: selection.selectedIds.length || undefined,
-            },
-            {
-              id: "history",
-              label: "History",
-              count: savedSearches.summaries.length || undefined,
-            },
-            {
-              id: "queries",
-              label: "Queries",
-              count: savedQueries.queries.length || undefined,
-            },
-          ]}
-          activeId={active}
-          onChange={goToTab}
-          className="border-b-0"
-        />
-      }
-    >
-      {/* Compare has no list of its own to fail into — History renders the
-          same failure inside its table, so it is excluded here. */}
-      {savedSearches.error && active === "compare" && (
-        <div className="mb-3">
-          <ErrorBanner message={savedSearches.error} />
-        </div>
-      )}
+    <VariableGroupLibraryProvider value={variableGroups}>
+      <Page
+        title="Search"
+        description={DESCRIPTIONS[active]}
+        badge={
+          active === "compare" && selection.selectedIds.length > 0 ? (
+            <Badge tone="accent" mono>
+              {selection.selectedIds.length} selected
+            </Badge>
+          ) : undefined
+        }
+        tabs={
+          <Tabs
+            tabs={[
+              { id: "search", label: "Search" },
+              { id: "inspect", label: "Inspect" },
+              {
+                id: "compare",
+                label: "Compare",
+                count: selection.selectedIds.length || undefined,
+              },
+              {
+                id: "history",
+                label: "History",
+                count: savedSearches.summaries.length || undefined,
+              },
+              {
+                id: "queries",
+                label: "Queries",
+                count: savedQueries.queries.length || undefined,
+              },
+              {
+                id: "variables",
+                label: "Variables",
+                count: variableGroups.groups.length || undefined,
+              },
+            ]}
+            activeId={active}
+            onChange={goToTab}
+            className="border-b-0"
+          />
+        }
+      >
+        {/* Compare has no list of its own to fail into — History renders the
+            same failure inside its table, so it is excluded here. */}
+        {savedSearches.error && active === "compare" && (
+          <div className="mb-3">
+            <ErrorBanner message={savedSearches.error} />
+          </div>
+        )}
 
-      {/* FormProvider stays mounted across tabs so a half-filled search
-          survives a detour into Compare or History. */}
-      <FormProvider>
-        <div hidden={active !== "search"}>
-          <CompareComponent />
-        </div>
-      </FormProvider>
+        {/* FormProvider stays mounted across tabs so a half-filled search
+            survives a detour into Compare or History. */}
+        <FormProvider>
+          <div hidden={active !== "search"}>
+            <CompareComponent />
+          </div>
+        </FormProvider>
 
-      {active === "inspect" && (
-        <InspectTab
-          summaries={savedSearches.summaries}
-          summariesLoading={savedSearches.loading}
-          error={savedSearches.error}
-          searchId={inspectedId}
-          onSelect={setInspected}
-        />
-      )}
+        {active === "inspect" && (
+          <InspectTab
+            summaries={savedSearches.summaries}
+            summariesLoading={savedSearches.loading}
+            error={savedSearches.error}
+            searchId={inspectedId}
+            onSelect={setInspected}
+          />
+        )}
 
-      {active === "compare" && (
-        <CompareTab
-          summaries={savedSearches.summaries}
-          summariesLoading={savedSearches.loading}
-          selection={selection}
-          view={view}
-          onViewChange={setView}
-        />
-      )}
+        {active === "compare" && (
+          <CompareTab
+            summaries={savedSearches.summaries}
+            summariesLoading={savedSearches.loading}
+            selection={selection}
+            view={view}
+            onViewChange={setView}
+          />
+        )}
 
-      {active === "history" && (
-        <HistoryTab
-          summaries={savedSearches.summaries}
-          loading={savedSearches.loading}
-          error={savedSearches.error}
-          onRetry={savedSearches.reload}
-          onCompare={compareFromHistory}
-          onInspect={inspectFromHistory}
-        />
-      )}
+        {active === "history" && (
+          <HistoryTab
+            summaries={savedSearches.summaries}
+            loading={savedSearches.loading}
+            error={savedSearches.error}
+            onRetry={savedSearches.reload}
+            onCompare={compareFromHistory}
+            onInspect={inspectFromHistory}
+          />
+        )}
 
-      {active === "queries" && (
-        <QueriesTab
-          queries={savedQueries.queries}
-          loading={savedQueries.loading}
-          error={savedQueries.error}
-          onChanged={savedQueries.reload}
-          onRetry={savedQueries.reload}
-        />
-      )}
-    </Page>
+        {active === "queries" && (
+          <QueriesTab
+            queries={savedQueries.queries}
+            loading={savedQueries.loading}
+            error={savedQueries.error}
+            onChanged={savedQueries.reload}
+            onRetry={savedQueries.reload}
+          />
+        )}
+
+        {active === "variables" && (
+          <VariablesTab
+            groups={variableGroups.groups}
+            loading={variableGroups.loading}
+            error={variableGroups.error}
+            onChanged={variableGroups.reload}
+            onRetry={variableGroups.reload}
+          />
+        )}
+      </Page>
+    </VariableGroupLibraryProvider>
   );
 };
 

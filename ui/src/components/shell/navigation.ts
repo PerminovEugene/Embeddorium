@@ -3,7 +3,6 @@ import {
   Database,
   GitBranch,
   ListChecks,
-  Play,
   Search,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -55,15 +54,9 @@ export const NAV_ITEMS: NavItem[] = [
     hint: "Embedding, reranking and cross-encoder providers",
   },
   {
-    to: "/ingestion-pipelines",
-    label: "Pipelines",
+    to: "/indexing",
+    label: "Indexing",
     icon: GitBranch,
-    hint: "Ingestion pipeline configuration",
-  },
-  {
-    to: "/pipeline-runs",
-    label: "Indexing Runs",
-    icon: Play,
-    hint: "Indexing run history and status",
+    hint: "Configure ingestion pipelines and monitor indexing runs",
   },
 ];

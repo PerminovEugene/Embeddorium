@@ -23,6 +23,8 @@ from backend.plugins.provider_types._remote import (
     url_field,
 )
 from backend.plugins.provider_types.base import (
+    DiscoveredModel,
+    ModelDiscoveryError,
     ProviderTypeAdapter,
     ProviderTypeConfig,
     ResolvedConnection,
@@ -46,9 +48,25 @@ class OllamaProviderType(ProviderTypeAdapter):
             url_field(default=env_default("OLLAMA_URL", _DEFAULT_URL)),
             port_field(default=int(env_default("OLLAMA_PORT", _DEFAULT_PORT))),
         ],
+        # Ollama enumerates the models it has pulled, so the form can offer a
+        # scan instead of making the user type a tag from memory. It flags
+        # embedding models, but calls a reranker a plain completion model — so
+        # "not an embedder" is a fact, while "not a cross-encoder" is not.
+        supports_model_discovery=True,
+        detectable_model_types=("embedding",),
     )
 
     def resolve_connection(self) -> ResolvedConnection:
         return ResolvedConnection(
             base_url=build_base_url(self._get("url"), self._get("port")),
         )
+
+    def discover_models(self) -> list[DiscoveredModel]:
+        # Deferred import: pulls httpx only when a scan actually runs, and the
+        # underscore-prefixed module is skipped by plugin discovery.
+        from backend.plugins.provider_types.ollama._model_catalog import list_models
+
+        base_url = self.resolve_connection().base_url
+        if not base_url:
+            raise ModelDiscoveryError("Set the Ollama URL before scanning for models")
+        return list_models(base_url)

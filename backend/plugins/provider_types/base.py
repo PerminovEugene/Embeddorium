@@ -57,6 +57,20 @@ class ProviderTypeConfig:
     can group the provider-type picker; ``fields`` describes the provider's
     *connection* form (url/port/api_key) — the capability-specific fields live on
     each :class:`ModelTypeConfig` instead.
+
+    ``supports_model_discovery`` opts the provider into
+    :meth:`ProviderTypeAdapter.discover_models`. It is advertised so the UI can
+    render a "Scan for models" action only where one would actually work: a
+    provider that cannot enumerate its catalogue (the in-process mock, a plain
+    OpenAI-compatible endpoint) leaves it ``False`` and shows no button.
+
+    ``detectable_model_types`` lists the capabilities that scan can *positively
+    identify*, which is what makes its silence meaningful: for a capability in
+    this set, a model that does not claim it is ruled out for it; for one outside
+    the set the scan says nothing either way, so a model claiming nothing is
+    still a candidate. Ollama flags embedding models but has no reranker flag, so
+    it detects ``("embedding",)`` — and a model it calls a plain completion model
+    stays offerable as a cross-encoder.
     """
 
     name: str
@@ -64,6 +78,8 @@ class ProviderTypeConfig:
     description: str
     type: ProviderType
     fields: list[FieldSpec] = field(default_factory=list)
+    supports_model_discovery: bool = False
+    detectable_model_types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -92,6 +108,42 @@ class ResolvedConnection:
 
     base_url: str | None = None
     api_key: str | None = None
+
+
+@dataclass(frozen=True)
+class DiscoveredModel:
+    """One model a provider reports it is serving, as scanned from its server.
+
+    ``name`` is the value that goes into the ``model_name`` config field
+    verbatim (an Ollama tag, an API model id). ``description`` is free-form
+    provenance for the UI row (family, parameter size, quantization) and is never
+    parsed.
+
+    ``model_types`` are the capabilities the *server itself* says this model can
+    serve, and it distinguishes two different silences:
+
+    - ``()`` — the server answered, and claimed none of the capabilities this
+      provider serves. Ollama calls its rerankers plain ``completion`` models, so
+      this is a *negative* answer only for the capabilities the provider can
+      detect (see ``ProviderTypeConfig.detectable_model_types``).
+    - ``None`` — the server did not answer for this model (the metadata probe
+      failed). Nothing is known, so it is ruled out for nothing.
+    """
+
+    name: str
+    model_types: tuple[str, ...] | None = ()
+    description: str | None = None
+
+
+class ModelDiscoveryError(RuntimeError):
+    """A provider's model scan could not be completed.
+
+    Raised by :meth:`ProviderTypeAdapter.discover_models` when the provider's
+    server is unreachable or answers something unusable. Distinct from
+    ``ValueError`` (which means the *request* was wrong — unknown provider type,
+    discovery not supported) so the API can map an upstream failure to 502 and a
+    bad request to 400.
+    """
 
 
 @dataclass(frozen=True)
@@ -226,6 +278,25 @@ class ProviderTypeAdapter(ABC):
         ``api_key``); the in-process mock returns an empty connection.
         """
         raise NotImplementedError
+
+    def discover_models(self) -> list[DiscoveredModel]:
+        """Ask this provider's server which models it is currently serving.
+
+        Opt-in: only providers whose ``config.supports_model_discovery`` is
+        ``True`` implement it, and the default raises so a provider cannot be
+        scanned by accident. Discovery is a *connection*-level operation — one
+        server catalogue covers every capability — so it lives here rather than
+        on :class:`ModelTypeHandler`, and each result carries the capabilities
+        the server itself claims for that model.
+
+        Called with the config the user is currently editing (which may not be
+        saved yet), so implementations must treat every network failure as
+        :class:`ModelDiscoveryError` rather than letting a raw client error
+        escape.
+        """
+        raise NotImplementedError(
+            f"Provider type {self.config.name!r} does not support model discovery"
+        )
 
 
 class ModelTypeHandler(ABC):

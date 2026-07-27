@@ -6,7 +6,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from backend.plugins.provider_types.base import DiscoveredModel
 from backend.plugins.provider_types.mock._embed_client import MockEmbedClient
+from backend.plugins.provider_types.ollama.base import OllamaProviderType
 from backend.plugins.provider_types.ollama.model_types.embedding import (
     OllamaEmbedding,
 )
@@ -15,6 +17,7 @@ from backend.plugins.provider_types.openai.model_types.embedding import (
 )
 from backend.plugins.provider_types.registry import (
     build_embed_client,
+    discover_models,
     build_rerank_client,
     list_provider_type_configs,
     resolve_embed_dimension,
@@ -239,3 +242,50 @@ def test_resolve_embed_dimension_rejects_unknown_type() -> None:
 def test_a_reranker_capability_has_no_embedding_dimension() -> None:
     with pytest.raises(NotImplementedError, match="does not support embedding"):
         resolve_embed_dimension("ollama", "cross-encoder", {})
+
+
+def test_only_providers_that_can_enumerate_models_advertise_discovery() -> None:
+    configs = {config.name: config for config in list_provider_type_configs()}
+
+    # Ollama lists what it has pulled; the in-process mock has no catalogue and
+    # a bare OpenAI-compatible endpoint is not assumed to expose one.
+    assert configs["ollama"].supports_model_discovery is True
+    assert configs["mock"].supports_model_discovery is False
+    assert configs["openai"].supports_model_discovery is False
+
+    # Ollama flags embedders but calls a reranker a completion model, so only
+    # "embedding" can be positively detected — and the UI filters on that.
+    assert configs["ollama"].detectable_model_types == ("embedding",)
+    assert configs["mock"].detectable_model_types == ()
+
+
+def test_discover_models_is_rejected_for_a_provider_that_does_not_support_it() -> None:
+    with pytest.raises(ValueError, match="does not support model discovery"):
+        discover_models("mock", {})
+
+
+def test_discover_models_rejects_an_unknown_provider_type() -> None:
+    with pytest.raises(ValueError, match="Unknown provider type"):
+        discover_models("legacy_type", {})
+
+
+def test_discover_models_drops_capabilities_the_provider_cannot_serve() -> None:
+    """A suggestion the provider could not be saved as must never reach the UI."""
+    scanned = [
+        DiscoveredModel(name="nomic-embed-text", model_types=("embedding", "text")),
+        DiscoveredModel(name="llama3.2:3b"),
+        DiscoveredModel(name="unprobed:latest", model_types=None),
+    ]
+
+    with patch.object(OllamaProviderType, "discover_models", return_value=scanned):
+        models = discover_models("ollama", {"url": "http://ollama", "port": 11434})
+
+    # "text" is not a capability any ollama handler serves, so it is filtered
+    # out; the model itself is still offered, just without that claim.
+    assert [(m.name, m.model_types) for m in models] == [
+        ("nomic-embed-text", ("embedding",)),
+        ("llama3.2:3b", ()),
+        # Unknown stays unknown — narrowing it to () would turn "did not say"
+        # into "said no" and hide the model from the capability being configured.
+        ("unprobed:latest", None),
+    ]

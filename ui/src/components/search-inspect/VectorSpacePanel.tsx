@@ -91,7 +91,7 @@ const VectorSpacePanel: React.FC<VectorSpacePanelProps> = ({
       scope,
       algorithm,
       dimensions,
-      queries: [{ id: detail.id, text: detail.inputText }],
+      queries: [{ id: detail.id, text: detail.renderedText }],
       chunkIds: hits
         .map((hit) => hit.chunkId)
         .filter((id): id is string => Boolean(id)),

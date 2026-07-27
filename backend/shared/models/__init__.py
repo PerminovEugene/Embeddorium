@@ -37,7 +37,20 @@ from backend.shared.models.provider import (
     Provider,
 )
 from backend.shared.models.search import Search
+from backend.shared.models.search_config import (
+    SearchConfigError,
+    SearchPipelineConfig,
+    coerce_config,
+    parse_config,
+)
 from backend.shared.models.search_query import SearchQuery
+from backend.shared.models.template import (
+    TemplateError,
+    is_template,
+    placeholder_indices,
+    render_template,
+    template_arity,
+)
 from backend.shared.models.variable_group import VariableGroup
 from backend.shared.models.evaluation import (
     GRADE_LABELS,
@@ -88,8 +101,17 @@ __all__ = [
     "Provider",
     "ModelType",
     "Search",
+    "SearchConfigError",
+    "SearchPipelineConfig",
     "SearchQuery",
+    "TemplateError",
     "VariableGroup",
+    "coerce_config",
+    "is_template",
+    "parse_config",
+    "placeholder_indices",
+    "render_template",
+    "template_arity",
     "EvaluationSet",
     "EvaluationCase",
     "RelevanceJudgment",

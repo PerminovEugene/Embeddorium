@@ -20,7 +20,15 @@ export interface SearchSummary {
   pipelineId: string;
   runName: string;
   datasetName: string;
-  inputText: string;
+  // The text as executed: the query template with its variables already
+  // substituted. Immutable — editing the query or the variable group afterwards
+  // never rewrites it.
+  renderedText: string;
+  // The saved variable group whose values were substituted in, when there was
+  // one. Null for an untemplated query, an unsaved ad-hoc group, or a group
+  // deleted since.
+  variableGroupId: string | null;
+  variableGroupName: string | null;
   topK: number | null;
   searchMethod: string;
   resultCount: number;

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   createIngestionPipelines,
   deleteIngestionPipeline,
@@ -18,6 +19,7 @@ import {
 import { Provider } from "../components/providers/types";
 import { Dataset } from "../components/datasets/types";
 import StatusBadge from "../components/ingestion-pipelines/StatusBadge";
+import IndexingRunsTab from "../components/indexing/IndexingRunsTab";
 import { Plus } from "lucide-react";
 import {
   Badge,
@@ -28,9 +30,16 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  Tabs,
 } from "../components/ui";
 
-const IngestionPipelinesPage = () => {
+interface IngestionPipelinesTabProps {
+  onCountChange: (count: number) => void;
+}
+
+const IngestionPipelinesTab = ({
+  onCountChange,
+}: IngestionPipelinesTabProps) => {
   const [pipelines, setPipelines] = useState<IngestionPipeline[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
@@ -51,6 +60,10 @@ const IngestionPipelinesPage = () => {
     () => pipelines.find((p) => p.id === selectedId) ?? null,
     [pipelines, selectedId],
   );
+
+  useEffect(() => {
+    if (!loading) onCountChange(pipelines.length);
+  }, [loading, onCountChange, pipelines.length]);
 
   const handleCreateNew = () => setSelectedId(null);
 
@@ -148,20 +161,11 @@ const IngestionPipelinesPage = () => {
   };
 
   return (
-    <Page
-      title="Pipelines"
-      description="Versioned ingestion configuration: parsing, chunking and embedding for a set of datasets."
-      badge={
-        !loading && (
-          <Badge tone="neutral" mono>
-            {pipelines.length}
-          </Badge>
-        )
-      }
-      layout="workspace"
-    >
+    <>
       <div className="flex h-full min-h-0 flex-col gap-3">
-        {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+        {error && (
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_1fr] xl:grid-cols-[22rem_1fr]">
           {/* Left: live pipeline list with per-row launch/delete and status.
@@ -245,8 +249,92 @@ const IngestionPipelinesPage = () => {
         }}
         onCancel={() => setPendingDelete(null)}
       />
+    </>
+  );
+};
+
+type TabId = "pipelines" | "runs";
+
+const TAB_IDS: TabId[] = ["pipelines", "runs"];
+
+const DESCRIPTIONS: Record<TabId, string> = {
+  pipelines:
+    "Configure parsing, chunking and embedding pipelines for your datasets.",
+  runs: "Status, progress and per-document results for launched indexing runs.",
+};
+
+const IndexingPage = () => {
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("tab");
+  const active: TabId = TAB_IDS.includes(requested as TabId)
+    ? (requested as TabId)
+    : "pipelines";
+  const [pipelineCount, setPipelineCount] = useState<number | null>(null);
+  const [runCount, setRunCount] = useState<number | null>(null);
+  const [runsLive, setRunsLive] = useState(false);
+
+  const goToTab = useCallback(
+    (id: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (id === "pipelines") next.delete("tab");
+          else next.set("tab", id);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+
+  return (
+    <Page
+      title="Indexing"
+      description={DESCRIPTIONS[active]}
+      badge={
+        active === "runs" && runsLive ? (
+          <Badge tone="accent" dot>
+            live
+          </Badge>
+        ) : active === "pipelines" && pipelineCount !== null ? (
+          <Badge tone="neutral" mono>
+            {pipelineCount}
+          </Badge>
+        ) : undefined
+      }
+      tabs={
+        <Tabs
+          tabs={[
+            {
+              id: "pipelines",
+              label: "Pipelines",
+              count: pipelineCount || undefined,
+            },
+            {
+              id: "runs",
+              label: "Indexing Runs",
+              count: runCount || undefined,
+            },
+          ]}
+          activeId={active}
+          onChange={goToTab}
+          className="border-b-0"
+        />
+      }
+      layout={active === "pipelines" ? "workspace" : "document"}
+    >
+      <div hidden={active !== "pipelines"} className="h-full">
+        <IngestionPipelinesTab onCountChange={setPipelineCount} />
+      </div>
+      {active === "runs" && (
+        <IndexingRunsTab
+          onCountChange={setRunCount}
+          onPollingChange={setRunsLive}
+        />
+      )}
     </Page>
   );
 };
 
-export default IngestionPipelinesPage;
+export default IndexingPage;

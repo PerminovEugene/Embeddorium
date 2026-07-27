@@ -17,14 +17,25 @@ output. ``configuration`` may be the nested new shape or the legacy flat
 through the stages by ``service/execute.py``, which also captures a per-stage
 snapshot so the Search Lab can compare how fusion/reranking reshape the ranking.
 
+Queries arrive as **templates**. A request carries N query templates and M
+variable groups, which this module expands into N×M executions, substituting
+each group's values server-side (:func:`_expand_queries`). Rendering here rather
+than in the browser is what makes a templated search a first-class record: the
+execution row stores the template it came from, the group that filled it, and
+the text that actually ran — instead of an opaque pre-rendered string whose
+origin was lost before the server ever saw it.
+
 This module is the thin orchestrator: it parses/validates the config, loads the
-run, prepares the shared dense inputs (embedding model + Qdrant store), then
-executes each query and persists its final results plus stage snapshot.
+run, expands and renders the queries, prepares the shared dense inputs
+(embedding model + Qdrant store), then executes each and persists its final
+results plus stage snapshot.
 """
 
 from __future__ import annotations
 
 import logging
+import uuid
+from dataclasses import dataclass
 
 from fastapi import HTTPException
 from qdrant_client import QdrantClient
@@ -54,6 +65,7 @@ from backend.server.search.service.reranker import (
 from backend.server.search.service.rrf import RRF_K, reciprocal_rank_fusion
 from backend.server.search.service.semantic import semantic_search
 from backend.shared.models import Search, SearchQuery
+from backend.shared.models.template import TemplateError, render_template
 from backend.shared.storage.sql.sql_store import SqlStore
 from backend.shared.storage.vector.vector_store import VectorStore
 
@@ -77,6 +89,95 @@ __all__ = [
     "search_db",
     "semantic_search",
 ]
+
+
+@dataclass(frozen=True)
+class _Execution:
+    """One query template paired with one variable group, ready to run.
+
+    ``id`` is what the retrieval layer stamps onto every hit as ``source_id``
+    and what the caller uses to attribute results, so it must be unique across
+    the request: an input's own id when the search is untemplated, otherwise the
+    input id plus the group's position.
+
+    ``item`` keeps the original request item — the *template* and its
+    query-identity flags — so persistence saves the reusable template rather
+    than this particular rendering of it.
+    """
+
+    id: str
+    item: object
+    text: str
+    group_id: uuid.UUID | None
+
+
+def _resolve_group_values(
+    store_sql: SqlStore, group
+) -> tuple[list[str], uuid.UUID | None]:
+    """The values to substitute, and the group id to attribute them to.
+
+    A saved group is re-read from the database so the stored group is the single
+    source of truth — a stale page cannot silently search with values the group
+    no longer has. A group that has been deleted since the page loaded falls
+    back to the values the request carried (recording no id, because there is no
+    longer a group to point at) rather than failing the user's search, matching
+    how ``_resolve_query`` tolerates a deleted query.
+    """
+    if group.id is None:
+        return list(group.values), None
+
+    saved = store_sql.variable_groups.get(group.id)
+    if saved is not None:
+        return list(saved.values), saved.id
+
+    if not group.values:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Variable group {group.id} no longer exists.",
+        )
+    logging.warning(
+        "Variable group %s no longer exists; using the values sent with the "
+        "request and recording the execution without a group reference.",
+        group.id,
+    )
+    return list(group.values), None
+
+
+def _expand_queries(store_sql: SqlStore, source) -> list[_Execution]:
+    """Expand N query templates × M variable groups into concrete executions.
+
+    With no variable groups each input runs once, as written — the placeholder
+    syntax is opt-in and an untemplated query is unaffected.
+
+    A template that asks for a position its group does not supply is a 400, not
+    a query silently executed with a literal ``{{2}}`` still in it: that would
+    search for the placeholder text and return confident, wrong results.
+    """
+    groups = list(getattr(source, "variable_groups", []) or [])
+    if not groups:
+        return [
+            _Execution(id=item.id, item=item, text=item.text, group_id=None)
+            for item in source.inputs
+        ]
+
+    resolved = [_resolve_group_values(store_sql, group) for group in groups]
+
+    executions: list[_Execution] = []
+    for item in source.inputs:
+        for index, (values, group_id) in enumerate(resolved):
+            try:
+                text = render_template(item.text, values)
+            except TemplateError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            executions.append(
+                _Execution(
+                    id=f"{item.id}::{index}",
+                    item=item,
+                    text=text,
+                    group_id=group_id,
+                )
+            )
+    return executions
 
 
 async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
@@ -112,7 +213,11 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
     pipeline_id = str(run.id)
     dataset_name = run.dataset.get("name", "")
 
-    queries = request.source.inputs
+    # Templates × variable groups, rendered server-side. From here on every
+    # "query" is one concrete execution carrying its own final text.
+    queries = _expand_queries(store_sql, request.source)
+    if not queries:
+        raise HTTPException(status_code=400, detail="No queries to run")
 
     # Only modes that read dense vectors need an embedding model, the Qdrant
     # collection and the query embeddings. The keyword-only path skips all of
@@ -202,11 +307,31 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
         "results": results,
         "stages": stages_by_source,
         "searchIds": search_ids,
+        # What each execution actually ran, keyed by the same id the hits carry
+        # in ``source_id``. The caller reads the rendered text and the group
+        # from here instead of reconstructing them by parsing the composite id.
+        "executions": [
+            {
+                "id": execution.id,
+                "sourceId": execution.item.id,
+                "variableGroupId": (
+                    str(execution.group_id) if execution.group_id else None
+                ),
+                "renderedText": execution.text,
+            }
+            for execution in queries
+        ],
     }
 
 
 def _resolve_query(store_sql: SqlStore, query) -> SearchQuery | None:
     """Resolve the request's query item to the ``SearchQuery`` row to reference.
+
+    What is stored is the item's **template** — the text with its placeholders
+    intact — never one of its renderings. That is what makes a templated query
+    reusable: saving "1 {{0}} {{1}}" once lets it be re-run against any variable
+    group, whereas saving "1 a b" would pin it to a single substitution and
+    litter the picker with one entry per group.
 
     Three paths, matching the three ways a user can search (see ``TextItem``):
 
@@ -245,38 +370,37 @@ def _resolve_query(store_sql: SqlStore, query) -> SearchQuery | None:
 
 def _persist_search(
     store_sql: SqlStore,
-    query,
+    execution: _Execution,
     pipeline_id,
     cfg: SearchPipelineConfig,
     final_results: list[dict],
     stages: dict,
 ) -> Search | None:
-    """Save one query execution: query reference, text snapshot, effective
-    config, final results and the per-stage snapshot. Returns the saved row (or
-    ``None`` when persistence failed) so the caller can hand its id to the UI.
+    """Save one execution: the template it ran, the group that filled it, the
+    text that resulted, the effective config, the final results and the stage
+    snapshot. Returns the saved row (or ``None`` when persistence failed) so the
+    caller can hand its id to the UI.
 
-    ``query_text`` is an immutable snapshot of what was executed, so a Search
-    Query can be renamed/deleted later without rewriting history.
+    The three identity fields are deliberately distinct. ``query_id`` points at
+    the reusable *template*; ``variable_group_id`` at the values; and
+    ``rendered_text`` is the immutable snapshot of what was actually asked, so
+    editing or deleting either the query or the group later cannot rewrite this
+    execution's history.
 
-    ``search_config`` stores the full effective stage-based config *plus*
-    ``search_method``/``top_n`` mirrored flat so the older history summaries
-    keep rendering. ``stages`` stores the per-retriever/fused/reranked/final
-    rankings the Search Lab compares.
+    ``search_config`` stores the effective stage-based config. ``stages`` stores
+    the per-retriever/fused/reranked/final rankings the Search Lab compares.
 
     Best-effort: a persistence failure must never break search for the user.
     """
     try:
-        search_query = _resolve_query(store_sql, query)
-        search_config = cfg.model_dump(by_alias=True)
-        # Mirror the two flat fields the history summary still reads.
-        search_config["search_method"] = cfg.retrieval.mode
-        search_config["top_n"] = cfg.output.result_limit
+        search_query = _resolve_query(store_sql, execution.item)
         return store_sql.searches.create(
             Search(
                 pipeline_id=pipeline_id,
                 query_id=search_query.id if search_query else None,
-                query_text=query.text,
-                search_config=search_config,
+                variable_group_id=execution.group_id,
+                rendered_text=execution.text,
+                search_config=cfg,
                 results=final_results,
                 stages=stages,
             )

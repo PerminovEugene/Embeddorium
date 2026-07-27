@@ -521,7 +521,8 @@ def delete_query(store: SqlStore, query_id: uuid.UUID) -> None:
     """Delete a Search Query, refusing when an Evaluation Case still needs it.
 
     Search *executions* are explicitly not a blocker — they keep their own
-    ``query_text`` snapshot and stay fully inspectable with a null ``query_id``.
+    ``rendered_text`` snapshot and stay fully inspectable with a null
+    ``query_id``.
     Evaluation Cases are, because a case without its query cannot be run or
     understood.
     """

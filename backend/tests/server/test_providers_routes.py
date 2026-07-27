@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from backend.plugins.provider_types.base import (
+    DiscoveredModel,
+    ModelDiscoveryError,
+)
 from backend.server.dependencies import get_sql_store
 from backend.server.providers.router import router
 
@@ -71,3 +75,74 @@ def test_create_rejects_invalid_provider_config() -> None:
 
     assert response.status_code == 400
     assert "at least 1" in response.json()["detail"]
+
+
+def test_configs_advertise_which_provider_types_can_be_scanned() -> None:
+    configs = {item["name"]: item for item in client.get("/providers/configs").json()}
+
+    assert configs["ollama"]["supportsModelDiscovery"] is True
+    assert configs["mock"]["supportsModelDiscovery"] is False
+    assert configs["openai"]["supportsModelDiscovery"] is False
+    # What a scan can positively identify — the UI filters results on it.
+    assert configs["ollama"]["detectableModelTypes"] == ["embedding"]
+
+
+def test_discover_models_returns_the_scanned_catalogue() -> None:
+    scanned = [
+        DiscoveredModel(
+            name="nomic-embed-text:latest",
+            model_types=("embedding",),
+            description="nomic-bert, F16",
+        ),
+        DiscoveredModel(name="llama3.2:3b"),
+        DiscoveredModel(name="unprobed:latest", model_types=None),
+    ]
+
+    with patch(
+        "backend.server.providers.router.discover_models", return_value=scanned
+    ) as scan:
+        response = client.post(
+            "/providers/discover-models",
+            json={"providerType": "ollama", "config": {"url": "http://ollama"}},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "name": "nomic-embed-text:latest",
+            "modelTypes": ["embedding"],
+            "description": "nomic-bert, F16",
+        },
+        {"name": "llama3.2:3b", "modelTypes": [], "description": None},
+        # null, not []: the server never answered for this one, so the UI must
+        # not treat it as ruled out for the capability being configured.
+        {"name": "unprobed:latest", "modelTypes": None, "description": None},
+    ]
+    # The config being edited is scanned, not a persisted provider row.
+    scan.assert_called_once_with("ollama", {"url": "http://ollama"})
+
+
+def test_discover_models_rejects_a_provider_that_cannot_be_scanned() -> None:
+    response = client.post(
+        "/providers/discover-models",
+        json={"providerType": "mock", "config": {}},
+    )
+
+    assert response.status_code == 400
+    assert "does not support model discovery" in response.json()["detail"]
+
+
+def test_discover_models_reports_an_unreachable_server_as_upstream_failure() -> None:
+    # A provider that is down is not a malformed request — the UI shows it as a
+    # scan failure and leaves the form untouched.
+    with patch(
+        "backend.server.providers.router.discover_models",
+        side_effect=ModelDiscoveryError("Could not reach the Ollama server"),
+    ):
+        response = client.post(
+            "/providers/discover-models",
+            json={"providerType": "ollama", "config": {}},
+        )
+
+    assert response.status_code == 502
+    assert "Could not reach" in response.json()["detail"]

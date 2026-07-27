@@ -114,7 +114,7 @@ const InspectTab: React.FC<InspectTabProps> = ({
                 placeholder="Select a search…"
                 options={summaries.map((s) => ({
                   value: s.id,
-                  label: `${searchLabel(s)} — “${s.inputText}”`,
+                  label: `${searchLabel(s)} — “${s.renderedText}”`,
                 }))}
                 onChange={(e) => onSelect(e.target.value || null)}
               />

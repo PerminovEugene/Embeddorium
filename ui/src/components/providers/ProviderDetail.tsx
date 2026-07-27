@@ -1,6 +1,7 @@
 import React from "react";
 import { useForm, Controller } from "react-hook-form";
 import { Info, Save, Trash2 } from "lucide-react";
+import { ModelScanner } from "./ModelScanner";
 import {
   ModelType,
   Provider,
@@ -44,6 +45,15 @@ const allFieldsFor = (
   ...config.fields,
   ...modelFieldsFor(config, modelType),
 ];
+
+/**
+ * A provider name proposed for a scanned model, e.g. `ollama` +
+ * `nomic-embed-text:latest` -> `ollama-nomic-embed-text`. Only ever used to
+ * pre-fill a blank name on a new provider — an existing or typed-in name is
+ * never overwritten.
+ */
+const suggestedName = (providerType: string, modelName: string) =>
+  `${providerType}-${modelName.replace(/:latest$/, "").replace(/[/:]/g, "-")}`;
 
 /** Build the form values for a provider, or the defaults for a new one. */
 function valuesFor(
@@ -122,6 +132,7 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
     reset,
     control,
     setValue,
+    getValues,
     formState: { errors, isDirty },
   } = useForm<ProviderFormValues>({
     defaultValues: valuesFor(provider, providerConfigs),
@@ -184,6 +195,24 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
       },
       { shouldDirty: true }
     );
+  };
+
+  /**
+   * Applies a scanned model to the form under the capability being configured
+   * — the scan only ever offers models that can serve it.
+   */
+  const applyScannedModel = (modelName: string) => {
+    setValue("config.model_name", modelName, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+    // A blank name on a new provider is a chore, not a decision — fill it in.
+    // Anything the user already typed stands.
+    if (!provider && !getValues("name").trim()) {
+      setValue("name", suggestedName(providerType, modelName), {
+        shouldDirty: true,
+      });
+    }
   };
 
   if (providerConfigs.length === 0) {
@@ -335,6 +364,22 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
                 />
               ))}
             </div>
+
+            {/* Offered only where the provider can actually enumerate its
+                models — the mock and plain OpenAI endpoints show nothing. */}
+            {selectedConfig?.supportsModelDiscovery && (
+              <ModelScanner
+                providerType={providerType}
+                getConfig={() => getValues("config")}
+                modelType={modelType}
+                detectableModelTypes={
+                  selectedConfig.detectableModelTypes ?? []
+                }
+                currentModelName={String(watch("config.model_name") ?? "")}
+                modelTypeLabel={MODEL_TYPE_LABELS[modelType] ?? modelType}
+                onApply={applyScannedModel}
+              />
+            )}
           </Section>
         )}
 

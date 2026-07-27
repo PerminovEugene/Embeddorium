@@ -3,8 +3,7 @@ import { AppShell } from "./components/shell/AppShell";
 import SearchPage from "./pages/SearchPage";
 import ProvidersPage from "./pages/ProvidersPage";
 import DatasetsPage from "./pages/DatasetsPage";
-import IngestionPipelinesPage from "./pages/IngestionPipelinesPage";
-import PipelineRunsPage from "./pages/PipelineRunsPage";
+import IndexingPage from "./pages/IndexingPage";
 import EvaluationPage from "./pages/EvaluationPage";
 import EvaluationSetBuilderPage from "./pages/EvaluationSetBuilderPage";
 import EvaluationRunsPage from "./pages/EvaluationRunsPage";
@@ -18,11 +17,15 @@ function App() {
         <Route index element={<SearchPage />} />
         <Route path="providers" element={<ProvidersPage />} />
         <Route path="datasets" element={<DatasetsPage />} />
+        <Route path="indexing" element={<IndexingPage />} />
         <Route
           path="ingestion-pipelines"
-          element={<IngestionPipelinesPage />}
+          element={<Navigate to="/indexing" replace />}
         />
-        <Route path="pipeline-runs" element={<PipelineRunsPage />} />
+        <Route
+          path="pipeline-runs"
+          element={<Navigate to="/indexing?tab=runs" replace />}
+        />
         <Route
           path="search-comparison"
           element={<Navigate to="/?tab=compare" replace />}

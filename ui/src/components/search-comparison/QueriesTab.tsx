@@ -6,7 +6,9 @@ import {
   deleteSearchQuery,
   updateSearchQuery,
 } from "../../api/evaluation";
+import { templateArity } from "../../utils/helpers";
 import {
+  Badge,
   Button,
   ConfirmDialog,
   DataTable,
@@ -60,6 +62,9 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
   const [editing, setEditing] = useState<SearchQuery | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // How many values a variable group must supply for the text being edited.
+  const arity = templateArity(text);
 
   const [pendingDelete, setPendingDelete] = useState<SearchQuery | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -141,11 +146,26 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
       key: "text",
       header: "Query",
       sortValue: (q) => q.text,
-      render: (q) => (
-        <span className="block truncate text-ink" title={q.text}>
-          {q.text}
-        </span>
-      ),
+      render: (q) => {
+        const arity = templateArity(q.text);
+        return (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 truncate text-ink" title={q.text}>
+              {q.text}
+            </span>
+            {/* A template is not directly runnable — it needs a variable group —
+                so it has to be distinguishable in the library at a glance. */}
+            {arity > 0 && (
+              <Badge
+                tone="accent"
+                title={`Template: needs a variable group with ${arity} value${arity === 1 ? "" : "s"}`}
+              >
+                {arity} var{arity === 1 ? "" : "s"}
+              </Badge>
+            )}
+          </span>
+        );
+      },
     },
     {
       key: "created",
@@ -199,13 +219,30 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
         <PanelBody>
           <form onSubmit={submit} className="flex flex-col gap-3">
             {formError && <ErrorBanner message={formError} />}
-            <Field label="Query text" htmlFor="query-text" required>
+            <Field
+              label="Query text"
+              htmlFor="query-text"
+              required
+              description={
+                arity > 0 ? (
+                  <span className="text-accent">
+                    Template — runs once per variable group, which must supply{" "}
+                    {arity} value{arity === 1 ? "" : "s"}.
+                  </span>
+                ) : (
+                  <>
+                    Use {`{{0}}`}, {`{{1}}`} … to leave positions for a variable
+                    group to fill.
+                  </>
+                )
+              }
+            >
               <Textarea
                 id="query-text"
                 rows={2}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Enter a query…"
+                placeholder="Enter a query, e.g. “1 {{0}} {{1}}”"
               />
             </Field>
             <Field

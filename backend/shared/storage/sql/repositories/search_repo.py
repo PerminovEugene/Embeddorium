@@ -22,8 +22,13 @@ class SearchRepository:
             orm = SearchORM(
                 pipeline_id=search.pipeline_id,
                 query_id=search.query_id,
-                query_text=search.query_text,
-                search_config=search.search_config,
+                variable_group_id=search.variable_group_id,
+                rendered_text=search.rendered_text,
+                # by_alias keeps the stored JSONB in the camelCase shape the
+                # config models read back; mode="json" makes it JSONB-safe.
+                search_config=search.search_config.model_dump(
+                    by_alias=True, mode="json"
+                ),
                 results=search.results,
                 stages=search.stages,
             )

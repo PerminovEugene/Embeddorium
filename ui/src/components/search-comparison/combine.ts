@@ -156,12 +156,12 @@ export function flattenHits(
   // When the selection spans several queries ("allow different inputs"), the
   // run name alone no longer identifies a search, so the query is folded into
   // each search's display label.
-  const multiQuery = new Set(details.map((d) => d.inputText)).size > 1;
+  const multiQuery = new Set(details.map((d) => d.renderedText)).size > 1;
   return details.flatMap((detail, searchIdx) =>
     stageHits(detail, stage).map((hit, rank) => ({
       searchId: detail.id,
       searchName: multiQuery
-        ? `${searchLabel(detail)} · “${detail.inputText}”`
+        ? `${searchLabel(detail)} · “${detail.renderedText}”`
         : searchLabel(detail),
       colorIndex: searchIdx,
       rank,

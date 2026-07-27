@@ -31,6 +31,19 @@ class VariableGroupRepository:
             orm = session.get(VariableGroupORM, group_id)
             return _to_variable_group(orm) if orm else None
 
+    def get_many(self, group_ids: List[uuid.UUID]) -> List[VariableGroup]:
+        """Groups for the given ids, in unspecified order.
+
+        Ids with no row are simply absent from the result — history joins group
+        names onto executions whose group may since have been deleted, and that
+        must degrade to "no name", not to an error.
+        """
+        if not group_ids:
+            return []
+        with Session(self.engine) as session:
+            stmt = select(VariableGroupORM).where(VariableGroupORM.id.in_(group_ids))
+            return [_to_variable_group(orm) for orm in session.scalars(stmt).all()]
+
     def list_recent(self, limit: int = 100) -> List[VariableGroup]:
         """Groups newest first, up to *limit* rows."""
         with Session(self.engine) as session:

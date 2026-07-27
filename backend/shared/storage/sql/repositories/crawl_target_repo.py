@@ -40,6 +40,7 @@ _PREPARATION_TERMINAL_STATUSES = frozenset(
 def _to_crawl_target(orm: CrawlTargetORM) -> CrawlTarget:
     return CrawlTarget(
         id=orm.id,
+        dataset_id=orm.dataset_id,
         pipeline_id=orm.pipeline_id,
         original_url=orm.original_url,
         normalized_url=orm.normalized_url,
@@ -64,6 +65,7 @@ class CrawlTargetRepository:
     def save(self, target: CrawlTarget) -> CrawlTarget:
         with Session(self.engine) as session:
             orm = CrawlTargetORM(
+                dataset_id=target.dataset_id,
                 pipeline_id=target.pipeline_id,
                 original_url=target.original_url,
                 normalized_url=target.normalized_url,
@@ -85,6 +87,7 @@ class CrawlTargetRepository:
         with Session(self.engine) as session:
             orms = [
                 CrawlTargetORM(
+                    dataset_id=t.dataset_id,
                     pipeline_id=t.pipeline_id,
                     original_url=t.original_url,
                     normalized_url=t.normalized_url,
@@ -167,9 +170,7 @@ class CrawlTargetRepository:
 
     def get_by_document_id(self, document_id: uuid.UUID) -> Optional[CrawlTarget]:
         with Session(self.engine) as session:
-            stmt = select(CrawlTargetORM).where(
-                CrawlTargetORM.document_id == document_id
-            )
+            stmt = select(CrawlTargetORM).where(CrawlTargetORM.document_id == document_id)
             orm = session.scalars(stmt).first()
             return _to_crawl_target(orm) if orm else None
 
@@ -238,19 +239,13 @@ class CrawlTargetRepository:
 
     def get_by_normalized_url(self, normalized_url: str) -> Optional[CrawlTarget]:
         with Session(self.engine) as session:
-            stmt = select(CrawlTargetORM).where(
-                CrawlTargetORM.normalized_url == normalized_url
-            )
+            stmt = select(CrawlTargetORM).where(CrawlTargetORM.normalized_url == normalized_url)
             orm = session.scalars(stmt).first()
             return _to_crawl_target(orm) if orm else None
 
     def get_discovered(self, limit: int = 100) -> list[CrawlTarget]:
         with Session(self.engine) as session:
-            stmt = (
-                select(CrawlTargetORM)
-                .where(CrawlTargetORM.status == CrawlTargetStatus.DISCOVERED)
-                .limit(limit)
-            )
+            stmt = select(CrawlTargetORM).where(CrawlTargetORM.status == CrawlTargetStatus.DISCOVERED).limit(limit)
             return [_to_crawl_target(orm) for orm in session.scalars(stmt).all()]
 
     def count_by_dataset(self, dataset_id: uuid.UUID) -> int:

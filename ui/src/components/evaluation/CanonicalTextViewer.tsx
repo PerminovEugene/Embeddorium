@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Judgment, RelevanceGrade, GRADE_LABELS } from "../../api/evaluation";
+import { FileTextSurface } from "../common/FileTextViewer";
 
 /**
  * Renders canonical parsed document text and turns a browser text selection
@@ -250,7 +251,7 @@ const CanonicalTextViewer: React.FC<Props> = ({
         </div>
       )}
 
-      <pre
+      <FileTextSurface
         ref={rootRef}
         onMouseUp={handleMouseUp}
         // whitespace-pre-wrap preserves newlines and runs of spaces exactly as
@@ -260,7 +261,6 @@ const CanonicalTextViewer: React.FC<Props> = ({
         // The reading surface stays deliberately dark: the grade highlights and
         // the selection toolbar are tinted for a dark backdrop, and an inset
         // panel separates "text being annotated" from the card around it.
-        className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-surface-app p-4 font-mono text-sm leading-relaxed text-ink selection:bg-accent/40"
       >
         {segments.map((segment) => {
           if (!segment.judgment) {
@@ -283,7 +283,7 @@ const CanonicalTextViewer: React.FC<Props> = ({
             </span>
           );
         })}
-      </pre>
+      </FileTextSurface>
     </div>
   );
 };

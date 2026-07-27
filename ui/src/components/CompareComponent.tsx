@@ -9,14 +9,67 @@ import RunSelector from "./RunSelector";
 import PipelineContextSummary from "./search-config/PipelineContextSummary";
 import SearchPipelineForm from "./search-config/SearchPipelineForm";
 import { useFormContext } from "./FormContext";
-import { LoadingState, Panel, PanelBody, PanelHeader } from "./ui";
+import { LoadingState, Panel, PanelBody, PanelHeader, Section } from "./ui";
+
+/**
+ * The optional variable-groups section.
+ *
+ * Collapsed by default until groups exist, so the feature stays discoverable
+ * without occupying the top of the form for the majority of searches that never
+ * use it. Opens automatically when the form is restored with groups already in
+ * it, since hiding populated state would misrepresent what will run.
+ */
+const VariableGroupsSection: React.FC<{ type: "source" | "candidate" }> = ({
+  type,
+}) => {
+  const { state } = useFormContext();
+  const hasGroups = state[`${type}VariableGroups`].length > 0;
+
+  return (
+    <Section
+      title="Variable groups"
+      description="Each group fills the {{0}}, {{1}} … placeholders once, running every query per group."
+      collapsible
+      defaultOpen={hasGroups}
+    >
+      <VariablesSection type={type} />
+    </Section>
+  );
+};
+
+/**
+ * The queries to run — identical in both source modes.
+ *
+ * A query is the same object either way (a template, optionally bound to a
+ * saved Search Query, optionally expanded by variable groups); only what it is
+ * matched against differs. Rendering one component in both modes is what keeps
+ * that true: manual mode used to inline a stripped-down input list inside the
+ * provider panel, so the saved-query library was unreachable there and the two
+ * modes disagreed about what a query is.
+ */
+const QueriesPanel: React.FC = () => (
+  <Panel>
+    <PanelHeader
+      title="Queries"
+      description="What to search for. Templates are expanded once per variable group."
+    />
+    <PanelBody padding="none">
+      <div className="border-b border-line p-3">
+        <InputsSection type="source" savedQueries />
+      </div>
+      <VariableGroupsSection type="source" />
+    </PanelBody>
+  </Panel>
+);
 
 /**
  * The Search workspace.
  *
  * Two modes share this layout: `manual` compares user-supplied inputs against
  * user-supplied candidates, while `db` queries an indexed collection through a
- * selected pipeline run. Which panels appear depends on that mode.
+ * selected pipeline run. Which panels appear depends on that mode, but the
+ * panel order does not: source configuration, then queries, then whatever the
+ * queries run against.
  */
 const CompareComponent = () => {
   const { state, loading } = useFormContext();
@@ -29,33 +82,18 @@ const CompareComponent = () => {
     <div className="flex flex-col gap-3">
       <Panel>
         <PanelHeader
-          title={isDb ? "Source" : "Sources"}
+          title="Source"
           description={
             isDb
               ? "Whether to query an indexed collection or compare hand-written inputs."
-              : "The provider supplying the embedding model, plus the inputs to compare."
+              : "Where the queries run, plus the provider supplying the embedding model."
           }
         />
         <PanelBody>
-          {/* Source mode first. In manual mode the provider supplies the
-              embedding model and sits on its own line below; in DB mode the
-              pipeline run supplies it and lives in the Search parameters panel. */}
-          <div className="mb-3 flex flex-col gap-3">
+          <div className="flex flex-col gap-3">
             <SourceModeSelector />
             {!isDb && <ProviderSelector />}
           </div>
-
-          {/* In manual mode the source variables + inputs live in this same
-              panel; in DB mode they move to their own "Queries" panel below so
-              the layout mirrors the manual Sources/Candidates split. */}
-          {!isDb && (
-            <div className="flex flex-col gap-3 border-t border-line pt-3">
-              <VariablesSection type="source" />
-              <div className="border-t border-line pt-3">
-                <InputsSection type="source" />
-              </div>
-            </div>
-          )}
         </PanelBody>
       </Panel>
 
@@ -75,26 +113,18 @@ const CompareComponent = () => {
         </Panel>
       )}
 
-      {isDb && (
-        <Panel>
-          <PanelHeader title="Queries" />
-          <PanelBody>
-            <VariablesSection type="source" />
-            <div className="mt-3 border-t border-line pt-3">
-              <InputsSection type="source" savedQueries />
-            </div>
-          </PanelBody>
-        </Panel>
-      )}
+      {/* Queries sit directly above what they are matched against — the
+          collection in DB mode, the candidate list in manual mode. */}
+      <QueriesPanel />
 
       {!isDb && (
         <Panel>
           <PanelHeader title="Candidates" />
-          <PanelBody>
-            <VariablesSection type="candidate" />
-            <div className="mt-3 border-t border-line pt-3">
+          <PanelBody padding="none">
+            <div className="border-b border-line p-3">
               <InputsSection type="candidate" />
             </div>
+            <VariableGroupsSection type="candidate" />
           </PanelBody>
         </Panel>
       )}

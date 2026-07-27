@@ -33,12 +33,22 @@ class SearchORM(Base):
     query_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
-    # Immutable snapshot of the query text as executed. Editing or deleting the
-    # Search Query afterwards can never rewrite what this execution asked.
-    query_text: Mapped[str] = mapped_column(
+    # The variable group whose values were substituted into the query template,
+    # when one was used. FK to variable_groups(id) ON DELETE SET NULL — deleting
+    # a group must not delete the executions that used it. NULL for untemplated
+    # queries and for ad-hoc groups the user never saved.
+    variable_group_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    # Immutable snapshot of the text as executed — the template with its
+    # variables already substituted. Editing or deleting the Search Query or the
+    # Variable Group afterwards can never rewrite what this execution asked.
+    rendered_text: Mapped[str] = mapped_column(
         Text, nullable=False, server_default=sql_text("''")
     )
-    # e.g. {"top_n": 10, "search_method": "embedding"}.
+    # The effective stage-based pipeline config: nested
+    # {retrieval, fusion, reranking, output}, camelCase keys. Older rows may
+    # hold the legacy flat shape; they are migrated on read.
     search_config: Mapped[dict] = mapped_column(
         JSONB,
         nullable=False,

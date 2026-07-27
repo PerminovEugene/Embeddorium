@@ -83,7 +83,7 @@ class SearchQueryRepository:
         """Update a query's text/label.
 
         Editing the text does **not** touch history: every ``searches`` row
-        carries its own immutable ``query_text`` snapshot of what was actually
+        carries its own immutable ``rendered_text`` snapshot of what was actually
         executed, so past results keep describing the search that really ran.
         """
         with Session(self.engine) as session:

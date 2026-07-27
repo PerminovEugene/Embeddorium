@@ -25,7 +25,7 @@ export function useSearchSelection(summaries: SearchSummary[]) {
         if (!anchor) return current;
         return current.filter(
           (id) =>
-            summaries.find((s) => s.id === id)?.inputText === anchor.inputText,
+            summaries.find((s) => s.id === id)?.renderedText === anchor.renderedText,
         );
       });
     },
@@ -46,7 +46,7 @@ export function useSearchSelection(summaries: SearchSummary[]) {
         if (!anchor || !search) return [id];
         const comparable =
           search.datasetName === anchor.datasetName &&
-          (allowDifferentInputs || search.inputText === anchor.inputText);
+          (allowDifferentInputs || search.renderedText === anchor.renderedText);
         return comparable ? [...current, id] : [id];
       });
     },

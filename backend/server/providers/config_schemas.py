@@ -67,6 +67,13 @@ class ProviderTypeConfigOut(_CamelModel):
     label: str
     description: str
     type: str
+    # True when POST /providers/discover-models works for this type, so the UI
+    # only offers "Scan for models" where a scan can actually happen.
+    supports_model_discovery: bool = False
+    # The capabilities that scan can positively identify. The UI filters scan
+    # results by the selected capability, and this is what tells it whether an
+    # unclaimed model has been ruled out or merely not recognised.
+    detectable_model_types: list[str] = Field(default_factory=list)
     supported_model_types: list[str] = Field(default_factory=list)
     fields: list[FieldSpecOut] = Field(default_factory=list)
     model_types: list[ModelTypeConfigOut] = Field(default_factory=list)
@@ -93,6 +100,8 @@ def provider_type_config_to_out(config: ProviderTypeView) -> ProviderTypeConfigO
         label=config.label,
         description=config.description,
         type=config.type,
+        supports_model_discovery=config.supports_model_discovery,
+        detectable_model_types=list(config.detectable_model_types),
         supported_model_types=list(config.supported_model_types),
         fields=[_field_to_out(f) for f in config.fields],
         model_types=[

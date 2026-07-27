@@ -217,7 +217,10 @@ def _to_search(orm: SearchORM) -> Search:
         id=orm.id,
         pipeline_id=orm.pipeline_id,
         query_id=orm.query_id,
-        query_text=orm.query_text,
+        variable_group_id=orm.variable_group_id,
+        rendered_text=orm.rendered_text,
+        # Validated into SearchPipelineConfig by the model, tolerating rows an
+        # older build wrote in the legacy flat shape.
         search_config=dict(orm.search_config or {}),
         results=list(orm.results or []),
         stages=dict(getattr(orm, "stages", None) or {}),

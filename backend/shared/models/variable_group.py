@@ -6,6 +6,8 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
+from backend.shared.models.template import template_arity
+
 
 class VariableGroup(BaseModel):
     """A reusable, named set of template-variable values.
@@ -33,3 +35,15 @@ class VariableGroup(BaseModel):
     values: List[str] = Field(default_factory=list)
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+    @property
+    def arity(self) -> int:
+        """How many placeholder positions this group can fill.
+
+        A group can render any template whose ``arity`` is at most this.
+        """
+        return len(self.values)
+
+    def can_render(self, text: str) -> bool:
+        """Whether this group supplies enough values for *text*'s placeholders."""
+        return template_arity(text) <= self.arity

@@ -247,6 +247,36 @@ Only the *form defaults* are env-sourced (`OLLAMA_URL`, `OLLAMA_PORT`, `OPENAI_B
 The `cross-encoder` capability is registered under `ollama`, but its URL may point at vLLM,
 Infinity, TEI, or any compatible rerank server.
 
+### Model discovery (optional)
+
+A provider type may declare `supports_model_discovery=True` on its `ProviderTypeConfig` and
+implement `discover_models()`, which returns the models its server is running as
+`DiscoveredModel(name, model_types, description)`. The flag is advertised in
+`GET /providers/configs`, and the UI renders a **Scan for models** button under the model
+field only where it is set; `POST /providers/discover-models` runs the scan against the
+connection config *currently in the form*, so it works before the provider is saved.
+
+Only `ollama` implements it today (`GET /api/tags` plus one `POST /api/show` per model for its
+`capabilities`). Each result's `model_types` are the capabilities the server itself claims,
+filtered down to the ones the provider actually serves, and distinguish two silences:
+
+| `model_types` | Means | Effect |
+| --- | --- | --- |
+| `("embedding",)` | The server claims the capability | Offered for it |
+| `()` | The server answered, claiming none of ours | Ruled out only for `detectable_model_types` |
+| `None` | The server did not answer for this model | Ruled out for nothing |
+
+The UI shows only the models that can serve the capability being configured, and
+`detectable_model_types` is what makes that filter honest. It lists the capabilities the scan
+can *positively identify*; outside that set, silence carries no information. Ollama flags
+embedding models but calls `qllama/bge-reranker-v2-m3` a plain `completion` model, so it
+declares `detectable_model_types=("embedding",)`: an unflagged model is hidden when
+configuring `embedding`, but still offered (badged *unconfirmed*) when configuring
+`cross-encoder`, while a flagged embedder is hidden there.
+
+Network failures must be raised as `ModelDiscoveryError` (the API maps it to 502);
+`ValueError` means the request itself was wrong (400).
+
 ### Snapshots
 
 A pipeline requires a provider whose `model_type` is `embedding` (HTTP 400 otherwise). The
@@ -267,8 +297,11 @@ reached at `http://host.docker.internal`, not `localhost`.
 
 ```python
 class ProviderTypeAdapter(ABC):
-    config: ClassVar[ProviderTypeConfig]        # name, label, description, type, fields
+    config: ClassVar[ProviderTypeConfig]        # name, label, description, type, fields,
+                                                # supports_model_discovery,
+                                                # detectable_model_types
     def resolve_connection(self) -> ResolvedConnection: ...   # base_url, api_key
+    def discover_models(self) -> list[DiscoveredModel]: ...   # opt-in; raises otherwise
 
 class ModelTypeHandler(ABC):
     config: ClassVar[ModelTypeConfig]           # model_type, label, fields

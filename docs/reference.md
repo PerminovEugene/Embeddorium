@@ -147,6 +147,7 @@ plugin `FieldSpec.key` values stay snake_case. There is no authentication.
 | PUT | `/providers/{id}` | Replace a provider |
 | DELETE | `/providers/{id}` | Delete a provider |
 | GET | `/providers/configs` | Discovered provider adapters and form metadata |
+| POST | `/providers/discover-models` | Scan the server described by `{providerType, config}` for the models it serves. 400 if the type does not support discovery, 502 if the server is unreachable |
 
 ### Pipelines
 

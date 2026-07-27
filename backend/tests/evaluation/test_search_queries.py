@@ -101,16 +101,20 @@ def test_a_historical_execution_stays_readable_after_its_query_is_deleted():
         id=uuid.uuid4(),
         pipeline_id=uuid.uuid4(),
         query_id=None,  # the query has been deleted
-        query_text="what did I originally ask?",
+        variable_group_id=None,
+        rendered_text="what did I originally ask?",
         search_config={"top_n": 5},
         results=[{"chunkId": "c1"}],
+        stages=None,
         created_at=None,
     )
 
     search = _to_search(orm_row)
 
     assert search.query_id is None
-    assert search.query_text == "what did I originally ask?"
+    assert search.rendered_text == "what did I originally ask?"
+    # The legacy flat config is migrated on read rather than rejected.
+    assert search.search_config.top_k == 5
     assert search.results == [{"chunkId": "c1"}]
 
 
@@ -118,7 +122,7 @@ def test_editing_a_query_does_not_change_past_execution_snapshots(store):
     """The snapshot is written at execution time and never updated."""
     query = store.search_queries.create(SearchQuery(text="original", is_saved=True))
     store.searches.create(
-        Search(pipeline_id=uuid.uuid4(), query_id=query.id, query_text="original")
+        Search(pipeline_id=uuid.uuid4(), query_id=query.id, rendered_text="original")
     )
 
     store.search_queries.update(
@@ -126,5 +130,5 @@ def test_editing_a_query_does_not_change_past_execution_snapshots(store):
     )
 
     [execution] = store.searches.rows
-    assert execution.query_text == "original"
+    assert execution.rendered_text == "original"
     assert store.search_queries.get(query.id).text == "edited afterwards"

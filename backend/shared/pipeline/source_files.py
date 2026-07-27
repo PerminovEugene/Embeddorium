@@ -98,12 +98,24 @@ def read_source_file(relative_path: str) -> str:
     """
     if not relative_path:
         return ""
+    return resolve_source_file_path(relative_path).read_text(encoding="utf-8", errors="replace")
+
+
+def resolve_source_file_path(relative_path: str) -> Path:
+    """Resolve a stored artifact path to the filesystem location used to read it.
+
+    Dataset-owned artifacts resolve under :data:`DATASETS_DIR`. Existing
+    pre-split rows transparently fall back to :data:`PIPELINE_RUNS_DIR`, matching
+    :func:`read_source_file`. When neither candidate exists, return the Dataset
+    path so diagnostics point at the location where a current artifact belongs.
+    """
     dataset_path = DATASETS_DIR / relative_path
     if dataset_path.exists():
-        return dataset_path.read_text(encoding="utf-8", errors="replace")
-    # Legacy fallback: pre-split artifacts under the pipeline-run tree.
+        return dataset_path
     legacy_path = PIPELINE_RUNS_DIR / relative_path
-    return legacy_path.read_text(encoding="utf-8", errors="replace")
+    if legacy_path.exists():
+        return legacy_path
+    return dataset_path
 
 
 def extension_for_content_type(content_type: Optional[str]) -> str:

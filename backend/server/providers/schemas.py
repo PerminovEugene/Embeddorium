@@ -18,6 +18,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+from backend.plugins.provider_types.base import DiscoveredModel
 from backend.plugins.provider_types.registry import validate_provider
 from backend.shared.models import ModelType, Provider
 
@@ -48,6 +49,44 @@ class ProviderOut(_CamelModel):
     model_type: ModelType
     config: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime | None = None
+
+
+class DiscoverModelsIn(_CamelModel):
+    """Request body for scanning a provider's server for models.
+
+    Carries the connection config the user is *currently editing* rather than a
+    provider id: the whole point of the scan is to fill in the model before the
+    row exists, and it must reflect an edited URL that has not been saved. As in
+    :class:`ProviderIn`, ``config`` keys are the adapter's snake_case field keys.
+    """
+
+    provider_type: str
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class DiscoveredModelOut(_CamelModel):
+    """One model found on a provider's server.
+
+    ``model_types`` are the capabilities the server itself claims for the model,
+    already narrowed to the ones this provider serves. Empty means the server
+    claimed none of them; ``null`` means it did not answer for this model at all
+    (see :class:`~backend.plugins.provider_types.base.DiscoveredModel`). The
+    distinction is not cosmetic: the UI filters the scan by the capability being
+    configured, and only a *stated* absence rules a model out.
+    """
+
+    name: str
+    model_types: list[ModelType] | None = Field(default_factory=list)
+    description: str | None = None
+
+
+def discovered_model_to_out(model: DiscoveredModel) -> DiscoveredModelOut:
+    """Map a discovered model to its camelCase response schema."""
+    return DiscoveredModelOut(
+        name=model.name,
+        model_types=None if model.model_types is None else list(model.model_types),
+        description=model.description,
+    )
 
 
 def provider_in_to_domain(payload: ProviderIn) -> Provider:

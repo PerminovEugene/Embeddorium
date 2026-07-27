@@ -124,9 +124,9 @@ async def update_search_query(
 ):
     """Edit a query's text or label.
 
-    Past executions are untouched: each carries its own immutable ``query_text``
-    snapshot, so completed searches and Evaluation Runs keep describing what
-    actually ran.
+    Past executions are untouched: each carries its own immutable
+    ``rendered_text`` snapshot, so completed searches and Evaluation Runs keep
+    describing what actually ran.
     """
     existing = store.search_queries.get(query_id)
     if existing is None:

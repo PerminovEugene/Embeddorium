@@ -93,8 +93,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           next.push({
             id: `pipeline:${p.id}`,
             label: p.name,
-            to: "/ingestion-pipelines",
-            group: "Pipelines",
+            to: "/indexing",
+            group: "Indexing",
           });
         }
       }

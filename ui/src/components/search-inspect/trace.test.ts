@@ -24,7 +24,7 @@ const detail = (overrides: Partial<SearchDetail>): SearchDetail =>
     pipelineId: "run-1",
     runName: "run",
     datasetName: "docs",
-    inputText: "q",
+    renderedText: "q",
     topK: 3,
     searchMethod: "hybrid",
     resultCount: 2,

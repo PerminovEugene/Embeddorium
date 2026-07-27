@@ -8,17 +8,25 @@ export interface Variable {
 export interface VariableGroup {
   variables: Variable[];
   id: string;
+  // When this group was loaded from the saved-group library, that library
+  // group's id — so an execution can be attributed to it server-side. Cleared
+  // the moment any value is edited: the group then no longer matches what is
+  // saved, and claiming otherwise would misattribute the search. Mirrors how
+  // `Input.queryId` is cleared when its text changes.
+  savedGroupId?: string | null;
 }
 
 export interface Input {
   text: string;
   id: string;
-  // DB-search mode only. When this query row is bound to a saved Search Query,
-  // its id — so the execution references the query's identity. Cleared the
-  // moment the text is edited, at which point the row is a new ad-hoc query.
+  // Query rows only. When this row is bound to a saved Search Query, its id —
+  // so a DB execution references the query's identity. Cleared the moment the
+  // text is edited, at which point the row is a new ad-hoc query.
   queryId?: string | null;
-  // DB-search mode only. Persist this row's text as a reusable Search Query
-  // when the search runs (only meaningful for a new, unbound query).
+  // Query rows only. Persist this row's text as a reusable Search Query when
+  // the search runs (only meaningful for a new, unbound query). DB search lets
+  // the server do it as part of recording the execution; manual compare
+  // persists nothing, so the form saves the query itself.
   saveQuery?: boolean;
   // Optional label to save the new query under (used with saveQuery).
   queryLabel?: string | null;

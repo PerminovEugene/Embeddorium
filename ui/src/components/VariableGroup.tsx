@@ -1,25 +1,42 @@
 import React, { useState } from "react";
+import { Check, Plus, Trash2, X } from "lucide-react";
 import { useFormContext } from "./FormContext";
-import AddButton from "./AddButton";
-import RemoveButton from "./RemoveButton";
+import { Badge, Button, IconButton, TextInput } from "./ui";
 
 interface VariableGroupProps {
   groupId: string;
   type: "source" | "candidate";
-  groupIndex: number;
+  // 1-based position shown to the user.
+  groupNumber: number;
+  // Name of the library group this was loaded from and still matches, if any.
+  savedName?: string | null;
   // Persist this group's current values under the given name. Absent = the
   // group cannot be saved (no library available).
   onSave?: (name: string) => Promise<void> | void;
 }
 
+/**
+ * One set of positional values.
+ *
+ * Each row is labelled with the placeholder it fills ({{0}}, {{1}}, …) rather
+ * than just being an unlabelled text box in a list: the binding is positional,
+ * so the position is the only thing that gives a value meaning, and it has to
+ * be visible while editing.
+ */
 const VariableGroup: React.FC<VariableGroupProps> = ({
   groupId,
   type,
-  groupIndex,
+  groupNumber,
+  savedName,
   onSave,
 }) => {
-  const { state, addVariable, removeVariable, updateVariable } =
-    useFormContext();
+  const {
+    state,
+    addVariable,
+    removeVariable,
+    updateVariable,
+    removeVariableGroup,
+  } = useFormContext();
   const group = state[`${type}VariableGroups`].find((g) => g.id === groupId);
   // null = not saving; a string = the name being typed in the inline form.
   const [name, setName] = useState<string | null>(null);
@@ -39,77 +56,103 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
   };
 
   return (
-    <div className="mb-3 p-3 border border-line rounded-md bg-surface-panel shadow-sm">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-ink">
-          Variable Group {groupIndex}
-        </span>
+    <div className="rounded-sm border border-line bg-surface-raised">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-ink-dim">
+            Group {groupNumber}
+          </span>
+          {/* Only shown while the values still match the library group, so the
+              badge never claims a link that editing has already broken. */}
+          {savedName && (
+            <Badge tone="neutral" title={`Loaded from “${savedName}”`}>
+              {savedName}
+            </Badge>
+          )}
+        </div>
 
-        {onSave &&
-          (name !== null ? (
-            <span className="flex items-center gap-1.5">
-              <input
-                type="text"
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleSave();
-                  if (e.key === "Escape") setName(null);
-                }}
-                placeholder="Group name"
-                className="w-40 p-1.5 rounded-md border border-line bg-surface-input text-sm text-ink placeholder-ink-muted focus:outline-none focus:ring-2 focus:ring-accent"
-              />
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saving || !name.trim()}
-                className="cursor-pointer rounded-md border border-accent/40 bg-accent/15 px-2 py-1 text-xs font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
-              >
-                {saving ? "…" : "Save"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setName(null)}
-                className="cursor-pointer rounded-md border border-line px-2 py-1 text-xs text-ink-muted hover:text-ink"
-              >
-                Cancel
-              </button>
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setName("")}
-              className="cursor-pointer rounded-md border border-line px-2 py-1 text-xs text-ink-dim hover:text-accent"
-            >
-              Save group
-            </button>
-          ))}
-      </div>
-
-      {group.variables.map((variable, index) => (
-        <div key={variable.id} className="flex items-center gap-2 mb-2">
-          <input
-            type="text"
-            value={variable.input}
-            onChange={(e) =>
-              updateVariable(type, groupId, variable.id, e.target.value)
-            }
-            placeholder={`{{${index}}}`}
-            className="flex-1 p-2 rounded-md border border-line bg-surface-input text-ink placeholder-ink-muted focus:outline-none focus:ring-2 focus:ring-accent"
-          />
-          <RemoveButton
-            onClick={() => removeVariable(type, groupId, variable.id)}
-            text="Remove"
+        <div className="flex shrink-0 items-center gap-1">
+          {onSave &&
+            (name !== null ? (
+              <>
+                <TextInput
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleSave();
+                    if (e.key === "Escape") setName(null);
+                  }}
+                  placeholder="Group name"
+                  className="h-6 w-36"
+                  aria-label="Name for the saved group"
+                />
+                <IconButton
+                  label="Save group to library"
+                  variant="primary"
+                  size="sm"
+                  icon={<Check size={12} />}
+                  disabled={saving || !name.trim()}
+                  onClick={handleSave}
+                />
+                <IconButton
+                  label="Cancel saving"
+                  size="sm"
+                  icon={<X size={12} />}
+                  onClick={() => setName(null)}
+                />
+              </>
+            ) : (
+              <Button size="sm" onClick={() => setName("")}>
+                Save
+              </Button>
+            ))}
+          <IconButton
+            label={`Remove group ${groupNumber}`}
+            variant="danger"
+            size="sm"
+            icon={<Trash2 size={12} />}
+            onClick={() => removeVariableGroup(type, groupId)}
           />
         </div>
-      ))}
+      </div>
 
-      <div className="mt-3">
-        <AddButton
-          onClick={() => addVariable(type, groupId)}
-          text="+ Add Variable"
-        />
+      <div className="flex flex-col gap-1.5 p-2">
+        {group.variables.map((variable, index) => (
+          <div key={variable.id} className="flex items-center gap-1.5">
+            <code
+              className="w-12 shrink-0 text-center text-[11px] text-ink-muted"
+              title={`Fills {{${index}}} in every query`}
+            >
+              {`{{${index}}}`}
+            </code>
+            <TextInput
+              value={variable.input}
+              onChange={(e) =>
+                updateVariable(type, groupId, variable.id, e.target.value)
+              }
+              placeholder="Value"
+              aria-label={`Value for placeholder ${index}`}
+            />
+            <IconButton
+              label={`Remove value ${index}`}
+              variant="ghost"
+              size="sm"
+              icon={<Trash2 size={12} />}
+              onClick={() => removeVariable(type, groupId, variable.id)}
+            />
+          </div>
+        ))}
+
+        <div>
+          <Button
+            size="sm"
+            icon={<Plus size={12} />}
+            onClick={() => addVariable(type, groupId)}
+          >
+            Add value
+          </Button>
+        </div>
       </div>
     </div>
   );

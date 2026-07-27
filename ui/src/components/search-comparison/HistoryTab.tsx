@@ -54,10 +54,10 @@ const COLUMNS: Column<SearchSummary>[] = [
   {
     key: "query",
     header: "Query",
-    sortValue: (s) => s.inputText,
+    sortValue: (s) => s.renderedText,
     render: (s) => (
-      <span className="block truncate text-ink" title={s.inputText}>
-        {s.inputText || "—"}
+      <span className="block truncate text-ink" title={s.renderedText}>
+        {s.renderedText || "—"}
       </span>
     ),
   },
@@ -285,7 +285,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
       {active && (
         <Panel>
           <PanelHeader
-            title={`“${active.inputText}”`}
+            title={`“${active.renderedText}”`}
             description={`${active.runName || active.pipelineId.slice(0, 8)} · ${
               active.datasetName || "unknown dataset"
             } · ${formatDateTime(active.createdAt)}`}
@@ -327,7 +327,7 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
           pendingDelete ? (
             <>
               Delete the saved search for{" "}
-              <span className="text-ink">“{pendingDelete.inputText}”</span>? Its
+              <span className="text-ink">“{pendingDelete.renderedText}”</span>? Its
               stored results are removed; the reusable query is kept.
             </>
           ) : (

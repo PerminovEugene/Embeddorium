@@ -1,6 +1,8 @@
 import { SERVER_URL } from "../components/consts";
 import {
+  DiscoveredModel,
   Provider,
+  ProviderConfigValue,
   ProviderFormValues,
   ProviderTypeConfig,
 } from "../components/providers/types";
@@ -8,9 +10,20 @@ import {
 const BASE = `${SERVER_URL}/providers`;
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
+/** FastAPI reports failures as `{"detail": "..."}`; show that, not the envelope. */
+function detailOf(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+  } catch {
+    // Not JSON (a proxy error page, an empty body) — fall back to the raw text.
+  }
+  return body;
+}
+
 async function parse<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    const detail = await res.text().catch(() => "");
+    const detail = detailOf(await res.text().catch(() => ""));
     throw new Error(`Request failed (${res.status})${detail ? `: ${detail}` : ""}`);
   }
   return res.json() as Promise<T>;
@@ -22,6 +35,26 @@ export async function fetchProviders(): Promise<Provider[]> {
 
 export async function fetchProviderConfigs(): Promise<ProviderTypeConfig[]> {
   return parse<ProviderTypeConfig[]>(await fetch(`${BASE}/configs`));
+}
+
+/**
+ * Ask the server which models the provider described by `config` is serving.
+ *
+ * Sends the connection values currently in the form — not a provider id — so a
+ * scan works before the provider is saved and reflects an edited URL. POST
+ * because that config can carry an API key.
+ */
+export async function discoverProviderModels(
+  providerType: string,
+  config: Record<string, ProviderConfigValue>,
+): Promise<DiscoveredModel[]> {
+  return parse<DiscoveredModel[]>(
+    await fetch(`${BASE}/discover-models`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ providerType, config }),
+    }),
+  );
 }
 
 export async function createProvider(
