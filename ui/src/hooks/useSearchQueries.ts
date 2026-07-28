@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { SearchQuery, fetchSearchQueries } from "../api/evaluation";
+import { SearchQuery, fetchAllSearchQueries } from "../api/evaluation";
 
 /**
  * The reusable Search Query library (saved queries only).
@@ -24,7 +24,7 @@ export function useSearchQueries(enabled = true) {
     if (!enabled) return;
     let active = true;
     setLoading(true);
-    fetchSearchQueries(true)
+    fetchAllSearchQueries(true)
       .then((data) => {
         if (!active) return;
         setQueries(data);

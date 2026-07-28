@@ -1,5 +1,11 @@
 import { SERVER_URL } from "../components/consts";
 import {
+  collectAllPages,
+  Page,
+  PageQuery,
+  pageSearchParams,
+} from "./pagination";
+import {
   DiscoveredModel,
   Provider,
   ProviderConfigValue,
@@ -29,8 +35,31 @@ async function parse<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchProviders(): Promise<Provider[]> {
-  return parse<Provider[]>(await fetch(BASE));
+export type ProviderRuntime = "builtin" | "remote";
+
+export interface ProviderQuery extends PageQuery {
+  // Capability facet — the model type a provider serves.
+  modelType?: string | null;
+  // Runtime facet — resolved server-side from the provider plugin registry,
+  // since whether an adapter runs in-process is not a column on the row.
+  runtime?: ProviderRuntime | null;
+}
+
+export async function fetchProviders(
+  { modelType, runtime, ...page }: ProviderQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<Provider>> {
+  const params = pageSearchParams(page);
+  if (modelType) params.set("modelType", modelType);
+  if (runtime) params.set("runtime", runtime);
+  return parse<Page<Provider>>(
+    await fetch(`${BASE}?${params}`, { signal }),
+  );
+}
+
+// For provider pickers (run launcher, search form) that need every option.
+export async function fetchAllProviders(): Promise<Provider[]> {
+  return collectAllPages<Provider>((query) => fetchProviders(query));
 }
 
 export async function fetchProviderConfigs(): Promise<ProviderTypeConfig[]> {

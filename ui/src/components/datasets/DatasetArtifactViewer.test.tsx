@@ -46,9 +46,30 @@ const SOURCE = {
 beforeEach(() => {
   mockArtifacts.mockReturnValue({
     items: [SOURCE],
+    setItems: vi.fn(),
+    total: 1,
     loading: false,
     error: null,
     reload: vi.fn(),
+    query: "",
+    setQuery: vi.fn(),
+    sort: "url",
+    dir: "asc",
+    toggleSort: vi.fn(),
+    limit: 50,
+    setLimit: vi.fn(),
+    offset: 0,
+    setOffset: vi.fn(),
+    outcome: "all",
+    setOutcome: vi.fn(),
+    counts: {
+      prepared: 1,
+      filtered_out: 0,
+      skipped: 0,
+      failed: 0,
+      in_progress: 0,
+    },
+    sourceCount: 1,
   });
   mockContent.mockImplementation(async (_datasetId, _targetId, kind) => ({
     id: SOURCE.id,

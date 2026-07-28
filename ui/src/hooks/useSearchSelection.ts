@@ -4,12 +4,15 @@ import { SearchSummary } from "../api/searches";
 /**
  * The set of saved searches queued up for comparison.
  *
+ * Keyed off a map of every summary loaded so far rather than the current page:
+ * a queued search must stay comparable after the reader filters or pages away.
+ *
  * Selection order is meaningful — it assigns each search its color — and the
  * two pieces of state are coupled: turning "allow different inputs" off can
  * invalidate part of an existing selection. They therefore live together, and
  * above the tabs, so the History tab can hand a search to the Compare tab.
  */
-export function useSearchSelection(summaries: SearchSummary[]) {
+export function useSearchSelection(byId: Record<string, SearchSummary>) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [allowDifferentInputs, setAllow] = useState(false);
 
@@ -21,15 +24,14 @@ export function useSearchSelection(summaries: SearchSummary[]) {
       if (allow) return;
       setSelectedIds((current) => {
         if (current.length < 2) return current;
-        const anchor = summaries.find((s) => s.id === current[0]);
+        const anchor = byId[current[0]];
         if (!anchor) return current;
         return current.filter(
-          (id) =>
-            summaries.find((s) => s.id === id)?.renderedText === anchor.renderedText,
+          (id) => byId[id]?.renderedText === anchor.renderedText,
         );
       });
     },
-    [summaries],
+    [byId],
   );
 
   /**
@@ -41,8 +43,8 @@ export function useSearchSelection(summaries: SearchSummary[]) {
     (id: string) => {
       setSelectedIds((current) => {
         if (current.includes(id)) return current;
-        const anchor = summaries.find((s) => s.id === current[0]);
-        const search = summaries.find((s) => s.id === id);
+        const anchor = byId[current[0]];
+        const search = byId[id];
         if (!anchor || !search) return [id];
         const comparable =
           search.datasetName === anchor.datasetName &&
@@ -50,7 +52,7 @@ export function useSearchSelection(summaries: SearchSummary[]) {
         return comparable ? [...current, id] : [id];
       });
     },
-    [summaries, allowDifferentInputs],
+    [byId, allowDifferentInputs],
   );
 
   const clear = useCallback(() => setSelectedIds([]), []);

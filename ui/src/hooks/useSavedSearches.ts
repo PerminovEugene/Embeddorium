@@ -5,44 +5,43 @@ import {
   SearchDetail,
   SearchSummary,
 } from "../api/searches";
+import { PageQuery } from "../api/pagination";
+import { usePagedResource } from "./usePagedResource";
 
 /**
  * Search history: every /search launch saved with "save results" enabled.
  *
  * The Search page's Compare and History tabs both read this list, so the fetch
  * lives at the page level and the tabs receive the result as props.
+ *
+ * `summaries` is one server-filtered page. `byId` additionally remembers every
+ * summary this session has loaded: a search queued for comparison must stay
+ * resolvable after the reader searches or pages away from it, and the selection
+ * rules (same dataset, same query text) need its fields to do that.
  */
 export function useSavedSearches() {
-  const [summaries, setSummaries] = useState<SearchSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  // Bumped by `reload` to re-run the fetch effect.
-  const [nonce, setNonce] = useState(0);
+  const [byId, setById] = useState<Record<string, SearchSummary>>({});
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    fetchSearchSummaries()
-      .then((data) => {
-        if (!active) return;
-        setSummaries(data);
-        setError(null);
-      })
-      .catch((err) => {
-        console.error("Failed to load saved searches:", err);
-        if (active) setError("Failed to load saved searches");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+  const fetchPage = useCallback(
+    async (query: PageQuery, signal: AbortSignal) => {
+      const page = await fetchSearchSummaries(query, signal);
+      setById((prev) => {
+        const next = { ...prev };
+        for (const summary of page.items) next[summary.id] = summary;
+        return next;
       });
-    return () => {
-      active = false;
-    };
-  }, [nonce]);
+      return page;
+    },
+    [],
+  );
 
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const paged = usePagedResource<SearchSummary>({
+    fetchPage,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load saved searches",
+  });
 
-  return { summaries, loading, error, reload };
+  return { ...paged, summaries: paged.items, byId };
 }
 
 /**

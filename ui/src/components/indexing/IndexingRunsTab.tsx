@@ -1,15 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   fetchPipelineRun,
   fetchPipelineRunSummaries,
   fetchPipelineRunDocuments,
+  PipelineRunDocument,
   PipelineRunSummary,
-  PipelineRunDocumentsPage,
 } from "../../api/pipelineRuns";
+import { PageQuery } from "../../api/pagination";
+import { usePagedResource } from "../../hooks/usePagedResource";
 import StatusBadge from "../ingestion-pipelines/StatusBadge";
 import { PipelineStatus } from "../ingestion-pipelines/types";
 import {
-  Button,
   CodeValue,
   DataTable,
   EmptyState,
@@ -18,16 +19,16 @@ import {
   LoadingState,
   MetricCard,
   MetricGrid,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
   Select,
   SelectOption,
   SkeletonRows,
+  Toolbar,
 } from "../ui";
-
-// Number of target rows per page.
-const PAGE_SIZE = 50;
 
 // How often to re-fetch a running pipeline's data.
 const POLL_INTERVAL_MS = 10_000;
@@ -109,10 +110,6 @@ const IndexingRunsTab = ({
   const [runs, setRuns] = useState<PipelineRunSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [runInfo, setRunInfo] = useState<PipelineRunSummary | null>(null);
-  const [docsPage, setDocsPage] = useState<PipelineRunDocumentsPage | null>(
-    null,
-  );
-  const [offset, setOffset] = useState(0);
   const [runsLoading, setRunsLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +117,25 @@ const IndexingRunsTab = ({
   // countdown-bar CSS animation so the fill always tracks the next poll.
   const [pollCycle, setPollCycle] = useState(0);
   const selectedRunStatus = runInfo?.status;
+
+  // Per-document progress is filtered, sorted and paged on the server: a run
+  // can hold hundreds of thousands of documents, so "find the failed one" has
+  // to be a query rather than a walk through every page.
+  const fetchDocuments = useCallback(
+    (query: PageQuery, signal: AbortSignal) =>
+      fetchPipelineRunDocuments(selectedId ?? "", query, signal),
+    [selectedId],
+  );
+
+  const docs = usePagedResource<PipelineRunDocument>({
+    fetchPage: fetchDocuments,
+    initialSort: "createdAt",
+    initialDir: "asc",
+    enabled: Boolean(selectedId),
+    errorMessage: "Failed to load run documents",
+  });
+
+  const { reload: reloadDocs } = docs;
 
   // Load the runs list on mount; auto-select the newest (index 0 = newest
   // because the endpoint returns newest-first).
@@ -178,14 +194,9 @@ const IndexingRunsTab = ({
     let active = true;
     setLoading(true);
     setError(null);
-    Promise.all([
-      fetchPipelineRun(selectedId),
-      fetchPipelineRunDocuments(selectedId, { limit: PAGE_SIZE, offset }),
-    ])
-      .then(([info, page]) => {
-        if (!active) return;
-        setRunInfo(info);
-        setDocsPage(page);
+    fetchPipelineRun(selectedId)
+      .then((info) => {
+        if (active) setRunInfo(info);
       })
       .catch((err) => {
         console.error("Failed to load run details:", err);
@@ -200,7 +211,7 @@ const IndexingRunsTab = ({
     return () => {
       active = false;
     };
-  }, [selectedId, offset]);
+  }, [selectedId]);
 
   // Poll every 10 s while the selected run is pending or running. The effect
   // re-runs (clearing the previous interval) whenever status or offset changes,
@@ -215,14 +226,12 @@ const IndexingRunsTab = ({
     setPollCycle((c) => c + 1);
     const id = setInterval(() => {
       setPollCycle((c) => c + 1);
-      Promise.all([
-        fetchPipelineRun(selectedId),
-        fetchPipelineRunDocuments(selectedId, { limit: PAGE_SIZE, offset }),
-      ])
-        .then(([info, page]) => {
-          if (cancelled) return;
-          setRunInfo(info);
-          setDocsPage(page);
+      // Re-request the page the reader is actually on, filters and sort
+      // included, rather than resetting them under them.
+      reloadDocs();
+      fetchPipelineRun(selectedId)
+        .then((info) => {
+          if (!cancelled) setRunInfo(info);
         })
         .catch(() => {
           // Swallow poll errors — a transient network blip shouldn't interrupt
@@ -233,15 +242,14 @@ const IndexingRunsTab = ({
       cancelled = true;
       clearInterval(id);
     };
-  }, [selectedId, selectedRunStatus, offset]);
+  }, [selectedId, selectedRunStatus, reloadDocs]);
 
-  // Reset to page 0 and clear stale data when the user switches runs.
+  // Clear stale detail when the user switches runs; the documents hook resets
+  // its own page because its fetcher identity changes with the run id.
   const handleSelectRun = (id: string) => {
     if (id === selectedId) return;
     setSelectedId(id);
-    setOffset(0);
     setRunInfo(null);
-    setDocsPage(null);
   };
 
   // Enrich each option with status + created date so runs are distinguishable
@@ -256,10 +264,6 @@ const IndexingRunsTab = ({
       .filter(Boolean)
       .join("  ·  "),
   }));
-
-  const total = docsPage?.total ?? 0;
-  const rangeStart = total === 0 ? 0 : offset + 1;
-  const rangeEnd = Math.min(offset + PAGE_SIZE, total);
 
   // The countdown bar is shown only while we're actively polling a live run.
   const isPolling = Boolean(selectedId) && isActive(selectedRunStatus);
@@ -363,7 +367,7 @@ const IndexingRunsTab = ({
                 label="duration"
                 value={formatDuration(runInfo.startedAt, runInfo.finishedAt)}
               />
-              <MetricCard label="documents" value={total || null} />
+              <MetricCard label="documents" value={docs.total || null} />
             </MetricGrid>
             <KeyValueList
               entries={[
@@ -389,42 +393,55 @@ const IndexingRunsTab = ({
         <Panel>
           <PanelHeader
             title="Indexed documents"
-            description={total > 0 ? `${total} total` : undefined}
-            actions={
-              total > PAGE_SIZE && (
-                <>
-                  <span className="font-mono text-[10px] text-ink-muted">
-                    {rangeStart}–{rangeEnd} / {total}
-                  </span>
-                  <Button
-                    size="sm"
-                    disabled={offset === 0}
-                    onClick={() =>
-                      setOffset((prev) => Math.max(0, prev - PAGE_SIZE))
-                    }
-                  >
-                    Prev
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={offset + PAGE_SIZE >= total}
-                    onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
-                  >
-                    Next
-                  </Button>
-                </>
-              )
+            description={
+              docs.query.trim()
+                ? `${docs.total} matching`
+                : docs.total > 0
+                  ? `${docs.total} total`
+                  : undefined
             }
           />
+          <Toolbar>
+            <SearchInput
+              value={docs.query}
+              onValueChange={docs.setQuery}
+              placeholder="Filter by document URL, status or error…"
+              className="min-w-64 flex-1"
+            />
+          </Toolbar>
           <DataTable
-            rows={docsPage?.items ?? []}
+            rows={docs.items}
             getRowKey={(t) => t.id}
-            loading={loading && !docsPage}
+            loading={docs.loading && docs.items.length === 0}
+            error={docs.error}
+            onRetry={docs.reload}
+            sortKey={docs.sort}
+            sortDir={docs.dir}
+            onSortChange={docs.toggleSort}
             empty={
               <EmptyState
-                title="No documents indexed yet"
-                description="A run only picks up documents once its dataset has been prepared."
+                title={
+                  docs.query.trim()
+                    ? "No matching documents"
+                    : "No documents indexed yet"
+                }
+                description={
+                  docs.query.trim()
+                    ? "Try a different filter."
+                    : "A run only picks up documents once its dataset has been prepared."
+                }
                 size="inline"
+              />
+            }
+            footer={
+              <Pagination
+                total={docs.total}
+                limit={docs.limit}
+                offset={docs.offset}
+                onOffsetChange={docs.setOffset}
+                onLimitChange={docs.setLimit}
+                itemLabel="document"
+                loading={docs.loading}
               />
             }
             columns={[
@@ -433,13 +450,13 @@ const IndexingRunsTab = ({
                 header: "Document",
                 width: "40%",
                 render: (t) => <CodeValue value={t.sourceUrl} copyable />,
-                sortValue: (t) => t.sourceUrl,
+                sortKey: "sourceUrl",
               },
               {
                 key: "status",
                 header: "Status",
                 render: (t) => <DocumentStatusBadge status={t.status} />,
-                sortValue: (t) => t.status,
+                sortKey: "status",
               },
               {
                 key: "detail",
@@ -462,7 +479,7 @@ const IndexingRunsTab = ({
                 header: "Chunks",
                 align: "right",
                 render: (t) => t.chunkCount,
-                sortValue: (t) => t.chunkCount,
+                sortKey: "chunkCount",
               },
               {
                 key: "duration",
@@ -471,7 +488,7 @@ const IndexingRunsTab = ({
                 render: (t) => (
                   <CodeValue value={formatDuration(t.createdAt, t.completedAt)} />
                 ),
-                sortValue: (t) => t.createdAt,
+                sortKey: "createdAt",
               },
             ]}
           />

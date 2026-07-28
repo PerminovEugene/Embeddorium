@@ -1,5 +1,11 @@
 import { SERVER_URL } from "../components/consts";
 import { PipelineStatus } from "../components/ingestion-pipelines/types";
+import {
+  collectAllPages,
+  Page,
+  PageQuery,
+  pageSearchParams,
+} from "./pagination";
 
 // REST client for the pipeline-runs observability surface. Distinct from
 // ingestionPipelines.ts (which maps runs onto the heavier IngestionPipeline
@@ -55,14 +61,6 @@ export interface PipelineRunDocument {
   completedAt: string | null;
 }
 
-// Paginated response from GET /pipeline-runs/{id}/documents.
-export interface PipelineRunDocumentsPage {
-  items: PipelineRunDocument[];
-  total: number;
-  limit: number;
-  offset: number;
-}
-
 // The raw backend shape we actually read off the wire (superset of
 // PipelineRunSummary — extra keys are silently ignored at runtime).
 interface _RawRunOut {
@@ -89,10 +87,22 @@ function toSummary(raw: _RawRunOut): PipelineRunSummary {
   };
 }
 
-// List every pipeline run, newest first (mirrors GET /pipeline-runs ordering).
+// One page of pipeline runs, newest first by default.
+export async function fetchPipelineRuns(
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<PipelineRunSummary>> {
+  const page = await parse<Page<_RawRunOut>>(
+    await fetch(`${BASE}?${pageSearchParams(query)}`, { signal }),
+  );
+  return { ...page, items: page.items.map(toSummary) };
+}
+
+// For run pickers that must offer every run rather than a page of them.
 export async function fetchPipelineRunSummaries(): Promise<PipelineRunSummary[]> {
-  const raw = await parse<_RawRunOut[]>(await fetch(BASE));
-  return raw.map(toSummary);
+  return collectAllPages<PipelineRunSummary>((query) =>
+    fetchPipelineRuns(query),
+  );
 }
 
 // Fetch a single run's current info (used for polling status updates).
@@ -104,8 +114,12 @@ export async function fetchPipelineRun(id: string): Promise<PipelineRunSummary> 
 // Paginated per-document indexing progress for the given run.
 export async function fetchPipelineRunDocuments(
   id: string,
-  { limit, offset }: { limit: number; offset: number }
-): Promise<PipelineRunDocumentsPage> {
-  const url = `${BASE}/${id}/documents?limit=${limit}&offset=${offset}`;
-  return parse<PipelineRunDocumentsPage>(await fetch(url));
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<PipelineRunDocument>> {
+  return parse<Page<PipelineRunDocument>>(
+    await fetch(`${BASE}/${id}/documents?${pageSearchParams(query)}`, {
+      signal,
+    }),
+  );
 }

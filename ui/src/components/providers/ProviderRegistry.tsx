@@ -6,6 +6,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  Pagination,
   PanelHeader,
   ProviderBadge,
   SearchInput,
@@ -14,8 +15,9 @@ import {
 } from "../ui";
 
 // Runtime facet. Mirrors `ProviderTypeConfig.type` from the API — `builtin`
-// providers run in-process, `remote` ones talk to an HTTP endpoint.
-type RuntimeFilter = "all" | "builtin" | "remote";
+// providers run in-process, `remote` ones talk to an HTTP endpoint. Resolved
+// server-side, since it is a property of the plugin rather than of the row.
+type RuntimeFilter = "builtin" | "remote";
 
 interface ProviderRegistryProps {
   providers: Provider[];
@@ -26,6 +28,18 @@ interface ProviderRegistryProps {
   // True while the "new provider" draft is the active detail view.
   creating: boolean;
   loading: boolean;
+  // Server-side filter, facet and paging state, owned by `useProviders`.
+  total: number;
+  query: string;
+  onQueryChange: (next: string) => void;
+  modelType: string | null;
+  onModelTypeChange: (next: string | null) => void;
+  runtime: RuntimeFilter | null;
+  onRuntimeChange: (next: RuntimeFilter | null) => void;
+  limit: number;
+  onLimitChange: (next: number) => void;
+  offset: number;
+  onOffsetChange: (next: number) => void;
 }
 
 /**
@@ -43,47 +57,41 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
   onCreateNew,
   creating,
   loading,
+  total,
+  query,
+  onQueryChange,
+  modelType,
+  onModelTypeChange,
+  runtime,
+  onRuntimeChange,
+  limit,
+  onLimitChange,
+  offset,
+  onOffsetChange,
 }) => {
-  const [query, setQuery] = React.useState("");
-  const [capability, setCapability] = React.useState<string>("all");
-  const [runtime, setRuntime] = React.useState<RuntimeFilter>("all");
-
   const configByName = React.useMemo(
     () => new Map(providerConfigs.map((c) => [c.name, c])),
     [providerConfigs]
   );
 
-  // Only offer capability filters that some configured provider actually has.
+  // Capability options come from the plugin registry rather than from the rows
+  // on screen: deriving them from the current page would make a facet vanish as
+  // soon as the reader paged past the last provider using it.
   const capabilities = React.useMemo(
-    () => Array.from(new Set(providers.map((p) => p.modelType))).sort(),
-    [providers]
+    () =>
+      Array.from(
+        new Set(providerConfigs.flatMap((c) => c.supportedModelTypes ?? [])),
+      ).sort(),
+    [providerConfigs]
   );
 
-  const filtered = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return providers.filter((provider) => {
-      const config = configByName.get(provider.providerType);
-      if (capability !== "all" && provider.modelType !== capability) {
-        return false;
-      }
-      if (runtime !== "all" && config?.type !== runtime) return false;
-      if (!q) return true;
-      // Search the name, the provider type and the configured model, which
-      // is what an engineer actually remembers a provider by.
-      const model = String(provider.config?.model_name ?? "");
-      return (
-        provider.name.toLowerCase().includes(q) ||
-        provider.providerType.toLowerCase().includes(q) ||
-        model.toLowerCase().includes(q)
-      );
-    });
-  }, [providers, query, capability, runtime, configByName]);
+  const filtering = Boolean(query.trim()) || modelType !== null || runtime !== null;
 
   return (
     <div className="flex min-h-0 flex-col">
       <PanelHeader
         title="Registry"
-        description={`${providers.length} configured`}
+        description={filtering ? `${total} matching` : `${total} configured`}
         actions={
           <Button
             size="sm"
@@ -99,16 +107,16 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
       <div className="flex flex-col gap-1.5 border-b border-line p-2">
         <SearchInput
           value={query}
-          onValueChange={setQuery}
+          onValueChange={onQueryChange}
           placeholder="Filter by name, type or model…"
           aria-label="Filter providers"
         />
         <div className="flex flex-wrap gap-1">
           <FilterChip
-            active={capability === "all" && runtime === "all"}
+            active={modelType === null && runtime === null}
             onClick={() => {
-              setCapability("all");
-              setRuntime("all");
+              onModelTypeChange(null);
+              onRuntimeChange(null);
             }}
           >
             All
@@ -116,10 +124,8 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
           {capabilities.map((cap) => (
             <FilterChip
               key={cap}
-              active={capability === cap}
-              onClick={() =>
-                setCapability((c) => (c === cap ? "all" : cap))
-              }
+              active={modelType === cap}
+              onClick={() => onModelTypeChange(modelType === cap ? null : cap)}
             >
               {cap}
             </FilterChip>
@@ -128,7 +134,7 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
             <FilterChip
               key={rt}
               active={runtime === rt}
-              onClick={() => setRuntime((r) => (r === rt ? "all" : rt))}
+              onClick={() => onRuntimeChange(runtime === rt ? null : rt)}
             >
               {rt}
             </FilterChip>
@@ -136,11 +142,11 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
         </div>
       </div>
 
-      {loading || providers.length === 0 || filtered.length === 0 ? (
+      {loading || providers.length === 0 ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           {loading ? (
             <SkeletonRows rows={6} />
-          ) : providers.length === 0 ? (
+          ) : !filtering ? (
             <EmptyState
               icon={<Boxes size={18} />}
               title="No providers configured"
@@ -160,9 +166,9 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
                 <Button
                   size="sm"
                   onClick={() => {
-                    setQuery("");
-                    setCapability("all");
-                    setRuntime("all");
+                    onQueryChange("");
+                    onModelTypeChange(null);
+                    onRuntimeChange(null);
                   }}
                 >
                   Clear filters
@@ -173,7 +179,7 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
         </div>
       ) : (
         <MasterList<Provider>
-          items={filtered}
+          items={providers}
           getKey={(p) => p.id}
           selectedKey={selectedId}
           onSelect={onSelect}
@@ -213,6 +219,15 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
           }}
         />
       )}
+      <Pagination
+        total={total}
+        limit={limit}
+        offset={offset}
+        onOffsetChange={onOffsetChange}
+        onLimitChange={onLimitChange}
+        itemLabel="provider"
+        loading={loading}
+      />
     </div>
   );
 };

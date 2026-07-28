@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { VariableGroup, fetchVariableGroups } from "../api/variableGroups";
+import { VariableGroup, fetchAllVariableGroups } from "../api/variableGroups";
 
 /**
  * The saved variable-group library.
@@ -20,7 +20,7 @@ export function useVariableGroups(enabled = true) {
     if (!enabled) return;
     let active = true;
     setLoading(true);
-    fetchVariableGroups()
+    fetchAllVariableGroups()
       .then((data) => {
         if (!active) return;
         setGroups(data);

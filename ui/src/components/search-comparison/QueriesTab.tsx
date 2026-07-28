@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Library, Trash2, X } from "lucide-react";
 import {
   SearchQuery,
   createSearchQuery,
   deleteSearchQuery,
+  fetchSearchQueries,
   updateSearchQuery,
 } from "../../api/evaluation";
+import { PageQuery } from "../../api/pagination";
+import { usePagedResource } from "../../hooks/usePagedResource";
 import { templateArity } from "../../utils/helpers";
 import {
   Badge,
@@ -16,10 +19,13 @@ import {
   ErrorBanner,
   Field,
   IconButton,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
   TextInput,
+  Toolbar,
   Textarea,
 } from "../ui";
 import type { Column } from "../ui";
@@ -31,12 +37,9 @@ function formatDateTime(dt: string | null | undefined): string {
 }
 
 interface QueriesTabProps {
-  queries: SearchQuery[];
-  loading: boolean;
-  error: string | null;
-  // Refresh the page-owned query list after a create/edit/delete.
+  // Refresh the page-owned query *picker* after a create/edit/delete. The
+  // table's own rows are reloaded from the server by this component.
   onChanged: () => void;
-  onRetry: () => void;
 }
 
 /**
@@ -48,13 +51,40 @@ interface QueriesTabProps {
  * candidate inputs — a text area plus an optional label — so entering a query
  * feels identical wherever it happens.
  */
-const QueriesTab: React.FC<QueriesTabProps> = ({
-  queries,
-  loading,
-  error,
-  onChanged,
-  onRetry,
-}) => {
+const QueriesTab: React.FC<QueriesTabProps> = ({ onChanged }) => {
+  const fetchPage = useCallback(
+    (query: PageQuery, signal: AbortSignal) =>
+      fetchSearchQueries(query, true, signal),
+    [],
+  );
+
+  const {
+    items: queries,
+    total,
+    loading,
+    error,
+    query: filter,
+    setQuery: setFilter,
+    sort,
+    dir,
+    toggleSort,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+    reload,
+  } = usePagedResource<SearchQuery>({
+    fetchPage,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load saved queries",
+  });
+
+  // A create/edit/delete changes both this table and the page's picker.
+  const refresh = useCallback(() => {
+    reload();
+    onChanged();
+  }, [reload, onChanged]);
+
   const [text, setText] = useState("");
   const [label, setLabel] = useState("");
   // The query currently being edited (its row values populate the form), or
@@ -98,7 +128,7 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
         await createSearchQuery(trimmed, cleanLabel);
       }
       resetForm();
-      onChanged();
+      refresh();
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Failed to save query",
@@ -117,7 +147,7 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
       // Drop the form back to create mode if the query it was editing is gone.
       if (editing?.id === pendingDelete.id) resetForm();
       setPendingDelete(null);
-      onChanged();
+      refresh();
     } catch (err) {
       setDeleteError(
         err instanceof Error ? err.message : "Failed to delete query",
@@ -132,7 +162,7 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
       key: "label",
       header: "Label",
       width: "14rem",
-      sortValue: (q) => q.label ?? "",
+      sortKey: "label",
       render: (q) =>
         q.label ? (
           <span className="block truncate font-medium text-ink" title={q.label}>
@@ -145,7 +175,7 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
     {
       key: "text",
       header: "Query",
-      sortValue: (q) => q.text,
+      sortKey: "text",
       render: (q) => {
         const arity = templateArity(q.text);
         return (
@@ -172,7 +202,7 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
       header: "Created",
       align: "right",
       secondary: true,
-      sortValue: (q) => q.createdAt,
+      sortKey: "createdAt",
       render: (q) => (
         <span className="whitespace-nowrap">{formatDateTime(q.createdAt)}</span>
       ),
@@ -275,11 +305,19 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
         <PanelHeader
           title="Saved queries"
           description={
-            queries.length > 0
-              ? `${queries.length} saved quer${queries.length === 1 ? "y" : "ies"}`
+            total > 0
+              ? `${total} saved quer${total === 1 ? "y" : "ies"}`
               : undefined
           }
         />
+        <Toolbar>
+          <SearchInput
+            value={filter}
+            onValueChange={setFilter}
+            placeholder="Filter by query text or label…"
+            className="min-w-64 flex-1"
+          />
+        </Toolbar>
         <PanelBody padding="none">
           <DataTable
             columns={columns}
@@ -287,16 +325,34 @@ const QueriesTab: React.FC<QueriesTabProps> = ({
             getRowKey={(q) => q.id}
             loading={loading}
             error={error}
-            onRetry={onRetry}
+            onRetry={reload}
             onRowClick={beginEdit}
             selectedKey={editing?.id ?? null}
-            initialSortKey="created"
-            initialSortDir="desc"
+            sortKey={sort}
+            sortDir={dir}
+            onSortChange={toggleSort}
             empty={
               <EmptyState
                 icon={<Library size={18} />}
-                title="No saved queries yet"
-                description="Add a query above to start building a reusable library."
+                title={
+                  filter.trim() ? "No matching queries" : "No saved queries yet"
+                }
+                description={
+                  filter.trim()
+                    ? "Try a different filter."
+                    : "Add a query above to start building a reusable library."
+                }
+              />
+            }
+            footer={
+              <Pagination
+                total={total}
+                limit={limit}
+                offset={offset}
+                onOffsetChange={setOffset}
+                onLimitChange={setLimit}
+                itemLabel="query"
+                loading={loading}
               />
             }
           />

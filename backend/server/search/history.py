@@ -27,14 +27,21 @@ from __future__ import annotations
 
 import uuid
 
+from backend.server.common import Page, PageParams
 from backend.server.search.schemas import SearchDetailOut, SearchSummaryOut
 from backend.shared.models import PipelineRun, Search, SearchQuery, VariableGroup
 from backend.shared.storage.sql.sql_store import SqlStore
 
 
-def list_searches(store: SqlStore, limit: int = 100) -> list[SearchSummaryOut]:
-    """Return persisted executions, newest first, with run/query info joined in."""
-    searches = store.searches.list_recent(limit=limit)
+def list_searches(store: SqlStore, params: PageParams) -> Page[SearchSummaryOut]:
+    """One page of persisted executions, with run/query info joined in."""
+    searches, total = store.searches.page(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+    )
     runs: dict[uuid.UUID, PipelineRun | None] = {}
 
     # Only the *label* is joined from the live query (it is presentational and
@@ -61,7 +68,7 @@ def list_searches(store: SqlStore, limit: int = 100) -> list[SearchSummaryOut]:
                 ),
             )
         )
-    return summaries
+    return Page.of(summaries, total, params)
 
 
 def get_search(store: SqlStore, search_id: uuid.UUID) -> SearchDetailOut | None:

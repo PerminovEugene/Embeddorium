@@ -8,6 +8,10 @@ interface DatasetListProps {
   selectedId: string | null;
   onSelect: (dataset: Dataset) => void;
   loading?: boolean;
+  empty?: React.ReactNode;
+  // Search box and pagination for the server-paged registry.
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
 }
 
 // Dataset-specific binding of the shared MasterList.
@@ -16,6 +20,9 @@ const DatasetList: React.FC<DatasetListProps> = ({
   selectedId,
   onSelect,
   loading,
+  empty = "No datasets yet.",
+  header,
+  footer,
 }) => (
   <MasterList<Dataset>
     items={datasets}
@@ -23,7 +30,9 @@ const DatasetList: React.FC<DatasetListProps> = ({
     selectedKey={selectedId}
     onSelect={onSelect}
     loading={loading}
-    empty="No datasets yet."
+    empty={empty}
+    header={header}
+    footer={footer}
     className="min-h-0 flex-1"
     renderItem={(d, { selected }) => (
       <MasterListItem

@@ -10,6 +10,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from backend.server.common import Page, PageParams, page_params
 from backend.server.dependencies import get_sql_store
 from backend.server.variable_groups.schemas import (
     VariableGroupIn,
@@ -22,14 +23,30 @@ from backend.shared.storage.sql.sql_store import SqlStore
 router = APIRouter(tags=["variable-groups"])
 
 
+_group_page = page_params(
+    sortable=("name", "createdAt", "updatedAt"),
+    default_sort="createdAt",
+)
+
+
 @router.get(
     "/variable-groups",
-    response_model=list[VariableGroupOut],
+    response_model=Page[VariableGroupOut],
     response_model_by_alias=True,
 )
-async def list_variable_groups(store: SqlStore = Depends(get_sql_store)):
-    """List saved variable groups, newest first."""
-    return [group_to_out(g) for g in store.variable_groups.list_recent()]
+async def list_variable_groups(
+    params: PageParams = Depends(_group_page),
+    store: SqlStore = Depends(get_sql_store),
+) -> Page[VariableGroupOut]:
+    """One page of saved variable groups, newest first by default."""
+    groups, total = store.variable_groups.page(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+    )
+    return Page.of([group_to_out(g) for g in groups], total, params)
 
 
 @router.post(

@@ -12,6 +12,15 @@ from backend.shared.storage.sql.model_to_dto import _to_search_query
 from backend.shared.storage.sql.models.evaluation import EvaluationCaseORM
 from backend.shared.storage.sql.models.search import SearchORM
 from backend.shared.storage.sql.models.search_query import SearchQueryORM
+from backend.shared.storage.sql.repositories.paging import simple_page
+
+# API sort keys for the search-query library, mapped to columns.
+_SORT_COLUMNS = {
+    "text": SearchQueryORM.text,
+    "label": SearchQueryORM.label,
+    "createdAt": SearchQueryORM.created_at,
+    "updatedAt": SearchQueryORM.updated_at,
+}
 
 
 class SearchQueryRepository:
@@ -61,6 +70,36 @@ class SearchQueryRepository:
                 stmt = stmt.where(SearchQueryORM.is_saved.is_(True))
             stmt = stmt.order_by(SearchQueryORM.created_at.desc()).limit(limit)
             return [_to_search_query(orm) for orm in session.scalars(stmt).all()]
+
+    def page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+        saved_only: bool = False,
+    ) -> tuple[List[SearchQuery], int]:
+        """One filtered, ordered page of search queries with its matched total.
+
+        ``saved_only`` narrows the set *before* the count, so the total reports
+        reusable queries rather than the far larger history of ad-hoc launches.
+        """
+        return simple_page(
+            self.engine,
+            SearchQueryORM,
+            to_domain=_to_search_query,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_SORT_COLUMNS,
+            tiebreaker=SearchQueryORM.created_at,
+            search_columns=(SearchQueryORM.text, SearchQueryORM.label),
+            where=SearchQueryORM.is_saved.is_(True) if saved_only else None,
+        )
 
     def find_saved_by_text(self, text: str) -> Optional[SearchQuery]:
         """An existing *saved* query with exactly this text, if any.

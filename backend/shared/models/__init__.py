@@ -1,6 +1,11 @@
 from backend.shared.models.document import Document
 from backend.shared.models.document_chunk import DocumentChunk
-from backend.shared.models.crawl_target import CrawlTarget, CrawlTargetStatus
+from backend.shared.models.crawl_target import (
+    CrawlTarget,
+    CrawlTargetStatus,
+    PreparationOutcome,
+    preparation_outcome,
+)
 from backend.shared.models.dataset import (
     CorpusPurgeCounts,
     Dataset,
@@ -73,6 +78,8 @@ __all__ = [
     "DocumentChunk",
     "CrawlTarget",
     "CrawlTargetStatus",
+    "PreparationOutcome",
+    "preparation_outcome",
     "CorpusPurgeCounts",
     "Dataset",
     "WebDataset",

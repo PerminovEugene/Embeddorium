@@ -3,11 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import {
   createIngestionPipelines,
   deleteIngestionPipeline,
-  fetchIngestionPipelines,
+  fetchIngestionPipelinePage,
   launchIngestionPipeline,
 } from "../api/ingestionPipelines";
-import { fetchProviders } from "../api/providers";
-import { fetchDatasets } from "../api/datasets";
+import { PageQuery } from "../api/pagination";
+import { usePagedResource } from "../hooks/usePagedResource";
+import { fetchAllProviders } from "../api/providers";
+import { fetchAllDatasets } from "../api/datasets";
 import { fetchActorConfigs } from "../api/actorConfigs";
 import IngestionPipelineList from "../components/ingestion-pipelines/IngestionPipelineList";
 import IngestionPipelineForm from "../components/ingestion-pipelines/IngestionPipelineForm";
@@ -27,9 +29,11 @@ import {
   ConfirmDialog,
   ErrorBanner,
   Page,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
   Tabs,
 } from "../components/ui";
 
@@ -40,11 +44,9 @@ interface IngestionPipelinesTabProps {
 const IngestionPipelinesTab = ({
   onCountChange,
 }: IngestionPipelinesTabProps) => {
-  const [pipelines, setPipelines] = useState<IngestionPipeline[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [actorConfigs, setActorConfigs] = useState<ActorConfigMap>({});
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   // Id of the pipeline whose launch/delete request is in flight, if any.
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -56,28 +58,57 @@ const IngestionPipelinesTab = ({
     null,
   );
 
+  // The list is filtered, sorted and paged on the server, like every other
+  // registry in the app — a launched run is never deleted automatically, so
+  // this table only grows.
+  const fetchPage = useCallback(
+    (query: PageQuery, signal: AbortSignal) =>
+      fetchIngestionPipelinePage(query, signal),
+    [],
+  );
+
+  const {
+    items: pipelines,
+    setItems: setPipelines,
+    total,
+    loading,
+    error: loadError,
+    query,
+    setQuery,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+    reload,
+  } = usePagedResource<IngestionPipeline>({
+    fetchPage,
+    pageSize: 25,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load ingestion pipelines",
+  });
+
   const selectedPipeline = useMemo(
     () => pipelines.find((p) => p.id === selectedId) ?? null,
     [pipelines, selectedId],
   );
 
   useEffect(() => {
-    if (!loading) onCountChange(pipelines.length);
-  }, [loading, onCountChange, pipelines.length]);
+    if (!loading) onCountChange(total);
+  }, [loading, onCountChange, total]);
 
   const handleCreateNew = () => setSelectedId(null);
 
+  // Providers/datasets/actor configs feed the form's selectors, and each one
+  // is needed in full rather than a page at a time. A failure here is
+  // non-fatal: the rest of the page still works without that selector.
   useEffect(() => {
     let active = true;
-    // Pipelines own the page; providers/datasets feed the form's selectors.
-    // A failure loading the latter shouldn't blank the whole page.
     Promise.all([
-      fetchIngestionPipelines(),
-      fetchProviders().catch((err) => {
+      fetchAllProviders().catch((err) => {
         console.error("Failed to load providers:", err);
         return [] as Provider[];
       }),
-      fetchDatasets().catch((err) => {
+      fetchAllDatasets().catch((err) => {
         console.error("Failed to load datasets:", err);
         return [] as Dataset[];
       }),
@@ -85,21 +116,12 @@ const IngestionPipelinesTab = ({
         console.error("Failed to load actor configs:", err);
         return {} as ActorConfigMap;
       }),
-    ])
-      .then(([pipelineData, providerData, datasetData, actorConfigData]) => {
-        if (!active) return;
-        setPipelines(pipelineData);
-        setProviders(providerData);
-        setDatasets(datasetData);
-        setActorConfigs(actorConfigData);
-      })
-      .catch((err) => {
-        console.error("Failed to load ingestion pipelines:", err);
-        if (active) setError("Failed to load ingestion pipelines");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    ]).then(([providerData, datasetData, actorConfigData]) => {
+      if (!active) return;
+      setProviders(providerData);
+      setDatasets(datasetData);
+      setActorConfigs(actorConfigData);
+    });
     return () => {
       active = false;
     };
@@ -109,10 +131,11 @@ const IngestionPipelinesTab = ({
     setSubmitting(true);
     setError(null);
     try {
-      // Creating fans out into one run per selected dataset; refetch to pick up
-      // the server-assigned ids/status for all of them.
+      // Creating fans out into one run per selected dataset. Refetch rather
+      // than prepending: where the new rows land depends on the active filter,
+      // sort and page.
       await createIngestionPipelines(values);
-      setPipelines(await fetchIngestionPipelines());
+      reload();
     } catch (err) {
       console.error("Failed to create ingestion pipeline:", err);
       setError(
@@ -152,6 +175,9 @@ const IngestionPipelinesTab = ({
       setPipelines((prev) => prev.filter((p) => p.id !== pipeline.id));
       // Drop the selection if we just removed the pipeline being viewed.
       setSelectedId((prev) => (prev === pipeline.id ? null : prev));
+      // The row is gone from the page immediately, but `total` and the rest of
+      // the page only come from the server.
+      reload();
     } catch (err) {
       console.error("Failed to delete pipeline:", err);
       setError("Failed to delete pipeline");
@@ -163,8 +189,14 @@ const IngestionPipelinesTab = ({
   return (
     <>
       <div className="flex h-full min-h-0 flex-col gap-3">
-        {error && (
-          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        {/* A failed mutation and a failed page load are both surfaced here; the
+            load error clears itself on the next successful fetch, so only the
+            mutation error gets a dismiss button. */}
+        {(error || loadError) && (
+          <ErrorBanner
+            message={error ?? loadError ?? ""}
+            onDismiss={error ? () => setError(null) : undefined}
+          />
         )}
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_1fr] xl:grid-cols-[22rem_1fr]">
@@ -173,7 +205,9 @@ const IngestionPipelinesTab = ({
           <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
             <PanelHeader
               title="Pipelines"
-              description={`${pipelines.length} configured`}
+              description={
+                query.trim() ? `${total} matching` : `${total} configured`
+              }
               actions={
                 <Button
                   size="sm"
@@ -196,7 +230,33 @@ const IngestionPipelinesTab = ({
                 onLaunch={handleLaunch}
                 onDelete={setPendingDelete}
                 busyId={busyId}
-                loading={loading}
+                loading={loading && pipelines.length === 0}
+                empty={
+                  query.trim()
+                    ? "No pipelines match this search."
+                    : "No pipelines yet."
+                }
+                header={
+                  <div className="border-b border-line p-2">
+                    <SearchInput
+                      value={query}
+                      onValueChange={setQuery}
+                      placeholder="Filter by name, status or dataset…"
+                      aria-label="Filter pipelines"
+                    />
+                  </div>
+                }
+                footer={
+                  <Pagination
+                    total={total}
+                    limit={limit}
+                    offset={offset}
+                    onOffsetChange={setOffset}
+                    onLimitChange={setLimit}
+                    itemLabel="pipeline"
+                    loading={loading}
+                  />
+                }
               />
             </PanelBody>
           </Panel>

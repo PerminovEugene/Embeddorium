@@ -15,6 +15,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Optional
 
+from backend.server.common import PageParams
 from backend.server.evaluation.corpus import (
     check_judgments,
     compute_corpus_fingerprint,
@@ -97,12 +98,19 @@ def hydrate_set(store: SqlStore, evaluation_set: EvaluationSet) -> EvaluationSet
     return evaluation_set
 
 
-def list_sets(
-    store: SqlStore, *, dataset_id: uuid.UUID | None = None
-) -> list[EvaluationSet]:
-    return [
-        hydrate_set(store, s) for s in store.evaluation.list_sets(dataset_id=dataset_id)
-    ]
+def page_sets(
+    store: SqlStore, params: PageParams, *, dataset_id: uuid.UUID | None = None
+) -> tuple[list[EvaluationSet], int]:
+    """One page of evaluation sets, each hydrated with its cases and judgments."""
+    sets, total = store.evaluation.page_sets(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+        dataset_id=dataset_id,
+    )
+    return [hydrate_set(store, s) for s in sets], total
 
 
 def get_set(store: SqlStore, set_id: uuid.UUID) -> EvaluationSet:

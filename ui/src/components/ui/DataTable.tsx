@@ -8,10 +8,17 @@ export interface Column<T> {
   header: React.ReactNode;
   render: (row: T) => React.ReactNode;
   /**
-   * Makes the column sortable. Return the comparable value for a row, or null
-   * when the row has no value (nulls always sort last, either direction).
+   * Makes the column sortable *locally*. Return the comparable value for a row,
+   * or null when the row has no value (nulls always sort last, either
+   * direction). Ignored when the table sorts on the server — see `sortKey`.
    */
   sortValue?: (row: T) => string | number | null | undefined;
+  /**
+   * The API sort key for this column, for server-sorted tables. A column
+   * without one is not sortable in that mode: only keys the endpoint declares
+   * can be ordered by, and the server rejects anything else.
+   */
+  sortKey?: string;
   // Any CSS width, e.g. "8rem" or "1fr". Omit to size to content.
   width?: string;
   align?: "left" | "right";
@@ -38,9 +45,21 @@ interface DataTableProps<T> {
    */
   onSelectedKeysChange?: (next: Set<string>) => void;
   selectedKeys?: Set<string>;
-  // Column key to sort by on first render.
+  // Column key to sort by on first render. Local-sort mode only.
   initialSortKey?: string;
   initialSortDir?: "asc" | "desc";
+  /**
+   * Switches the table to server-sorted mode: rows are rendered in the order
+   * given, and clicking a header calls `onSortChange` with the column's
+   * `sortKey` instead of reordering locally. Sorting one page in the browser
+   * would only reorder the rows already fetched, which reads as a sort of the
+   * whole table but is not one.
+   */
+  sortKey?: string | null;
+  sortDir?: "asc" | "desc";
+  onSortChange?: (sortKey: string) => void;
+  // Rendered below the rows. Pass a <Pagination /> for a server-paged table.
+  footer?: React.ReactNode;
   className?: string;
 }
 
@@ -103,10 +122,24 @@ export function DataTable<T>({
   selectedKeys,
   initialSortKey,
   initialSortDir = "asc",
+  sortKey,
+  sortDir = "asc",
+  onSortChange,
+  footer,
   className,
 }: DataTableProps<T>) {
-  const [sort, setSort] = React.useState<SortState>(
+  const [localSort, setLocalSort] = React.useState<SortState>(
     initialSortKey ? { key: initialSortKey, dir: initialSortDir } : null
+  );
+
+  // Presence of the callback is what selects server-sorted mode.
+  const serverSorted = Boolean(onSortChange);
+  // Memoised so the object identity is stable across renders — the sort memo
+  // below depends on it and would otherwise recompute on every render.
+  const sort = React.useMemo<SortState>(
+    () =>
+      serverSorted ? (sortKey ? { key: sortKey, dir: sortDir } : null) : localSort,
+    [serverSorted, sortKey, sortDir, localSort],
   );
 
   const selectable = Boolean(onSelectedKeysChange);
@@ -115,7 +148,9 @@ export function DataTable<T>({
   const anchorRef = React.useRef<string | null>(null);
 
   const sorted = React.useMemo(() => {
-    if (!sort) return rows;
+    // Server-sorted tables render exactly what they were given: the order is
+    // already the answer to the query.
+    if (serverSorted || !sort) return rows;
     const column = columns.find((c) => c.key === sort.key);
     if (!column?.sortValue) return rows;
     const factor = sort.dir === "asc" ? 1 : -1;
@@ -134,14 +169,25 @@ export function DataTable<T>({
         numeric: true,
       }) * factor;
     });
-  }, [rows, sort, columns]);
+  }, [rows, sort, columns, serverSorted]);
 
-  const toggleSort = (key: string) =>
-    setSort((current) =>
-      current?.key === key
-        ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
-        : { key, dir: "asc" }
+  // In server-sorted mode a column is identified by the API key the endpoint
+  // accepts; locally it is identified by its own column key.
+  const sortIdOf = (col: Column<T>) => (serverSorted ? col.sortKey : col.key);
+
+  const toggleSort = (col: Column<T>) => {
+    const id = sortIdOf(col);
+    if (!id) return;
+    if (serverSorted) {
+      onSortChange?.(id);
+      return;
+    }
+    setLocalSort((current) =>
+      current?.key === id
+        ? { key: id, dir: current.dir === "asc" ? "desc" : "asc" }
+        : { key: id, dir: "asc" }
     );
+  };
 
   // Select-all reflects the currently visible (sorted) rows, so filtering the
   // list never leaves the header checkbox claiming rows that are off-screen.
@@ -192,7 +238,10 @@ export function DataTable<T>({
   const fallback = body();
 
   return (
-    <div className={cx("min-w-0 overflow-x-auto", className)}>
+    // The footer sits outside the scroll container so a wide table scrolls
+    // under fixed pagination controls rather than carrying them off-screen.
+    <div className={cx("flex min-w-0 flex-col", className)}>
+      <div className="min-w-0 overflow-x-auto">
       <table className="w-full border-collapse text-[12px]">
         <thead>
           <tr className="border-b border-line">
@@ -211,8 +260,11 @@ export function DataTable<T>({
               </th>
             )}
             {columns.map((col) => {
-              const sortable = Boolean(col.sortValue);
-              const active = sort?.key === col.key;
+              const sortId = sortIdOf(col);
+              const sortable = serverSorted
+                ? Boolean(col.sortKey)
+                : Boolean(col.sortValue);
+              const active = Boolean(sortId) && sort?.key === sortId;
               return (
                 <th
                   key={col.key}
@@ -237,7 +289,7 @@ export function DataTable<T>({
                   {sortable ? (
                     <button
                       type="button"
-                      onClick={() => toggleSort(col.key)}
+                      onClick={() => toggleSort(col)}
                       className={cx(
                         "inline-flex cursor-pointer items-center gap-1 transition-colors duration-150",
                         "hover:text-ink",
@@ -338,7 +390,9 @@ export function DataTable<T>({
           </tbody>
         )}
       </table>
-      {fallback}
+        {fallback}
+      </div>
+      {footer}
     </div>
   );
 }

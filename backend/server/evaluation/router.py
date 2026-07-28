@@ -17,6 +17,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from qdrant_client import QdrantClient
 
+from backend.server.common import Page, PageParams, page_params
 from backend.server.dependencies import get_qdrant_client, get_sql_store
 from backend.server.evaluation import service
 from backend.server.evaluation.matching import MatchMode, MatchPolicy
@@ -59,9 +60,15 @@ def _handle(exc: service.EvaluationError) -> HTTPException:
 # --------------------------------------------------------------------------- #
 
 
+_query_page = page_params(
+    sortable=("text", "label", "createdAt", "updatedAt"),
+    default_sort="createdAt",
+)
+
+
 @router.get(
     "/search-queries",
-    response_model=list[SearchQueryOut],
+    response_model=Page[SearchQueryOut],
     response_model_by_alias=True,
 )
 async def list_search_queries(
@@ -72,11 +79,18 @@ async def list_search_queries(
             "Default true: the ad-hoc rows written by every past search launch are history, not a reusable library."
         ),
     ),
+    params: PageParams = Depends(_query_page),
     store: SqlStore = Depends(get_sql_store),
-):
-    return [
-        query_to_out(q) for q in store.search_queries.list_recent(saved_only=saved_only)
-    ]
+) -> Page[SearchQueryOut]:
+    queries, total = store.search_queries.page(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+        saved_only=saved_only,
+    )
+    return Page.of([query_to_out(q) for q in queries], total, params)
 
 
 @router.post(
@@ -154,16 +168,24 @@ async def delete_search_query(
 # --------------------------------------------------------------------------- #
 
 
+_set_page = page_params(
+    sortable=("name", "createdAt", "updatedAt"),
+    default_sort="createdAt",
+)
+
+
 @router.get(
     "/evaluation-sets",
-    response_model=list[EvaluationSetOut],
+    response_model=Page[EvaluationSetOut],
     response_model_by_alias=True,
 )
 async def list_evaluation_sets(
     dataset_id: uuid.UUID | None = Query(None, alias="datasetId"),
+    params: PageParams = Depends(_set_page),
     store: SqlStore = Depends(get_sql_store),
-):
-    return [set_to_out(s) for s in service.list_sets(store, dataset_id=dataset_id)]
+) -> Page[EvaluationSetOut]:
+    sets, total = service.page_sets(store, params, dataset_id=dataset_id)
+    return Page.of([set_to_out(s) for s in sets], total, params)
 
 
 @router.post(
@@ -494,19 +516,32 @@ async def create_evaluation_run(
     return run_to_out(run)
 
 
+_run_page = page_params(
+    sortable=("status", "createdAt", "startedAt", "completedAt"),
+    default_sort="createdAt",
+)
+
+
 @router.get(
     "/evaluation-sets/{set_id}/runs",
-    response_model=list[RunOut],
+    response_model=Page[RunOut],
     response_model_by_alias=True,
 )
 async def list_evaluation_runs(
-    set_id: uuid.UUID, store: SqlStore = Depends(get_sql_store)
-):
+    set_id: uuid.UUID,
+    params: PageParams = Depends(_run_page),
+    store: SqlStore = Depends(get_sql_store),
+) -> Page[RunOut]:
     """Run summaries for a set (without per-query results, which are large)."""
-    return [
-        run_to_out(r, include_results=False)
-        for r in store.evaluation.list_runs(set_id=set_id)
-    ]
+    runs, total = store.evaluation.page_runs(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+        set_id=set_id,
+    )
+    return Page.of([run_to_out(r, include_results=False) for r in runs], total, params)
 
 
 @router.get(

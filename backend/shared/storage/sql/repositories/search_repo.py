@@ -10,6 +10,13 @@ from sqlalchemy.orm import Session
 from backend.shared.models import Search
 from backend.shared.storage.sql.model_to_dto import _to_search
 from backend.shared.storage.sql.models.search import SearchORM
+from backend.shared.storage.sql.repositories.paging import simple_page
+
+# API sort keys for search history, mapped to columns.
+_SORT_COLUMNS = {
+    "text": SearchORM.rendered_text,
+    "createdAt": SearchORM.created_at,
+}
 
 
 class SearchRepository:
@@ -48,6 +55,30 @@ class SearchRepository:
         with Session(self.engine) as session:
             stmt = select(SearchORM).order_by(SearchORM.created_at.desc()).limit(limit)
             return [_to_search(orm) for orm in session.scalars(stmt).all()]
+
+    def page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+    ) -> tuple[List[Search], int]:
+        """One filtered, ordered page of search history with its matched total."""
+        return simple_page(
+            self.engine,
+            SearchORM,
+            to_domain=_to_search,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_SORT_COLUMNS,
+            tiebreaker=SearchORM.created_at,
+            search_columns=(SearchORM.rendered_text,),
+        )
 
     def delete(self, search_id: uuid.UUID) -> bool:
         """Delete the search with *search_id*. Returns ``True`` if a row was

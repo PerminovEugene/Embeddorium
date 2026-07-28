@@ -66,7 +66,7 @@ const SearchPage = () => {
   // Owned here rather than inside the search form: the Variables tab curates
   // the same library the form picks from, and both are mounted at once.
   const variableGroups = useVariableGroups();
-  const selection = useSearchSelection(savedSearches.summaries);
+  const selection = useSearchSelection(savedSearches.byId);
   const [view, setView] = useState<ComparisonView>("chunks");
 
   // Every URL update goes through the functional form, so two updates fired in
@@ -142,7 +142,7 @@ const SearchPage = () => {
               {
                 id: "history",
                 label: "History",
-                count: savedSearches.summaries.length || undefined,
+                count: savedSearches.total || undefined,
               },
               {
                 id: "queries",
@@ -205,27 +205,25 @@ const SearchPage = () => {
             onRetry={savedSearches.reload}
             onCompare={compareFromHistory}
             onInspect={inspectFromHistory}
+            total={savedSearches.total}
+            query={savedSearches.query}
+            onQueryChange={savedSearches.setQuery}
+            sortKey={savedSearches.sort}
+            sortDir={savedSearches.dir}
+            onSortChange={savedSearches.toggleSort}
+            limit={savedSearches.limit}
+            onLimitChange={savedSearches.setLimit}
+            offset={savedSearches.offset}
+            onOffsetChange={savedSearches.setOffset}
           />
         )}
 
         {active === "queries" && (
-          <QueriesTab
-            queries={savedQueries.queries}
-            loading={savedQueries.loading}
-            error={savedQueries.error}
-            onChanged={savedQueries.reload}
-            onRetry={savedQueries.reload}
-          />
+          <QueriesTab onChanged={savedQueries.reload} />
         )}
 
         {active === "variables" && (
-          <VariablesTab
-            groups={variableGroups.groups}
-            loading={variableGroups.loading}
-            error={variableGroups.error}
-            onChanged={variableGroups.reload}
-            onRetry={variableGroups.reload}
-          />
+          <VariablesTab onChanged={variableGroups.reload} />
         )}
       </Page>
     </VariableGroupLibraryProvider>

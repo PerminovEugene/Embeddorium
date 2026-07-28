@@ -12,6 +12,8 @@ import {
   fetchStaleness,
   startRun,
 } from "../api/evaluation";
+import { PageQuery } from "../api/pagination";
+import { usePagedResource } from "./usePagedResource";
 
 export interface RunFormValues {
   searchMethod: string;
@@ -24,25 +26,38 @@ export function useEvaluationRuns(setId: string) {
   const [evaluationSet, setEvaluationSet] = useState<EvaluationSet | null>(null);
   const [staleness, setStaleness] = useState<StalenessReport | null>(null);
   const [pipelines, setPipelines] = useState<CompatiblePipeline[]>([]);
-  const [runs, setRuns] = useState<EvaluationRun[]>([]);
   const [openRun, setOpenRun] = useState<EvaluationRun | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The run list is paged on the server; the set, its staleness and the
+  // compatible pipelines are single records that load alongside it.
+  const fetchPage = useCallback(
+    (query: PageQuery, signal: AbortSignal) => fetchRuns(setId, query, signal),
+    [setId],
+  );
+
+  const runsPage = usePagedResource<EvaluationRun>({
+    fetchPage,
+    pageSize: 25,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load runs",
+  });
+
+  const { reload: reloadRuns } = runsPage;
+
   const load = useCallback(async () => {
-    const [loadedSet, loadedStaleness, loadedPipelines, loadedRuns] =
-      await Promise.all([
-        fetchEvaluationSet(setId),
-        fetchStaleness(setId),
-        fetchCompatiblePipelines(setId),
-        fetchRuns(setId),
-      ]);
+    const [loadedSet, loadedStaleness, loadedPipelines] = await Promise.all([
+      fetchEvaluationSet(setId),
+      fetchStaleness(setId),
+      fetchCompatiblePipelines(setId),
+    ]);
     setEvaluationSet(loadedSet);
     setStaleness(loadedStaleness);
     setPipelines(loadedPipelines);
-    setRuns(loadedRuns);
-  }, [setId]);
+    reloadRuns();
+  }, [setId, reloadRuns]);
 
   useEffect(() => {
     let active = true;
@@ -115,10 +130,21 @@ export function useEvaluationRuns(setId: string) {
     evaluationSet,
     staleness,
     pipelines,
-    runs,
+    runs: runsPage.items,
+    runsTotal: runsPage.total,
+    runsLoading: runsPage.loading,
+    runsQuery: runsPage.query,
+    setRunsQuery: runsPage.setQuery,
+    runsSort: runsPage.sort,
+    runsDir: runsPage.dir,
+    toggleRunsSort: runsPage.toggleSort,
+    runsLimit: runsPage.limit,
+    setRunsLimit: runsPage.setLimit,
+    runsOffset: runsPage.offset,
+    setRunsOffset: runsPage.setOffset,
     openRun,
     busy,
-    error,
+    error: error ?? runsPage.error,
     launch,
     open,
     remove,

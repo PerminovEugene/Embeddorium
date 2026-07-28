@@ -40,6 +40,8 @@ export {
 } from "./states";
 export { DataTable } from "./DataTable";
 export type { Column } from "./DataTable";
+export { Pagination } from "./Pagination";
+export type { PaginationProps } from "./Pagination";
 export { Tabs } from "./Tabs";
 export type { TabItem } from "./Tabs";
 export { MetricCard, MetricGrid } from "./MetricCard";

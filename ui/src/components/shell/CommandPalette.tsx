@@ -1,8 +1,8 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { CornerDownLeft, Search } from "lucide-react";
-import { fetchDatasets } from "../../api/datasets";
-import { fetchProviders } from "../../api/providers";
+import { fetchAllDatasets } from "../../api/datasets";
+import { fetchAllProviders } from "../../api/providers";
 import { fetchIngestionPipelines } from "../../api/ingestionPipelines";
 import { NAV_ITEMS } from "./navigation";
 import { cx } from "../ui";
@@ -61,8 +61,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     let active = true;
     setLoaded(true);
     void Promise.allSettled([
-      fetchDatasets(),
-      fetchProviders(),
+      fetchAllDatasets(),
+      fetchAllProviders(),
       fetchIngestionPipelines(),
     ]).then(([datasets, providers, pipelines]) => {
       if (!active) return;

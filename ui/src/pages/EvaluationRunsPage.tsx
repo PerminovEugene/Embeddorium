@@ -3,7 +3,13 @@ import { Link, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { RunFormValues, useEvaluationRuns } from "../hooks/useEvaluationRuns";
 import Card from "../components/common/Card";
-import { Button, ConfirmDialog, ErrorBanner, Page } from "../components/ui";
+import {
+  Button,
+  ConfirmDialog,
+  ErrorBanner,
+  Page,
+  Pagination,
+} from "../components/ui";
 import CorpusStateBadge from "../components/evaluation/CorpusStateBadge";
 import RunResultsView from "../components/evaluation/RunResultsView";
 
@@ -15,6 +21,12 @@ const EvaluationRunsPage = () => {
     staleness,
     pipelines,
     runs,
+    runsTotal,
+    runsLoading,
+    runsLimit,
+    setRunsLimit,
+    runsOffset,
+    setRunsOffset,
     openRun,
     busy,
     error,
@@ -193,7 +205,9 @@ const EvaluationRunsPage = () => {
 
         <div className="flex min-w-0 flex-col gap-6">
           <Card title="Previous runs" padding="tight">
-            {runs.length === 0 ? (
+            {runsLoading && runs.length === 0 ? (
+              <p className="p-4 text-sm text-ink-muted">Loading runs…</p>
+            ) : runs.length === 0 ? (
               <p className="p-4 text-sm text-ink-muted">No runs yet.</p>
             ) : (
               <ul className="divide-y divide-line/15">
@@ -237,6 +251,15 @@ const EvaluationRunsPage = () => {
                 ))}
               </ul>
             )}
+            <Pagination
+              total={runsTotal}
+              limit={runsLimit}
+              offset={runsOffset}
+              onOffsetChange={setRunsOffset}
+              onLimitChange={setRunsLimit}
+              itemLabel="run"
+              loading={runsLoading}
+            />
           </Card>
 
           {openRun && <RunResultsView run={openRun} />}

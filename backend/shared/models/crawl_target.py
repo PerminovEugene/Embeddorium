@@ -54,6 +54,48 @@ TERMINAL_OR_ACTIVE_STATUSES = frozenset(
     if s not in (CrawlTargetStatus.FAILED_TRANSIENT, CrawlTargetStatus.FAILED)
 )
 
+# Reason recorded on a target the relevance filter rejected. It is the one skip
+# that is a normal, expected result rather than a problem, which is why the
+# preparation outcome below separates it from the other skips.
+SKIP_REASON_NOT_RELEVANT = "not_relevant"
+
+
+class PreparationOutcome(StrEnum):
+    """What preparing one source actually produced.
+
+    A coarser view than :class:`CrawlTargetStatus`: statuses track a target's
+    position in the fetch/parse chain, whereas an outcome answers the question
+    the reader is asking — did this source make it into the corpus, and if not,
+    was that by design? The preparation UI filters on this, so it is derived in
+    exactly one place (:func:`preparation_outcome`) and pushed down to SQL by
+    ``CrawlTargetRepository``.
+    """
+
+    PREPARED = "prepared"
+    FILTERED_OUT = "filtered_out"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+    IN_PROGRESS = "in_progress"
+
+
+def preparation_outcome(status: str, skip_reason: str | None, *, has_document: bool) -> PreparationOutcome:
+    """Classify one source's preparation result.
+
+    Producing a canonical document is what "prepared" means, so it outranks the
+    status: a target can be left in a non-terminal status by a crash after its
+    document was written, and reporting that as in-progress forever would be
+    wrong.
+    """
+    if has_document:
+        return PreparationOutcome.PREPARED
+    if status == CrawlTargetStatus.SKIPPED and skip_reason == SKIP_REASON_NOT_RELEVANT:
+        return PreparationOutcome.FILTERED_OUT
+    if status.startswith("skipped"):
+        return PreparationOutcome.SKIPPED
+    if status.startswith("failed"):
+        return PreparationOutcome.FAILED
+    return PreparationOutcome.IN_PROGRESS
+
 
 class CrawlTarget(BaseModel):
     id: Optional[uuid.UUID] = None

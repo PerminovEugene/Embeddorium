@@ -16,6 +16,12 @@ interface IngestionPipelineListProps {
   // Id of the pipeline whose launch/delete request is in flight, if any.
   busyId: string | null;
   loading?: boolean;
+  // Shown when the current page has no rows (the caller distinguishes "no
+  // pipelines" from "nothing matches the filter").
+  empty?: React.ReactNode;
+  // Search box and pagination for the server-paged list.
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
 }
 
 // List of pipelines with per-row status and Launch/Relaunch + Delete actions.
@@ -28,6 +34,9 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
   onDelete,
   busyId,
   loading,
+  empty = "No pipelines yet.",
+  header,
+  footer,
 }) => (
   <MasterList<IngestionPipeline>
     items={pipelines}
@@ -35,7 +44,9 @@ const IngestionPipelineList: React.FC<IngestionPipelineListProps> = ({
     selectedKey={selectedId}
     onSelect={onSelect}
     loading={loading}
-    empty="No pipelines yet."
+    empty={empty}
+    header={header}
+    footer={footer}
     className="min-h-0 flex-1"
     renderItem={(p, { selected }) => {
       const busy = busyId === p.id;

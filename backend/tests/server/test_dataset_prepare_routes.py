@@ -407,11 +407,13 @@ def _make_target(status: str, url: str = "https://example.com/a"):
 
 def test_targets_are_listed_for_the_dataset_not_a_pipeline() -> None:
     store = _make_store(_make_dataset())
-    store.crawl_targets.count_by_dataset.return_value = 2
-    store.crawl_targets.list_by_dataset.return_value = [
-        _make_target("parsed"),
-        _make_target("failed_permanent", "https://example.com/b"),
-    ]
+    store.crawl_targets.page_by_dataset.return_value = (
+        [
+            _make_target("parsed"),
+            _make_target("failed_permanent", "https://example.com/b"),
+        ],
+        2,
+    )
 
     with _override(store):
         res = client.get(f"/datasets/{_DATASET_ID}/targets")
@@ -422,7 +424,7 @@ def test_targets_are_listed_for_the_dataset_not_a_pipeline() -> None:
     assert [i["status"] for i in body["items"]] == ["parsed", "failed_permanent"]
     # Scoped by dataset — a pipeline-scoped lookup would return nothing now
     # that preparation never writes pipeline_id.
-    store.crawl_targets.list_by_dataset.assert_called_once()
+    store.crawl_targets.page_by_dataset.assert_called_once()
 
 
 def test_targets_404_when_dataset_missing() -> None:

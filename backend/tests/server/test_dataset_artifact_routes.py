@@ -22,6 +22,7 @@ from backend.shared.models import (  # noqa: E402
     CrawlTarget,
     CrawlTargetStatus,
     Document,
+    PreparationOutcome,
     SourceFetch,
     WebDataset,
 )
@@ -91,8 +92,14 @@ def _store() -> MagicMock:
     store = MagicMock()
     store.datasets.get.return_value = _dataset()
     targets = [_prepared_target(), _filtered_target()]
-    store.crawl_targets.count_by_dataset.return_value = len(targets)
-    store.crawl_targets.list_by_dataset.return_value = targets
+    store.crawl_targets.page_by_dataset.return_value = (targets, len(targets))
+    store.crawl_targets.count_outcomes_by_dataset.return_value = {
+        PreparationOutcome.PREPARED: 1,
+        PreparationOutcome.FILTERED_OUT: 1,
+        PreparationOutcome.SKIPPED: 0,
+        PreparationOutcome.FAILED: 0,
+        PreparationOutcome.IN_PROGRESS: 0,
+    }
     store.crawl_targets.get.side_effect = lambda target_id: next(
         (target for target in targets if target.id == target_id), None
     )
@@ -144,6 +151,45 @@ def test_lists_prepared_and_filtered_sources_with_artifact_paths() -> None:
     assert filtered["parsedArtifact"] is None
     store.source_fetches.list_by_crawl_targets.assert_called_once()
     store.documents.list_by_crawl_targets.assert_called_once()
+    # The tally describes the whole Dataset, so it must not be derived from the
+    # rows on this page.
+    assert body["outcomeCounts"] == {
+        "prepared": 1,
+        "filtered_out": 1,
+        "skipped": 0,
+        "failed": 0,
+        "in_progress": 0,
+    }
+
+
+def test_outcome_filter_is_pushed_down_to_the_repository() -> None:
+    """Filtering must reach SQL: paging a locally filtered list drops matches."""
+    store = _store()
+
+    with _override(store):
+        response = client.get(
+            f"/datasets/{_DATASET_ID}/source-artifacts?outcome=failed&q=example&limit=25&offset=50"
+        )
+
+    assert response.status_code == 200, response.text
+    store.crawl_targets.page_by_dataset.assert_called_once_with(
+        _DATASET_ID,
+        limit=25,
+        offset=50,
+        q="example",
+        sort="createdAt",
+        descending=False,
+        outcome=PreparationOutcome.FAILED,
+    )
+
+
+def test_unknown_outcome_is_rejected() -> None:
+    store = _store()
+
+    with _override(store):
+        response = client.get(f"/datasets/{_DATASET_ID}/source-artifacts?outcome=nonsense")
+
+    assert response.status_code == 422
 
 
 def test_reads_raw_and_parsed_text_from_the_same_source() -> None:

@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
+import { DatasetSourceArtifact } from "../../api/datasetArtifacts";
 import {
-  DatasetArtifactOutcome,
-  DatasetSourceArtifact,
-} from "../../api/datasetArtifacts";
-import { useDatasetArtifacts } from "../../hooks/useDatasetArtifacts";
+  OutcomeFilter,
+  useDatasetArtifacts,
+} from "../../hooks/useDatasetArtifacts";
 import {
   Badge,
   Button,
@@ -11,6 +11,7 @@ import {
   Column,
   DataTable,
   EmptyState,
+  Pagination,
   Panel,
   SearchInput,
   Select,
@@ -27,45 +28,37 @@ const OUTCOME_OPTIONS = [
   { value: "in_progress", label: "In progress" },
 ];
 
+/**
+ * Preparation results for one dataset.
+ *
+ * Everything that decides *which* rows are shown — the page, the text filter,
+ * the outcome filter and the sort — is handled by the server. A dataset can
+ * hold tens of thousands of sources, so filtering a locally held page would
+ * both miss matches and mis-state the counts.
+ */
 const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
   datasetId,
 }) => {
-  const { items, loading, error, reload } = useDatasetArtifacts(datasetId);
-  const [query, setQuery] = useState("");
-  const [outcome, setOutcome] = useState<DatasetArtifactOutcome | "all">("all");
-
-  const counts = useMemo(
-    () =>
-      items.reduce(
-        (result, item) => {
-          result[item.outcome] += 1;
-          return result;
-        },
-        {
-          prepared: 0,
-          filtered_out: 0,
-          skipped: 0,
-          failed: 0,
-          in_progress: 0,
-        } satisfies Record<DatasetArtifactOutcome, number>,
-      ),
-    [items],
-  );
-
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (outcome !== "all" && item.outcome !== outcome) return false;
-      if (!needle) return true;
-      return [
-        item.sourceUrl,
-        item.finalUrl,
-        item.detail,
-        item.rawArtifact?.path,
-        item.parsedArtifact?.path,
-      ].some((value) => value?.toLowerCase().includes(needle));
-    });
-  }, [items, outcome, query]);
+  const {
+    items,
+    total,
+    loading,
+    error,
+    query,
+    setQuery,
+    sort,
+    dir,
+    toggleSort,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+    reload,
+    outcome,
+    setOutcome,
+    counts,
+    sourceCount,
+  } = useDatasetArtifacts(datasetId);
 
   const columns = useMemo<Column<DatasetSourceArtifact>[]>(
     () => [
@@ -73,7 +66,7 @@ const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
         key: "source",
         header: "File / URL",
         width: "28%",
-        sortValue: (item) => item.sourceUrl,
+        sortKey: "url",
         render: (item) => (
           <CodeValue value={item.sourceUrl} copyable className="max-w-md" />
         ),
@@ -82,7 +75,7 @@ const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
         key: "outcome",
         header: "Outcome",
         width: "7.5rem",
-        sortValue: (item) => item.outcome,
+        sortKey: "outcome",
         render: (item) => (
           <DatasetArtifactOutcomeBadge outcome={item.outcome} />
         ),
@@ -90,7 +83,7 @@ const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
       {
         key: "detail",
         header: "Detail",
-        sortValue: (item) => item.detail,
+        sortKey: "detail",
         render: (item) => item.detail ?? item.status.replace(/_/g, " "),
       },
       {
@@ -121,10 +114,12 @@ const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
     [],
   );
 
+  const filtering = Boolean(query.trim()) || outcome !== "all";
+
   return (
     <div className="flex min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone="neutral">{items.length} sources</Badge>
+        <Badge tone="neutral">{sourceCount} sources</Badge>
         <Badge tone="ok">{counts.prepared} prepared</Badge>
         <Badge tone="warn">{counts.filtered_out} filtered out</Badge>
         {(counts.skipped > 0 || counts.failed > 0) && (
@@ -146,34 +141,45 @@ const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
             aria-label="Filter preparation outcomes"
             value={outcome}
             onChange={(event) =>
-              setOutcome(
-                event.target.value as DatasetArtifactOutcome | "all",
-              )
+              setOutcome(event.target.value as OutcomeFilter)
             }
             options={OUTCOME_OPTIONS}
             className="w-36"
           />
-          <Button size="sm" onClick={() => void reload()} loading={loading}>
+          <Button size="sm" onClick={reload} loading={loading}>
             Refresh
           </Button>
         </Toolbar>
         <DataTable
           columns={columns}
-          rows={visible}
+          rows={items}
           getRowKey={(item) => item.id}
           loading={loading}
           error={error}
-          onRetry={() => void reload()}
-          initialSortKey="source"
+          onRetry={reload}
+          sortKey={sort}
+          sortDir={dir}
+          onSortChange={toggleSort}
           empty={
             <EmptyState
               size="inline"
-              title={items.length === 0 ? "No preparation results" : "No matches"}
+              title={filtering ? "No matches" : "No preparation results"}
               description={
-                items.length === 0
-                  ? "Prepare this dataset to see which sources were accepted or filtered out."
-                  : "Change the filters to show more sources."
+                filtering
+                  ? "Change the filters to show more sources."
+                  : "Prepare this dataset to see which sources were accepted or filtered out."
               }
+            />
+          }
+          footer={
+            <Pagination
+              total={total}
+              limit={limit}
+              offset={offset}
+              onOffsetChange={setOffset}
+              onLimitChange={setLimit}
+              itemLabel="source"
+              loading={loading}
             />
           }
         />

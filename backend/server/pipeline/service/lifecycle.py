@@ -11,8 +11,9 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
+from backend.server.common import Page, PageParams
 from backend.server.pipeline.schemas import (
-    PipelineRunDocumentsPage,
+    PipelineRunDocumentOut,
     PipelineRunOut,
     PipelineRunStatusIn,
     pipeline_run_document_to_out,
@@ -23,9 +24,16 @@ from backend.shared.pipeline.source_files import delete_run_files
 from backend.shared.storage.sql.sql_store import SqlStore
 
 
-def list_pipeline_runs(store: SqlStore) -> list[PipelineRunOut]:
-    """List every pipeline run, newest first."""
-    return [pipeline_run_to_out(r) for r in store.pipeline_runs.list_recent()]
+def list_pipeline_runs(store: SqlStore, params: PageParams) -> Page[PipelineRunOut]:
+    """One page of pipeline runs, newest first by default."""
+    runs, total = store.pipeline_runs.page(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+    )
+    return Page.of([pipeline_run_to_out(r) for r in runs], total, params)
 
 
 def get_pipeline_run(store: SqlStore, run_id: str) -> PipelineRunOut:
@@ -77,40 +85,39 @@ def update_pipeline_run_status(
 
 
 def list_pipeline_run_documents(
-    store: SqlStore, run_id: str, limit: int, offset: int
-) -> PipelineRunDocumentsPage:
+    store: SqlStore, run_id: str, params: PageParams
+) -> Page[PipelineRunDocumentOut]:
     """Paginated per-document indexing progress for a run.
 
-    ``limit`` is clamped to 200 (default 50 at the route); ``offset`` is floored
-    at 0. Each item carries the canonical document's source URL, its indexing
-    status for this pipeline, any error, and the number of chunks this pipeline
+    Each item carries the canonical document's source URL, its indexing status
+    for this pipeline, any error, and the number of chunks this pipeline
     produced for it. A chunk count of 0 means the document is still pending,
     failed, or produced no chunks.
+
+    ``total`` reflects the filter, so searching narrows the page count rather
+    than leaving the reader paging through rows that no longer match.
 
     Fetch/parse progress is not here: it belongs to the Dataset's preparation
     stage (``GET /datasets/{id}/targets``).
     """
-    limit = min(max(limit, 1), 200)
-    offset = max(offset, 0)
     parsed = parse_run_id(run_id)
     run = store.pipeline_runs.get(parsed)
     if run is None:
         raise HTTPException(status_code=404, detail="Pipeline run not found")
 
-    total = store.pipeline_documents.count_by_pipeline(parsed)
-    rows = store.pipeline_documents.list_by_pipeline_page(
-        parsed, limit=limit, offset=offset
+    rows, total = store.pipeline_documents.list_by_pipeline_page(
+        parsed,
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
     )
     items = [
         pipeline_run_document_to_out(doc, source_url, chunk_count)
         for doc, source_url, chunk_count in rows
     ]
-    return PipelineRunDocumentsPage(
-        items=items,
-        total=total,
-        limit=limit,
-        offset=offset,
-    )
+    return Page.of(items, total, params)
 
 
 def delete_pipeline_run(store: SqlStore, run_id: str) -> dict:

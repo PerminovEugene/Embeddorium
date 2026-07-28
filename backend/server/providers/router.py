@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.plugins.provider_types.base import ModelDiscoveryError
 from backend.plugins.provider_types.registry import (
     discover_models,
     list_provider_type_configs,
 )
+from backend.server.common import Page, PageParams, page_params
 from backend.server.dependencies import get_sql_store
 from backend.server.providers.config_schemas import (
     ProviderTypeConfigOut,
@@ -45,10 +47,48 @@ def _parse_id(provider_id: str) -> uuid.UUID:
         raise HTTPException(status_code=404, detail="Provider not found")
 
 
-@router.get("", response_model=list[ProviderOut], response_model_by_alias=True)
-async def list_providers(store: SqlStore = Depends(get_sql_store)) -> list[ProviderOut]:
-    """List every provider, newest first."""
-    return [provider_to_out(p) for p in store.providers.list_recent()]
+_provider_page = page_params(
+    sortable=("name", "providerType", "modelType", "createdAt"),
+    default_sort="createdAt",
+)
+
+
+@router.get("", response_model=Page[ProviderOut], response_model_by_alias=True)
+async def list_providers(
+    model_type: str | None = Query(
+        None, alias="modelType", description="Show only providers serving this model type."
+    ),
+    runtime: Literal["builtin", "remote"] | None = Query(
+        None, description="Show only in-process (builtin) or networked (remote) providers."
+    ),
+    params: PageParams = Depends(_provider_page),
+    store: SqlStore = Depends(get_sql_store),
+) -> Page[ProviderOut]:
+    """One page of providers, newest first by default.
+
+    The registry's facets are applied here rather than in the browser so that
+    the page and its total describe the filtered set.
+    """
+    providers, total = store.providers.page(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+        model_type=model_type,
+        # "Runtime" is a property of the provider *plugin*, not of the row, so
+        # it is resolved through the registry into the provider-type names that
+        # run that way and matched as a set.
+        provider_types=_provider_types_with_runtime(runtime),
+    )
+    return Page.of([provider_to_out(p) for p in providers], total, params)
+
+
+def _provider_types_with_runtime(runtime: str | None) -> list[str] | None:
+    """Provider-type names whose adapter runs in-process / over the network."""
+    if runtime is None:
+        return None
+    return [config.name for config in list_provider_type_configs() if config.type == runtime]
 
 
 @router.get(

@@ -4,16 +4,25 @@ import uuid
 from datetime import datetime, timezone
 from typing import Iterable, List, Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, case, func, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from backend.shared.models.crawl_target import (
+    SKIP_REASON_NOT_RELEVANT,
     CrawlTarget,
     CrawlTargetStatus,
+    PreparationOutcome,
     TERMINAL_OR_ACTIVE_STATUSES,
 )
 from backend.shared.storage.sql.models.crawl_target import CrawlTargetORM
+from backend.shared.storage.sql.models.document import DocumentORM
+from backend.shared.storage.sql.repositories.paging import (
+    apply_filter,
+    apply_order,
+    fetch_page,
+    text_filter,
+)
 
 # Statuses from which a target will never again produce Dataset-preparation
 # work: it either finished (PROCESSED — parsed and its discovered links
@@ -35,6 +44,61 @@ _PREPARATION_TERMINAL_STATUSES = frozenset(
         CrawlTargetStatus.FAILED,
     }
 )
+
+
+def _has_document() -> ColumnElement[bool]:
+    """Correlated EXISTS: did this target produce a canonical document?
+
+    Producing a document is what makes a source "prepared", and it is the one
+    part of the outcome that is not readable from the target row itself.
+    """
+    return (
+        select(DocumentORM.id)
+        .where(DocumentORM.crawl_target_id == CrawlTargetORM.id)
+        .exists()
+    )
+
+
+def _outcome_case() -> ColumnElement[str]:
+    """SQL mirror of :func:`preparation_outcome`.
+
+    Kept branch-for-branch identical to the Python version: the API derives an
+    outcome per row with that function, and filters/tallies on this expression,
+    so any divergence would let a row be counted under one outcome and displayed
+    under another.
+    """
+    status = CrawlTargetORM.status
+    filtered_out = and_(
+        status == CrawlTargetStatus.SKIPPED.value,
+        CrawlTargetORM.skip_reason == SKIP_REASON_NOT_RELEVANT,
+    )
+    return case(
+        (_has_document(), PreparationOutcome.PREPARED.value),
+        (filtered_out, PreparationOutcome.FILTERED_OUT.value),
+        (status.startswith("skipped"), PreparationOutcome.SKIPPED.value),
+        (status.startswith("failed"), PreparationOutcome.FAILED.value),
+        else_=PreparationOutcome.IN_PROGRESS.value,
+    )
+
+
+def _target_sort_columns() -> dict[str, ColumnElement]:
+    """API sort keys accepted by the preparation endpoints, mapped to columns.
+
+    Built on demand rather than at import: ``_outcome_case`` touches
+    ``DocumentORM``, and constructing that expression while this module is still
+    being imported would configure the ORM mappers before every model class is
+    registered.
+    """
+    return {
+        "url": CrawlTargetORM.original_url,
+        "status": CrawlTargetORM.status,
+        "outcome": _outcome_case(),
+        "detail": CrawlTargetORM.error,
+        "depth": CrawlTargetORM.depth,
+        "createdAt": CrawlTargetORM.created_at,
+        "updatedAt": CrawlTargetORM.updated_at,
+        "processedAt": CrawlTargetORM.processed_at,
+    }
 
 
 def _to_crawl_target(orm: CrawlTargetORM) -> CrawlTarget:
@@ -279,3 +343,78 @@ class CrawlTargetRepository:
         )
         with Session(self.engine) as session:
             return [_to_crawl_target(orm) for orm in session.scalars(stmt).all()]
+
+    def page_by_dataset(
+        self,
+        dataset_id: uuid.UUID,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = False,
+        outcome: PreparationOutcome | None = None,
+    ) -> tuple[List[CrawlTarget], int]:
+        """One filtered, ordered page of a Dataset's preparation targets.
+
+        Returns ``(targets, total)`` where *total* counts everything matching
+        the filters, not just this page. Filtering happens in SQL rather than in
+        the caller because a Dataset routinely holds tens of thousands of
+        targets: paging a list the caller filtered in memory would either need
+        the whole table in RAM or silently drop matches beyond the page.
+        """
+        stmt = self._filtered_by_dataset(dataset_id, q=q, outcome=outcome)
+        stmt = apply_order(
+            stmt,
+            columns=_target_sort_columns(),
+            sort=sort,
+            descending=descending,
+            tiebreaker=CrawlTargetORM.created_at,
+        )
+        with Session(self.engine) as session:
+            rows, total = fetch_page(session, stmt, limit=limit, offset=offset)
+            return [_to_crawl_target(orm) for orm in rows], total
+
+    def count_outcomes_by_dataset(self, dataset_id: uuid.UUID, *, q: str = "") -> dict[PreparationOutcome, int]:
+        """Tally preparation outcomes across a Dataset, honouring the text filter.
+
+        The UI shows these totals beside a single page of results, so they must
+        describe the whole filtered set. One grouped query keeps that from
+        costing five round trips (or a full table read in Python).
+        """
+        filtered = self._filtered_by_dataset(dataset_id, q=q, outcome=None)
+        outcome_column = _outcome_case().label("outcome")
+        grouped = select(outcome_column, func.count()).select_from(CrawlTargetORM).group_by(outcome_column)
+        if filtered.whereclause is not None:
+            grouped = grouped.where(filtered.whereclause)
+
+        # Seed every outcome at zero: a tally the UI renders as badges must show
+        # "0 failed" rather than omitting the badge when nothing failed.
+        counts = {outcome: 0 for outcome in PreparationOutcome}
+        with Session(self.engine) as session:
+            for value, count in session.execute(grouped).all():
+                counts[PreparationOutcome(value)] = int(count)
+        return counts
+
+    def _filtered_by_dataset(
+        self,
+        dataset_id: uuid.UUID,
+        *,
+        q: str,
+        outcome: PreparationOutcome | None,
+    ):
+        """Base SELECT for a Dataset's targets with the text/outcome filters applied."""
+        stmt = select(CrawlTargetORM).where(CrawlTargetORM.dataset_id == dataset_id)
+        stmt = apply_filter(
+            stmt,
+            text_filter(
+                q,
+                CrawlTargetORM.original_url,
+                CrawlTargetORM.normalized_url,
+                CrawlTargetORM.error,
+                CrawlTargetORM.skip_reason,
+            ),
+        )
+        if outcome is not None:
+            stmt = stmt.where(_outcome_case() == outcome.value)
+        return stmt

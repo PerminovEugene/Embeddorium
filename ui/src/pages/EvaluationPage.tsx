@@ -15,11 +15,14 @@ import {
   ErrorBanner,
   Field,
   Page,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
   Select,
   SkeletonRows,
+  Toolbar,
   Textarea,
   TextInput,
 } from "../components/ui";
@@ -41,6 +44,13 @@ const EvaluationPage = () => {
     duplicate,
     remove,
     forceRemove,
+    total,
+    query,
+    setQuery,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
   } = useEvaluationSets();
 
   // Set awaiting the first delete confirmation.
@@ -93,7 +103,7 @@ const EvaluationPage = () => {
       badge={
         !loading && (
           <Badge tone="neutral" mono>
-            {sets.length}
+            {total}
           </Badge>
         )
       }
@@ -108,15 +118,33 @@ const EvaluationPage = () => {
         <Panel>
           <PanelHeader
             title="Evaluation sets"
-            description={`${sets.length} set${sets.length === 1 ? "" : "s"}`}
+            description={
+              query.trim()
+                ? `${total} matching`
+                : `${total} set${total === 1 ? "" : "s"}`
+            }
           />
+          <Toolbar>
+            <SearchInput
+              value={query}
+              onValueChange={setQuery}
+              placeholder="Filter by name or description…"
+              className="min-w-64 flex-1"
+            />
+          </Toolbar>
           {loading ? (
             <SkeletonRows rows={4} />
           ) : sets.length === 0 ? (
             <EmptyState
               icon={<ListChecks size={18} />}
-              title="No evaluation sets yet"
-              description="Create one against a prepared Dataset to start annotating relevant passages."
+              title={
+                query.trim() ? "No matching sets" : "No evaluation sets yet"
+              }
+              description={
+                query.trim()
+                  ? "Try a different filter."
+                  : "Create one against a prepared Dataset to start annotating relevant passages."
+              }
             />
           ) : (
             <ul className="divide-y divide-line/15">
@@ -194,6 +222,15 @@ const EvaluationPage = () => {
               ))}
             </ul>
           )}
+          <Pagination
+            total={total}
+            limit={limit}
+            offset={offset}
+            onOffsetChange={setOffset}
+            onLimitChange={setLimit}
+            itemLabel="set"
+            loading={loading}
+          />
         </Panel>
 
         <Panel>

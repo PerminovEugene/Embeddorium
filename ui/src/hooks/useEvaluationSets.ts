@@ -6,8 +6,10 @@ import {
   duplicateEvaluationSet,
   fetchEvaluationSets,
 } from "../api/evaluation";
-import { fetchDatasets } from "../api/datasets";
+import { fetchAllDatasets } from "../api/datasets";
+import { PageQuery } from "../api/pagination";
 import { Dataset } from "../components/datasets/types";
+import { usePagedResource } from "./usePagedResource";
 
 export interface NewEvaluationSetValues {
   name: string;
@@ -22,38 +24,49 @@ export interface NewEvaluationSetValues {
  * the loading/error states are handled in exactly one place.
  */
 export function useEvaluationSets() {
-  const [sets, setSets] = useState<EvaluationSet[]>([]);
   const [datasets, setDatasets] = useState<Dataset[]>([]);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const [loadedSets, loadedDatasets] = await Promise.all([
-      fetchEvaluationSets(),
-      fetchDatasets(),
-    ]);
-    setSets(loadedSets);
-    setDatasets(loadedDatasets);
-  }, []);
+  const fetchPage = useCallback(
+    (query: PageQuery, signal: AbortSignal) =>
+      fetchEvaluationSets(query, undefined, signal),
+    [],
+  );
 
+  const {
+    items: sets,
+    total,
+    loading,
+    error: loadError,
+    query,
+    setQuery,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+    reload,
+  } = usePagedResource<EvaluationSet>({
+    fetchPage,
+    pageSize: 25,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load evaluation sets",
+  });
+
+  // The create form's dataset picker needs every prepared dataset, not a page.
   useEffect(() => {
     let active = true;
-    load()
-      .catch((err: unknown) => {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Failed to load evaluation sets",
-          );
-        }
+    fetchAllDatasets()
+      .then((loaded) => {
+        if (active) setDatasets(loaded);
       })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      .catch((err: unknown) =>
+        console.error("Failed to load datasets:", err),
+      );
     return () => {
       active = false;
     };
-  }, [load]);
+  }, []);
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setBusy(true);
@@ -70,19 +83,19 @@ export function useEvaluationSets() {
   const create = useCallback(
     (values: NewEvaluationSetValues) =>
       run(async () => {
-        const created = await createEvaluationSet(values);
-        setSets((prev) => [created, ...prev]);
+        await createEvaluationSet(values);
+        reload();
       }),
-    [run],
+    [run, reload],
   );
 
   const duplicate = useCallback(
     (set: EvaluationSet) =>
       run(async () => {
-        const copy = await duplicateEvaluationSet(set.id);
-        setSets((prev) => [copy, ...prev]);
+        await duplicateEvaluationSet(set.id);
+        reload();
       }),
-    [run],
+    [run, reload],
   );
 
   /**
@@ -99,7 +112,7 @@ export function useEvaluationSets() {
       setError(null);
       try {
         await deleteEvaluationSet(set.id);
-        setSets((prev) => prev.filter((s) => s.id !== set.id));
+        reload();
         return { needsForce: false };
       } catch (err: unknown) {
         const message =
@@ -113,24 +126,31 @@ export function useEvaluationSets() {
         setBusy(false);
       }
     },
-    [],
+    [reload],
   );
 
   const forceRemove = useCallback(
     (set: EvaluationSet) =>
       run(async () => {
         await deleteEvaluationSet(set.id, true);
-        setSets((prev) => prev.filter((s) => s.id !== set.id));
+        reload();
       }),
-    [run],
+    [run, reload],
   );
 
   return {
     sets,
+    total,
+    query,
+    setQuery,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
     datasets,
     loading,
     busy,
-    error,
+    error: error ?? loadError,
     create,
     duplicate,
     remove,

@@ -593,10 +593,10 @@ def test_documents_lists_per_document_indexing_progress() -> None:
         status="embedded",
     )
     store_mock = _make_store(run=_make_run("running"))
-    store_mock.pipeline_documents.count_by_pipeline.return_value = 1
-    store_mock.pipeline_documents.list_by_pipeline_page.return_value = [
-        (doc, "https://example.com/a", 7)
-    ]
+    store_mock.pipeline_documents.list_by_pipeline_page.return_value = (
+        [(doc, "https://example.com/a", 7)],
+        1,
+    )
 
     with _override_store(store_mock):
         res = client.get(f"/pipeline-runs/{_RUN_ID}/documents")

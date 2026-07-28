@@ -1,4 +1,10 @@
 import { SERVER_URL } from "../components/consts";
+import {
+  collectAllPages,
+  Page,
+  PageQuery,
+  pageSearchParams,
+} from "./pagination";
 
 // REST client for reusable variable groups (GET/POST/PUT/DELETE
 // /variable-groups). A variable group is a named, positional set of template
@@ -31,8 +37,20 @@ export interface VariableGroup {
   updatedAt: string | null;
 }
 
-export async function fetchVariableGroups(): Promise<VariableGroup[]> {
-  return parse<VariableGroup[]>(await fetch(`${SERVER_URL}/variable-groups`));
+export async function fetchVariableGroups(
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<VariableGroup>> {
+  return parse<Page<VariableGroup>>(
+    await fetch(`${SERVER_URL}/variable-groups?${pageSearchParams(query)}`, {
+      signal,
+    }),
+  );
+}
+
+// For the search form's "load a saved group" picker, which needs every group.
+export async function fetchAllVariableGroups(): Promise<VariableGroup[]> {
+  return collectAllPages<VariableGroup>((query) => fetchVariableGroups(query));
 }
 
 export async function createVariableGroup(

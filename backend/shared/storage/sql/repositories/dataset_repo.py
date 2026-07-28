@@ -16,6 +16,16 @@ from backend.shared.storage.sql.model_to_dto import _to_dataset
 from backend.shared.storage.sql.models.crawl_target import CrawlTargetORM
 from backend.shared.storage.sql.models.dataset import DatasetORM
 from backend.shared.storage.sql.models.document import DocumentORM
+from backend.shared.storage.sql.repositories.paging import simple_page
+
+# API sort keys for the dataset list, mapped to columns.
+_SORT_COLUMNS = {
+    "name": DatasetORM.name,
+    "sourceType": DatasetORM.source_type,
+    "preparationStatus": DatasetORM.preparation_status,
+    "preparedAt": DatasetORM.prepared_at,
+    "createdAt": DatasetORM.created_at,
+}
 
 
 class DatasetRepository:
@@ -46,6 +56,30 @@ class DatasetRepository:
                 select(DatasetORM).order_by(DatasetORM.created_at.desc()).limit(limit)
             )
             return [_to_dataset(orm) for orm in session.scalars(stmt).all()]
+
+    def page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+    ) -> tuple[list[Dataset], int]:
+        """One filtered, ordered page of datasets with its matched total."""
+        return simple_page(
+            self.engine,
+            DatasetORM,
+            to_domain=_to_dataset,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_SORT_COLUMNS,
+            tiebreaker=DatasetORM.created_at,
+            search_columns=(DatasetORM.name, DatasetORM.url),
+        )
 
     def update(self, dataset_id: uuid.UUID, dataset: Dataset) -> Optional[Dataset]:
         with Session(self.engine) as session:

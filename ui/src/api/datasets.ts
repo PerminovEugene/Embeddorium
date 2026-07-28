@@ -4,6 +4,12 @@ import {
   DatasetFormValues,
   PrepConfig,
 } from "../components/datasets/types";
+import {
+  collectAllPages,
+  Page,
+  PageQuery,
+  pageSearchParams,
+} from "./pagination";
 
 // REST client for the `/datasets` CRUD endpoints. Request/response bodies are
 // already camelCase on both sides (see backend `dataset_schemas.py`), so the
@@ -36,8 +42,19 @@ async function parse<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchDatasets(): Promise<Dataset[]> {
-  return parse<Dataset[]>(await fetch(BASE));
+export async function fetchDatasets(
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<Dataset>> {
+  return parse<Page<Dataset>>(
+    await fetch(`${BASE}?${pageSearchParams(query)}`, { signal }),
+  );
+}
+
+// For pickers that must offer every dataset (run launcher, command palette,
+// evaluation-set builder) rather than a page of them.
+export async function fetchAllDatasets(): Promise<Dataset[]> {
+  return collectAllPages<Dataset>((query) => fetchDatasets(query));
 }
 
 export async function fetchDataset(id: string): Promise<Dataset> {
@@ -137,22 +154,12 @@ export interface DatasetTarget {
   processedAt: string | null;
 }
 
-export interface DatasetTargetsPage {
-  items: DatasetTarget[];
-  total: number;
-  limit: number;
-  offset: number;
-}
-
 export async function fetchDatasetTargets(
   id: string,
-  { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {}
-): Promise<DatasetTargetsPage> {
-  const params = new URLSearchParams({
-    limit: String(limit),
-    offset: String(offset),
-  });
-  return parse<DatasetTargetsPage>(
-    await fetch(`${BASE}/${id}/targets?${params}`)
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<DatasetTarget>> {
+  return parse<Page<DatasetTarget>>(
+    await fetch(`${BASE}/${id}/targets?${pageSearchParams(query)}`, { signal }),
   );
 }

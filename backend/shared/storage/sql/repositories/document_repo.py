@@ -7,6 +7,16 @@ from sqlalchemy.orm import Session, selectinload
 from backend.shared.models import Document
 from backend.shared.storage.sql.models.document import DocumentORM
 from backend.shared.storage.sql.model_to_dto import _to_document
+from backend.shared.storage.sql.repositories.paging import simple_page
+
+# API sort keys for the dataset-document list, mapped to columns.
+_SORT_COLUMNS = {
+    "sourceUrl": DocumentORM.source_url,
+    "contentType": DocumentORM.content_type,
+    "parserName": DocumentORM.parser_name,
+    "language": DocumentORM.language,
+    "createdAt": DocumentORM.created_at,
+}
 
 
 class DocumentRepository:
@@ -45,6 +55,37 @@ class DocumentRepository:
                 .offset(offset)
             )
             return [_to_document(orm) for orm in session.scalars(stmt).all()]
+
+    def page_by_dataset(
+        self,
+        dataset_id: uuid.UUID,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+    ) -> tuple[list[Document], int]:
+        """One filtered, ordered page of a Dataset's documents, with its total.
+
+        The URL filter runs in SQL. Doing it in Python meant reading every
+        document row in the corpus — thousands of them — to answer a request
+        that returns fifty.
+        """
+        return simple_page(
+            self.engine,
+            DocumentORM,
+            to_domain=_to_document,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_SORT_COLUMNS,
+            tiebreaker=DocumentORM.created_at,
+            search_columns=(DocumentORM.source_url, DocumentORM.normalized_url),
+            where=DocumentORM.dataset_id == dataset_id,
+        )
 
     def count_by_dataset(self, dataset_id: uuid.UUID) -> int:
         with Session(self.engine) as session:

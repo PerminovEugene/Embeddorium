@@ -5,6 +5,12 @@ import {
   SettingValue,
 } from "../components/ingestion-pipelines/types";
 import { DEFAULT_CHUNKER } from "../components/ingestion-pipelines/actors";
+import {
+  collectAllPages,
+  Page,
+  PageQuery,
+  pageSearchParams,
+} from "./pagination";
 
 // REST client for ingestion pipelines, backed by the `/pipeline-runs` API.
 // A backend "pipeline run" is a self-contained snapshot of one dataset plus its
@@ -112,9 +118,24 @@ function toPipeline(run: PipelineRunOut): IngestionPipeline {
   };
 }
 
+// One page of runs, filtered/sorted server-side, mapped onto the UI's pipeline
+// shape. This is what the Indexing page's list renders.
+export async function fetchIngestionPipelinePage(
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<IngestionPipeline>> {
+  const page = await parse<Page<PipelineRunOut>>(
+    await fetch(`${BASE}?${pageSearchParams(query)}`, { signal }),
+  );
+  return { ...page, items: page.items.map(toPipeline) };
+}
+
+// For the few callers that need every pipeline rather than a page — the command
+// palette, which searches across all of them at once.
 export async function fetchIngestionPipelines(): Promise<IngestionPipeline[]> {
-  const runs = await parse<PipelineRunOut[]>(await fetch(BASE));
-  return runs.map(toPipeline);
+  return collectAllPages<IngestionPipeline>((query) =>
+    fetchIngestionPipelinePage(query),
+  );
 }
 
 // Re-nest the flat chunk_document form block ({ chunker, ...fieldValues }) into

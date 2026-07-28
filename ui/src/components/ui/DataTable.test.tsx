@@ -144,4 +144,105 @@ describe("DataTable", () => {
     render(<DataTable columns={columns} rows={rows} getRowKey={(r) => r.id} />);
     expect(screen.getAllByRole("row")[1]).not.toHaveAttribute("tabindex");
   });
+
+  describe("server-sorted mode", () => {
+    // Columns carry an API sort key instead of a local comparator.
+    const serverColumns: Column<Row>[] = [
+      { key: "name", header: "Name", render: (r) => r.name, sortKey: "name" },
+      // No sortKey: the endpoint cannot order by this column.
+      { key: "score", header: "Score", render: (r) => r.score ?? "—" },
+    ];
+
+    it("renders rows in the given order without re-sorting them", () => {
+      render(
+        <DataTable
+          columns={serverColumns}
+          rows={rows}
+          getRowKey={(r) => r.id}
+          sortKey="name"
+          sortDir="asc"
+          onSortChange={vi.fn()}
+        />
+      );
+      // The server said this is the answer; the table must not reorder it.
+      expect(bodyNames()).toEqual(["beta", "alpha", "gamma"]);
+    });
+
+    it("reports the API sort key rather than sorting locally", async () => {
+      const user = userEvent.setup();
+      const onSortChange = vi.fn();
+      render(
+        <DataTable
+          columns={serverColumns}
+          rows={rows}
+          getRowKey={(r) => r.id}
+          sortKey="name"
+          sortDir="asc"
+          onSortChange={onSortChange}
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: /Name/ }));
+      expect(onSortChange).toHaveBeenCalledWith("name");
+      // Order is the server's to change, so the rows stay put until new data.
+      expect(bodyNames()).toEqual(["beta", "alpha", "gamma"]);
+    });
+
+    it("does not offer sorting on a column with no API sort key", () => {
+      render(
+        <DataTable
+          columns={serverColumns}
+          rows={rows}
+          getRowKey={(r) => r.id}
+          onSortChange={vi.fn()}
+        />
+      );
+      expect(
+        screen.queryByRole("button", { name: /Score/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it("marks the active column with the server's direction", () => {
+      render(
+        <DataTable
+          columns={serverColumns}
+          rows={rows}
+          getRowKey={(r) => r.id}
+          sortKey="name"
+          sortDir="desc"
+          onSortChange={vi.fn()}
+        />
+      );
+      const [nameHeader] = screen.getAllByRole("columnheader");
+      expect(nameHeader).toHaveAttribute("aria-sort", "descending");
+    });
+
+    it("renders a footer below the rows", () => {
+      render(
+        <DataTable
+          columns={serverColumns}
+          rows={rows}
+          getRowKey={(r) => r.id}
+          onSortChange={vi.fn()}
+          footer={<div>page controls</div>}
+        />
+      );
+      expect(screen.getByText("page controls")).toBeInTheDocument();
+    });
+
+    it("keeps the footer visible while a page is loading", () => {
+      render(
+        <DataTable
+          columns={serverColumns}
+          rows={[]}
+          getRowKey={(r) => r.id}
+          loading
+          onSortChange={vi.fn()}
+          footer={<div>page controls</div>}
+        />
+      );
+      // Otherwise the controls vanish exactly when the reader is paging.
+      expect(screen.getByText("page controls")).toBeInTheDocument();
+    });
+  });
 });

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { controlClass, IconButton } from "./ui";
 import { useFormContext } from "./FormContext";
-import { fetchProviders } from "../api/providers";
+import { fetchAllProviders } from "../api/providers";
 import { Provider } from "./providers/types";
 
 // One-line label for the dropdown: name plus the model it serves so the user
@@ -26,7 +26,7 @@ const ProviderSelector: React.FC = () => {
   const loadProviders = () => {
     setLoading(true);
     setError(null);
-    fetchProviders()
+    fetchAllProviders()
       // Only embedding providers make sense here — compare scores embeddings.
       .then((all) => all.filter((p) => p.modelType === "embedding"))
       .then((loaded) => {

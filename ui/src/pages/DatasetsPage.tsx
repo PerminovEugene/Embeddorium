@@ -4,6 +4,8 @@ import {
   deleteDataset,
   fetchDatasets,
 } from "../api/datasets";
+import { PageQuery } from "../api/pagination";
+import { usePagedResource } from "../hooks/usePagedResource";
 import { fetchActorConfigs } from "../api/actorConfigs";
 import DatasetList from "../components/datasets/DatasetList";
 import DatasetForm from "../components/datasets/DatasetForm";
@@ -19,9 +21,11 @@ import {
   ConfirmDialog,
   ErrorBanner,
   Page,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
   Tabs,
 } from "../components/ui";
 
@@ -30,10 +34,8 @@ import {
 type DatasetTab = "config" | "preparation" | "results" | "artifacts";
 
 const DatasetsPage = () => {
-  const [datasets, setDatasets] = useState<Dataset[]>([]);
   // Strategy configs for the preparation actors, discovered from the backend.
   const [actorConfigs, setActorConfigs] = useState<ActorConfigMap>({});
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // null selection === "create new".
@@ -42,23 +44,29 @@ const DatasetsPage = () => {
   // When set, a delete confirmation is pending for the selected dataset.
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    fetchDatasets()
-      .then((data) => {
-        if (active) setDatasets(data);
-      })
-      .catch((err) => {
-        console.error("Failed to load datasets:", err);
-        if (active) setError("Failed to load datasets");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const fetchPage = useCallback(
+    (query: PageQuery, signal: AbortSignal) => fetchDatasets(query, signal),
+    [],
+  );
+
+  const {
+    items: datasets,
+    setItems: setDatasets,
+    total,
+    loading,
+    query,
+    setQuery,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+    reload,
+  } = usePagedResource<Dataset>({
+    fetchPage,
+    pageSize: 25,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load datasets",
+  });
 
   // Preparation actor settings are plugin-declared, so the form can't render
   // until these arrive. A failure here is non-fatal: the dataset CRUD form
@@ -79,11 +87,14 @@ const DatasetsPage = () => {
 
   // Replace one dataset in place, keeping list order stable as its preparation
   // state changes.
-  const handleDatasetChange = useCallback((updated: Dataset) => {
-    setDatasets((prev) =>
-      prev.map((d) => (d.id === updated.id ? updated : d))
-    );
-  }, []);
+  const handleDatasetChange = useCallback(
+    (updated: Dataset) => {
+      setDatasets((prev) =>
+        prev.map((d) => (d.id === updated.id ? updated : d))
+      );
+    },
+    [setDatasets],
+  );
 
   const selectedDataset = useMemo(
     () => datasets.find((d) => d.id === selectedId) ?? null,
@@ -106,9 +117,10 @@ const DatasetsPage = () => {
     setError(null);
     try {
       const created = await createDataset(values);
-      // list endpoint returns newest first, so prepend.
-      setDatasets((prev) => [created, ...prev]);
       setSelectedId(created.id);
+      // Refetch rather than prepending: the new row's place depends on the
+      // active sort and filter, and the page it lands on depends on `total`.
+      reload();
     } catch (err) {
       console.error("Failed to save dataset:", err);
       setError("Failed to save dataset");
@@ -124,8 +136,9 @@ const DatasetsPage = () => {
     setError(null);
     try {
       await deleteDataset(selectedDataset.id);
-      setDatasets((prev) => prev.filter((d) => d.id !== selectedDataset.id));
       setSelectedId(null);
+      // Refetch so the page backfills from the next one and `total` stays true.
+      reload();
     } catch (err) {
       console.error("Failed to delete dataset:", err);
       setError("Failed to delete dataset");
@@ -141,7 +154,7 @@ const DatasetsPage = () => {
       badge={
         !loading && (
           <Badge tone="neutral" mono>
-            {datasets.length}
+            {total}
           </Badge>
         )
       }
@@ -155,7 +168,11 @@ const DatasetsPage = () => {
           <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
             <PanelHeader
               title="Registry"
-              description={`${datasets.length} configured`}
+              description={
+                query.trim()
+                  ? `${total} matching`
+                  : `${total} configured`
+              }
               actions={
                 <Button
                   size="sm"
@@ -176,6 +193,31 @@ const DatasetsPage = () => {
                 selectedId={selectedId}
                 onSelect={(d) => setSelectedId(d.id)}
                 loading={loading}
+                empty={
+                  query.trim()
+                    ? "No datasets match this search."
+                    : "No datasets yet."
+                }
+                header={
+                  <div className="border-b border-line p-2">
+                    <SearchInput
+                      value={query}
+                      onValueChange={setQuery}
+                      placeholder="Filter datasets…"
+                    />
+                  </div>
+                }
+                footer={
+                  <Pagination
+                    total={total}
+                    limit={limit}
+                    offset={offset}
+                    onOffsetChange={setOffset}
+                    onLimitChange={setLimit}
+                    itemLabel="dataset"
+                    loading={loading}
+                  />
+                }
               />
             </PanelBody>
           </Panel>

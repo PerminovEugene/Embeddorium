@@ -1,4 +1,5 @@
 import { SERVER_URL } from "../components/consts";
+import { Page, PageQuery, pageSearchParams } from "./pagination";
 
 // REST client for the persisted-search history (GET /searches). Every /search
 // launch is saved server-side; the comparison page lists those saved searches
@@ -78,9 +79,14 @@ export interface SearchDetail extends SearchSummary {
   stages?: SearchStages;
 }
 
-// List saved searches, newest first.
-export async function fetchSearchSummaries(): Promise<SearchSummary[]> {
-  return parse<SearchSummary[]>(await fetch(BASE));
+// One page of saved searches, newest first by default.
+export async function fetchSearchSummaries(
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<SearchSummary>> {
+  return parse<Page<SearchSummary>>(
+    await fetch(`${BASE}?${pageSearchParams(query)}`, { signal }),
+  );
 }
 
 // Load one saved search including its stored results.

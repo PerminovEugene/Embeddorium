@@ -21,6 +21,12 @@ from backend.shared.storage.sql.model_to_dto import _to_pipeline_document
 from backend.shared.storage.sql.models.chunk import DocumentChunkORM
 from backend.shared.storage.sql.models.document import DocumentORM
 from backend.shared.storage.sql.models.pipeline_document import PipelineDocumentORM
+from backend.shared.storage.sql.repositories.paging import (
+    apply_filter,
+    apply_order,
+    count_rows,
+    text_filter,
+)
 
 
 class PipelineDocumentRepository:
@@ -112,16 +118,22 @@ class PipelineDocumentRepository:
         *,
         limit: int,
         offset: int,
-    ) -> list[tuple[PipelineDocument, str, int]]:
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = False,
+    ) -> tuple[list[tuple[PipelineDocument, str, int]], int]:
         """A page of indexing rows joined to what the UI needs to show them.
 
-        Each element is ``(PipelineDocument, source_url, chunk_count)``. The
-        source URL comes from the Dataset's canonical document (a pipeline
-        document has no URL of its own) and the chunk count is scoped to this
-        pipeline, so two pipelines indexing the same document each report their
-        own chunks. Both are resolved in one query to avoid N+1 lookups.
+        Returns ``(rows, total)`` where each row is
+        ``(PipelineDocument, source_url, chunk_count)``. The source URL comes
+        from the Dataset's canonical document (a pipeline document has no URL of
+        its own) and the chunk count is scoped to this pipeline, so two
+        pipelines indexing the same document each report their own chunks. Both
+        are resolved in one query to avoid N+1 lookups.
 
-        Ordered by ``created_at ASC`` for a stable page order.
+        Filtering and sorting run in SQL over the joined columns — a run can hold
+        hundreds of thousands of documents, so "find the failed one" has to be a
+        query, not a scan of every page.
         """
         chunk_counts = (
             select(
@@ -132,27 +144,45 @@ class PipelineDocumentRepository:
             .group_by(DocumentChunkORM.document_id)
             .subquery()
         )
+        chunk_count = func.coalesce(chunk_counts.c.chunk_count, 0)
         stmt = (
-            select(
-                PipelineDocumentORM,
-                DocumentORM.source_url,
-                func.coalesce(chunk_counts.c.chunk_count, 0),
-            )
+            select(PipelineDocumentORM, DocumentORM.source_url, chunk_count)
             .join(DocumentORM, PipelineDocumentORM.document_id == DocumentORM.id)
             .outerjoin(
                 chunk_counts,
                 PipelineDocumentORM.document_id == chunk_counts.c.document_id,
             )
             .where(PipelineDocumentORM.pipeline_id == pipeline_id)
-            .order_by(PipelineDocumentORM.created_at.asc())
-            .limit(limit)
-            .offset(offset)
+        )
+        stmt = apply_filter(
+            stmt,
+            text_filter(
+                q,
+                DocumentORM.source_url,
+                PipelineDocumentORM.status,
+                PipelineDocumentORM.error,
+            ),
+        )
+        stmt = apply_order(
+            stmt,
+            columns={
+                "sourceUrl": DocumentORM.source_url,
+                "status": PipelineDocumentORM.status,
+                "chunkCount": chunk_count,
+                "createdAt": PipelineDocumentORM.created_at,
+                "updatedAt": PipelineDocumentORM.updated_at,
+                "completedAt": PipelineDocumentORM.completed_at,
+            },
+            sort=sort,
+            descending=descending,
+            tiebreaker=PipelineDocumentORM.created_at,
         )
         with Session(self.engine) as session:
+            total = count_rows(session, stmt)
+            rows = session.execute(stmt.limit(limit).offset(offset)).all()
             return [
-                (_to_pipeline_document(row[0]), row[1] or "", int(row[2]))
-                for row in session.execute(stmt).all()
-            ]
+                (_to_pipeline_document(row[0]), row[1] or "", int(row[2])) for row in rows
+            ], total
 
     def count_by_pipeline(self, pipeline_id: uuid.UUID) -> int:
         with Session(self.engine) as session:

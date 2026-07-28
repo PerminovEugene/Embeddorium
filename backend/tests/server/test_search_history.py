@@ -64,7 +64,7 @@ def _make_search(results: list[dict] | None = None) -> Search:
 
 def _mock_store(search: Search | None) -> MagicMock:
     store = MagicMock()
-    store.searches.list_recent.return_value = [search] if search else []
+    store.searches.page.return_value = ([search], 1) if search else ([], 0)
     store.searches.get.return_value = search
     # Only the label is joined from the live query; the text comes from the
     # execution's own snapshot.
@@ -82,7 +82,9 @@ def test_list_searches_joins_run_and_input_info():
         res = client.get("/searches")
 
     assert res.status_code == 200
-    [item] = res.json()
+    body = res.json()
+    assert body["total"] == 1
+    [item] = body["items"]
     assert item["id"] == str(_SEARCH_ID)
     assert item["pipelineId"] == str(_RUN_ID)
     assert item["runName"] == "run-a"

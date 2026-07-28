@@ -11,6 +11,17 @@ from sqlalchemy.orm import Session
 from backend.shared.models import PipelineRun
 from backend.shared.storage.sql.model_to_dto import _to_pipeline_run
 from backend.shared.storage.sql.models.pipeline_run import PipelineRunORM
+from backend.shared.storage.sql.repositories.paging import simple_page
+
+# API sort keys for the indexing-run list, mapped to columns.
+_SORT_COLUMNS = {
+    "name": PipelineRunORM.name,
+    "status": PipelineRunORM.status,
+    "dataset": PipelineRunORM.dataset["name"].astext,
+    "startedAt": PipelineRunORM.started_at,
+    "finishedAt": PipelineRunORM.finished_at,
+    "createdAt": PipelineRunORM.created_at,
+}
 
 
 class PipelineRunRepository:
@@ -167,3 +178,37 @@ class PipelineRunRepository:
                 .limit(limit)
             )
             return [_to_pipeline_run(orm) for orm in session.scalars(stmt).all()]
+
+    def page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+    ) -> tuple[List[PipelineRun], int]:
+        """One filtered, ordered page of pipeline runs with its matched total.
+
+        The free-text filter also matches the dataset name, which lives in the
+        run's ``dataset`` JSONB snapshot rather than a column — that snapshot is
+        how a run records which corpus it indexed, so it is what a reader
+        searching "runs over corpus X" means.
+        """
+        return simple_page(
+            self.engine,
+            PipelineRunORM,
+            to_domain=_to_pipeline_run,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_SORT_COLUMNS,
+            tiebreaker=PipelineRunORM.created_at,
+            search_columns=(
+                PipelineRunORM.name,
+                PipelineRunORM.status,
+                PipelineRunORM.dataset["name"].astext,
+            ),
+        )

@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
@@ -29,8 +30,19 @@ export const PAGE_SIZE = 200_000;
 const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
   datasetId,
 }) => {
-  const { items, loading, error, reload } = useDatasetArtifacts(datasetId);
-  const [query, setQuery] = useState("");
+  const {
+    items,
+    total,
+    loading,
+    error,
+    reload,
+    query,
+    setQuery,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+  } = useDatasetArtifacts(datasetId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [requestedKind, setRequestedKind] =
     useState<DatasetArtifactKind>("parsed");
@@ -45,6 +57,9 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
     start: 0,
   });
 
+  // Only sources that actually stored a file can be opened. This narrows the
+  // *current page* rather than the query, so the paging controls keep counting
+  // sources, not readable ones — a page can legitimately be all in-progress.
   const inspectable = useMemo(
     () => items.filter((item) => item.rawArtifact || item.parsedArtifact),
     [items],
@@ -109,26 +124,17 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
     };
   }, [datasetId, selected, kind, windowStart]);
 
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return inspectable;
-    return inspectable.filter((item) =>
-      [
-        item.sourceUrl,
-        item.finalUrl,
-        item.rawArtifact?.path,
-        item.parsedArtifact?.path,
-      ].some((value) => value?.toLowerCase().includes(needle)),
-    );
-  }, [inspectable, query]);
+  // The search box filters on the server, so the page already *is* the result.
+  const visible = inspectable;
 
-  if (loading) return <LoadingState label="Loading source artifacts…" />;
   if (error) {
     return (
-      <ErrorState message={error} onRetry={() => void reload()} size="inline" />
+      <ErrorState message={error} onRetry={reload} size="inline" />
     );
   }
-  if (inspectable.length === 0) {
+  // Only bail out to a full-page empty state when the dataset genuinely has
+  // nothing — with a search active the reader still needs the search box.
+  if (!loading && total === 0 && !query.trim()) {
     return (
       <EmptyState
         title="No source artifacts"
@@ -144,7 +150,9 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
       <Panel className="flex min-h-0 flex-col">
         <PanelHeader
           title="Sources"
-          description={`${inspectable.length} with stored artifacts`}
+          description={
+            query.trim() ? `${total} matching` : `${total} prepared sources`
+          }
         />
         <PanelBody padding="tight" className="border-b border-line">
           <SearchInput
@@ -157,8 +165,17 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
           padding="none"
           className="max-h-[65vh] min-h-0 flex-1 overflow-y-auto"
         >
-          {visible.length === 0 ? (
-            <EmptyState title="No matching sources" size="inline" />
+          {loading ? (
+            <LoadingState label="Loading source artifacts…" />
+          ) : visible.length === 0 ? (
+            <EmptyState
+              title={
+                query.trim()
+                  ? "No matching sources"
+                  : "No readable artifacts on this page"
+              }
+              size="inline"
+            />
           ) : (
             <ul className="flex flex-col gap-1 p-2">
               {visible.map((item) => {
@@ -202,6 +219,15 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
             </ul>
           )}
         </PanelBody>
+        <Pagination
+          total={total}
+          limit={limit}
+          offset={offset}
+          onOffsetChange={setOffset}
+          onLimitChange={setLimit}
+          itemLabel="source"
+          loading={loading}
+        />
       </Panel>
 
       <Panel className="min-w-0">

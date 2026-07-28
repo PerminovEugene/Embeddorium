@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from qdrant_client import QdrantClient
 
+from backend.server.common import Page, PageParams, page_params
 from backend.server.dependencies import get_qdrant_client, get_sql_store
 from backend.server.search.history import get_search, list_searches
 from backend.server.search.schemas import (
@@ -29,10 +30,19 @@ async def search(
     return await search_db(store, qdrant, request)
 
 
-@router.get("/searches", response_model=list[SearchSummaryOut])
-async def search_history(store: SqlStore = Depends(get_sql_store)):
-    """List persisted search launches (newest first), without result hits."""
-    return list_searches(store)
+_history_page = page_params(
+    sortable=("text", "createdAt"),
+    default_sort="createdAt",
+)
+
+
+@router.get("/searches", response_model=Page[SearchSummaryOut])
+async def search_history(
+    params: PageParams = Depends(_history_page),
+    store: SqlStore = Depends(get_sql_store),
+) -> Page[SearchSummaryOut]:
+    """One page of persisted search launches, without result hits."""
+    return list_searches(store, params)
 
 
 @router.get("/searches/{search_id}", response_model=SearchDetailOut)

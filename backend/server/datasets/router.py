@@ -17,10 +17,11 @@ from qdrant_client import QdrantClient
 
 from backend.server.datasets.prepare import seed_dataset_preparation
 from backend.server.datasets.reset import DatasetResetError, reset_dataset_corpus
+from backend.server.common import Page, PageParams, page_params
 from backend.server.datasets.schemas import (
     DatasetIn,
     DatasetOut,
-    DatasetTargetsPage,
+    DatasetTargetOut,
     crawl_target_to_out,
     dataset_in_to_domain,
     dataset_to_out,
@@ -51,10 +52,26 @@ def _parse_id(dataset_id: str) -> uuid.UUID:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
 
-@router.get("", response_model=list[DatasetOut], response_model_by_alias=True)
-async def list_datasets(store: SqlStore = Depends(get_sql_store)) -> list[DatasetOut]:
-    """List every dataset, newest first."""
-    return [dataset_to_out(d) for d in store.datasets.list_recent()]
+_dataset_page = page_params(
+    sortable=("name", "sourceType", "preparationStatus", "preparedAt", "createdAt"),
+    default_sort="createdAt",
+)
+
+
+@router.get("", response_model=Page[DatasetOut], response_model_by_alias=True)
+async def list_datasets(
+    params: PageParams = Depends(_dataset_page),
+    store: SqlStore = Depends(get_sql_store),
+) -> Page[DatasetOut]:
+    """One page of datasets, newest first by default."""
+    datasets, total = store.datasets.page(
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+    )
+    return Page.of([dataset_to_out(d) for d in datasets], total, params)
 
 
 @router.post("", response_model=DatasetOut, response_model_by_alias=True)
@@ -239,17 +256,23 @@ async def prepare_dataset(
     return dataset_to_out(updated or dataset)
 
 
+_target_page = page_params(
+    sortable=("url", "status", "outcome", "detail", "depth", "createdAt", "processedAt"),
+    default_sort="createdAt",
+    default_dir="asc",
+)
+
+
 @router.get(
     "/{dataset_id}/targets",
-    response_model=DatasetTargetsPage,
+    response_model=Page[DatasetTargetOut],
     response_model_by_alias=True,
 )
 async def list_dataset_targets(
     dataset_id: str,
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    params: PageParams = Depends(_target_page),
     store: SqlStore = Depends(get_sql_store),
-) -> DatasetTargetsPage:
+) -> Page[DatasetTargetOut]:
     """Paginated per-source progress for a Dataset's preparation.
 
     This is the preparation counterpart to ``/pipeline-runs/{id}/targets``:
@@ -260,11 +283,12 @@ async def list_dataset_targets(
     if store.datasets.get(parsed) is None:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
-    total = store.crawl_targets.count_by_dataset(parsed)
-    targets = store.crawl_targets.list_by_dataset(parsed, limit=limit, offset=offset)
-    return DatasetTargetsPage(
-        items=[crawl_target_to_out(t) for t in targets],
-        total=total,
-        limit=limit,
-        offset=offset,
+    targets, total = store.crawl_targets.page_by_dataset(
+        parsed,
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
     )
+    return Page.of([crawl_target_to_out(t) for t in targets], total, params)

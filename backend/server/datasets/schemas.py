@@ -117,15 +117,6 @@ class DatasetTargetOut(_CamelModel):
     processed_at: Optional[datetime] = None
 
 
-class DatasetTargetsPage(_CamelModel):
-    """Paginated per-source preparation progress for one Dataset."""
-
-    items: List[DatasetTargetOut]
-    total: int
-    limit: int
-    offset: int
-
-
 def crawl_target_to_out(target: CrawlTarget) -> DatasetTargetOut:
     """Map a domain ``CrawlTarget`` to its camelCase preparation response."""
     return DatasetTargetOut(

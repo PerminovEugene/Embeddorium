@@ -7,16 +7,20 @@ import IndexingPage from "./IndexingPage";
 vi.mock("../api/ingestionPipelines", () => ({
   createIngestionPipelines: vi.fn(),
   deleteIngestionPipeline: vi.fn(),
-  fetchIngestionPipelines: vi.fn(() => new Promise(() => undefined)),
+  // The list is server-paged; a never-settling page keeps it in its loading
+  // state for the tab-navigation assertions below.
+  fetchIngestionPipelinePage: vi.fn(() => new Promise(() => undefined)),
   launchIngestionPipeline: vi.fn(),
 }));
 
+// The page needs every provider/dataset for its launch selectors, so it calls
+// the collect-all-pages helpers rather than the paged endpoints.
 vi.mock("../api/providers", () => ({
-  fetchProviders: vi.fn(async () => []),
+  fetchAllProviders: vi.fn(async () => []),
 }));
 
 vi.mock("../api/datasets", () => ({
-  fetchDatasets: vi.fn(async () => []),
+  fetchAllDatasets: vi.fn(async () => []),
 }));
 
 vi.mock("../api/actorConfigs", () => ({

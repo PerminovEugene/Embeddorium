@@ -4,6 +4,7 @@ import {
   deleteProvider,
   fetchProviderConfigs,
   fetchProviders,
+  ProviderRuntime,
   updateProvider,
 } from "../api/providers";
 import {
@@ -11,10 +12,25 @@ import {
   ProviderFormValues,
   ProviderTypeConfig,
 } from "../components/providers/types";
+import { PageQuery } from "../api/pagination";
+import { usePagedResource } from "./usePagedResource";
 
 interface UseProvidersResult {
   providers: Provider[];
   providerConfigs: ProviderTypeConfig[];
+  // Providers matching the current filter, across all pages.
+  total: number;
+  query: string;
+  setQuery: (next: string) => void;
+  // Registry facets, applied server-side alongside the text filter.
+  modelType: string | null;
+  setModelType: (next: string | null) => void;
+  runtime: ProviderRuntime | null;
+  setRuntime: (next: ProviderRuntime | null) => void;
+  limit: number;
+  setLimit: (next: number) => void;
+  offset: number;
+  setOffset: (next: number) => void;
   loading: boolean;
   // Non-null when the initial load failed; the page renders an ErrorState.
   loadError: string | null;
@@ -39,38 +55,55 @@ const message = (err: unknown, fallback: string) =>
  * free of fetch plumbing.
  */
 export function useProviders(): UseProvidersResult {
-  const [providers, setProviders] = useState<Provider[]>([]);
   const [providerConfigs, setProviderConfigs] = useState<ProviderTypeConfig[]>(
     []
   );
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [modelType, setModelTypeValue] = useState<string | null>(null);
+  const [runtime, setRuntimeValue] = useState<ProviderRuntime | null>(null);
 
+  const fetchPage = useCallback(
+    (query: PageQuery, signal: AbortSignal) =>
+      fetchProviders({ ...query, modelType, runtime }, signal),
+    [modelType, runtime],
+  );
+
+  const {
+    items: providers,
+    setItems: setProviders,
+    total,
+    loading,
+    error: loadError,
+    query,
+    setQuery,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+    reload,
+  } = usePagedResource<Provider>({
+    fetchPage,
+    pageSize: 25,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load providers",
+  });
+
+  // The provider-type configs are a bounded plugin registry, not a list — they
+  // load once and are not paged.
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setLoadError(null);
-    Promise.all([fetchProviders(), fetchProviderConfigs()])
-      .then(([providerData, configData]) => {
-        if (!active) return;
-        setProviders(providerData);
-        setProviderConfigs(configData);
+    fetchProviderConfigs()
+      .then((configData) => {
+        if (active) setProviderConfigs(configData);
       })
-      .catch((err: unknown) => {
-        if (active) setLoadError(message(err, "Failed to load providers"));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      .catch((err: unknown) =>
+        console.error("Failed to load provider configs:", err),
+      );
     return () => {
       active = false;
     };
-  }, [reloadToken]);
-
-  const reload = useCallback(() => setReloadToken((t) => t + 1), []);
+  }, []);
 
   const save = useCallback(
     async (id: string | null, values: ProviderFormValues) => {
@@ -85,8 +118,9 @@ export function useProviders(): UseProvidersResult {
           return updated;
         }
         const created = await createProvider(values);
-        // The list endpoint returns newest first, so a new row goes on top.
-        setProviders((prev) => [created, ...prev]);
+        // Refetch: where the new row lands depends on the active sort, filter
+        // and page, none of which a local prepend would respect.
+        reload();
         return created;
       } catch (err: unknown) {
         setActionError(message(err, "Failed to save provider"));
@@ -95,7 +129,7 @@ export function useProviders(): UseProvidersResult {
         setSubmitting(false);
       }
     },
-    []
+    [setProviders, reload]
   );
 
   const remove = useCallback(async (id: string) => {
@@ -103,7 +137,8 @@ export function useProviders(): UseProvidersResult {
     setActionError(null);
     try {
       await deleteProvider(id);
-      setProviders((prev) => prev.filter((p) => p.id !== id));
+      // Refetch so the page backfills and `total` stays accurate.
+      reload();
       return true;
     } catch (err: unknown) {
       setActionError(message(err, "Failed to delete provider"));
@@ -111,11 +146,40 @@ export function useProviders(): UseProvidersResult {
     } finally {
       setSubmitting(false);
     }
-  }, []);
+  }, [reload]);
+
+  // Narrowing a facet changes which rows exist, so the old page number no
+  // longer refers to anything the reader was looking at.
+  const setModelType = useCallback(
+    (next: string | null) => {
+      setModelTypeValue(next);
+      setOffset(0);
+    },
+    [setOffset],
+  );
+
+  const setRuntime = useCallback(
+    (next: ProviderRuntime | null) => {
+      setRuntimeValue(next);
+      setOffset(0);
+    },
+    [setOffset],
+  );
 
   return {
     providers,
     providerConfigs,
+    total,
+    query,
+    setQuery,
+    modelType,
+    setModelType,
+    runtime,
+    setRuntime,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
     loading,
     loadError,
     actionError,

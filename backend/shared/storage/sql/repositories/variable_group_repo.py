@@ -10,6 +10,14 @@ from sqlalchemy.orm import Session
 from backend.shared.models import VariableGroup
 from backend.shared.storage.sql.model_to_dto import _to_variable_group
 from backend.shared.storage.sql.models.variable_group import VariableGroupORM
+from backend.shared.storage.sql.repositories.paging import simple_page
+
+# API sort keys for the variable-group library, mapped to columns.
+_SORT_COLUMNS = {
+    "name": VariableGroupORM.name,
+    "createdAt": VariableGroupORM.created_at,
+    "updatedAt": VariableGroupORM.updated_at,
+}
 
 
 class VariableGroupRepository:
@@ -53,6 +61,30 @@ class VariableGroupRepository:
                 .limit(limit)
             )
             return [_to_variable_group(orm) for orm in session.scalars(stmt).all()]
+
+    def page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+    ) -> tuple[List[VariableGroup], int]:
+        """One filtered, ordered page of variable groups with its matched total."""
+        return simple_page(
+            self.engine,
+            VariableGroupORM,
+            to_domain=_to_variable_group,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_SORT_COLUMNS,
+            tiebreaker=VariableGroupORM.created_at,
+            search_columns=(VariableGroupORM.name,),
+        )
 
     def update(
         self, group_id: uuid.UUID, group: VariableGroup

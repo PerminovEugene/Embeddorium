@@ -25,6 +25,17 @@ const ProvidersPage = () => {
   const {
     providers,
     providerConfigs,
+    total,
+    query,
+    setQuery,
+    modelType,
+    setModelType,
+    runtime,
+    setRuntime,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
     loading,
     loadError,
     actionError,
@@ -103,6 +114,17 @@ const ProvidersPage = () => {
                 onCreateNew={() => select(null)}
                 creating={selectedId === null}
                 loading={loading}
+                total={total}
+                query={query}
+                onQueryChange={setQuery}
+                modelType={modelType}
+                onModelTypeChange={setModelType}
+                runtime={runtime}
+                onRuntimeChange={setRuntime}
+                limit={limit}
+                onLimitChange={setLimit}
+                offset={offset}
+                onOffsetChange={setOffset}
               />
             </Panel>
 

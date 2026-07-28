@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import {
   EvaluationCase,
   SearchQuery,
-  fetchSearchQueries,
+  fetchAllSearchQueries,
 } from "../../api/evaluation";
 import Card from "../common/Card";
 
@@ -40,7 +40,7 @@ const QueryPane: React.FC<Props> = ({
 
   useEffect(() => {
     if (!showLibrary) return;
-    fetchSearchQueries(true)
+    fetchAllSearchQueries(true)
       .then(setLibrary)
       .catch((err) => console.error("Failed to load saved queries:", err));
   }, [showLibrary]);

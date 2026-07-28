@@ -1,4 +1,5 @@
 import { SERVER_URL } from "../components/consts";
+import { Page, PageQuery, pageSearchParams } from "./pagination";
 
 const BASE = `${SERVER_URL}/datasets`;
 
@@ -42,11 +43,13 @@ export interface DatasetSourceArtifact {
   parsedArtifact: DatasetArtifactRef | null;
 }
 
-export interface DatasetSourceArtifactPage {
-  items: DatasetSourceArtifact[];
-  total: number;
-  limit: number;
-  offset: number;
+/**
+ * A page of preparation results, plus the outcome tally for the whole
+ * (filtered) dataset. The counts come from the server because they describe
+ * every matching source, not the fifty rows on this page.
+ */
+export interface DatasetSourceArtifactPage extends Page<DatasetSourceArtifact> {
+  outcomeCounts: Record<DatasetArtifactOutcome, number>;
 }
 
 export interface DatasetArtifactContent {
@@ -61,39 +64,21 @@ export interface DatasetArtifactContent {
   truncated: boolean;
 }
 
-export async function fetchDatasetSourceArtifacts(
-  datasetId: string,
-  options: { limit?: number; offset?: number } = {},
-): Promise<DatasetSourceArtifactPage> {
-  const params = new URLSearchParams({
-    limit: String(options.limit ?? 200),
-    offset: String(options.offset ?? 0),
-  });
-  return parse<DatasetSourceArtifactPage>(
-    await fetch(`${BASE}/${datasetId}/source-artifacts?${params}`),
-  );
+export interface DatasetArtifactQuery extends PageQuery {
+  /** Narrow to one preparation outcome. Applied in SQL, before the count. */
+  outcome?: DatasetArtifactOutcome | null;
 }
 
-// Results and the viewer both need the complete preparation set. Page through
-// the bounded server API instead of silently stopping after the first page.
-export async function fetchAllDatasetSourceArtifacts(
+export async function fetchDatasetSourceArtifacts(
   datasetId: string,
-): Promise<DatasetSourceArtifact[]> {
-  const items: DatasetSourceArtifact[] = [];
-  const pageSize = 200;
-  let total = 0;
-
-  do {
-    const page = await fetchDatasetSourceArtifacts(datasetId, {
-      limit: pageSize,
-      offset: items.length,
-    });
-    items.push(...page.items);
-    total = page.total;
-    if (page.items.length === 0) break;
-  } while (items.length < total);
-
-  return items;
+  { outcome, ...page }: DatasetArtifactQuery = {},
+  signal?: AbortSignal,
+): Promise<DatasetSourceArtifactPage> {
+  const params = pageSearchParams(page);
+  if (outcome) params.set("outcome", outcome);
+  return parse<DatasetSourceArtifactPage>(
+    await fetch(`${BASE}/${datasetId}/source-artifacts?${params}`, { signal }),
+  );
 }
 
 // The server caps one response at MAX_CONTENT_CHARS and reports the window it

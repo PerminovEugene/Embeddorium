@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useFormContext } from "../FormContext";
-import { fetchProviders } from "../../api/providers";
+import { fetchAllProviders } from "../../api/providers";
 import { Provider } from "../providers/types";
 import { Field, IconButton, Select, Toggle } from "../ui";
 import StageSection from "./StageSection";
@@ -31,7 +31,7 @@ const RerankingStage: React.FC = () => {
   const loadProviders = () => {
     setLoading(true);
     setError(null);
-    fetchProviders()
+    fetchAllProviders()
       // Only cross-encoder providers can rerank; the backend rejects anything
       // else, so never offer it here.
       .then((all) => all.filter((p) => p.modelType === "cross-encoder"))

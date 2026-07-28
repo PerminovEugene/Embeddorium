@@ -11,9 +11,12 @@ import {
   ErrorBanner,
   IconButton,
   LoadingState,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
+  Toolbar,
 } from "../ui";
 import type { Column } from "../ui";
 import ComparisonTable from "./ComparisonTable";
@@ -25,12 +28,15 @@ function formatDateTime(dt: string | null | undefined): string {
   return new Date(dt).toLocaleString();
 }
 
+// Only `query` and `launched` carry a `sortKey`: the other columns are derived
+// from a joined run or from the stored search config, neither of which the
+// /searches endpoint can order by. A header that sorted only the current page
+// would claim to sort the whole history.
 const COLUMNS: Column<SearchSummary>[] = [
   {
     key: "run",
     header: "Run",
     width: "14rem",
-    sortValue: (s) => s.runName || s.pipelineId,
     render: (s) => (
       <span
         className="block truncate font-medium text-ink"
@@ -44,7 +50,6 @@ const COLUMNS: Column<SearchSummary>[] = [
     key: "dataset",
     header: "Dataset",
     width: "10rem",
-    sortValue: (s) => s.datasetName,
     render: (s) => (
       <span className="block truncate" title={s.datasetName}>
         {s.datasetName || "—"}
@@ -54,7 +59,7 @@ const COLUMNS: Column<SearchSummary>[] = [
   {
     key: "query",
     header: "Query",
-    sortValue: (s) => s.renderedText,
+    sortKey: "text",
     render: (s) => (
       <span className="block truncate text-ink" title={s.renderedText}>
         {s.renderedText || "—"}
@@ -65,7 +70,6 @@ const COLUMNS: Column<SearchSummary>[] = [
     key: "method",
     header: "Method",
     secondary: true,
-    sortValue: (s) => s.searchMethod,
     render: (s) => <Badge mono>{s.searchMethod}</Badge>,
   },
   {
@@ -73,21 +77,19 @@ const COLUMNS: Column<SearchSummary>[] = [
     header: "Top K",
     align: "right",
     secondary: true,
-    sortValue: (s) => s.topK,
     render: (s) => s.topK ?? "—",
   },
   {
     key: "results",
     header: "Results",
     align: "right",
-    sortValue: (s) => s.resultCount,
     render: (s) => s.resultCount,
   },
   {
     key: "launched",
     header: "Launched",
     align: "right",
-    sortValue: (s) => s.createdAt,
+    sortKey: "createdAt",
     render: (s) => (
       <span className="whitespace-nowrap">{formatDateTime(s.createdAt)}</span>
     ),
@@ -99,6 +101,17 @@ interface HistoryTabProps {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  // Server-side paging, filtering and sorting, owned by `useSavedSearches`.
+  total: number;
+  query: string;
+  onQueryChange: (next: string) => void;
+  sortKey: string | null;
+  sortDir: "asc" | "desc";
+  onSortChange: (key: string) => void;
+  limit: number;
+  onLimitChange: (next: number) => void;
+  offset: number;
+  onOffsetChange: (next: number) => void;
   // Queues a search for comparison and switches to the Compare tab.
   onCompare: (id: string) => void;
   // Open this run in the Inspect tab: one search, traced stage by stage.
@@ -118,6 +131,16 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
   onRetry,
   onCompare,
   onInspect,
+  total,
+  query,
+  onQueryChange,
+  sortKey,
+  sortDir,
+  onSortChange,
+  limit,
+  onLimitChange,
+  offset,
+  onOffsetChange,
 }) => {
   // The search queued for deletion, awaiting confirmation.
   const [pendingDelete, setPendingDelete] = useState<SearchSummary | null>(null);
@@ -228,8 +251,8 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
           description={
             selectedCount > 0
               ? `${selectedCount} selected`
-              : summaries.length > 0
-                ? `${summaries.length} saved search run${summaries.length === 1 ? "" : "s"}`
+              : total > 0
+                ? `${total} saved search run${total === 1 ? "" : "s"}`
                 : undefined
           }
           actions={
@@ -258,6 +281,14 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
             ) : undefined
           }
         />
+        <Toolbar>
+          <SearchInput
+            value={query}
+            onValueChange={onQueryChange}
+            placeholder="Filter by query text…"
+            className="min-w-64 flex-1"
+          />
+        </Toolbar>
         <PanelBody padding="none">
           <DataTable
             columns={columns}
@@ -269,13 +300,31 @@ const HistoryTab: React.FC<HistoryTabProps> = ({
             selectedKey={activeId}
             selectedKeys={selectedKeys}
             onSelectedKeysChange={setSelectedKeys}
-            initialSortKey="launched"
-            initialSortDir="desc"
+            sortKey={sortKey}
+            sortDir={sortDir}
+            onSortChange={onSortChange}
             empty={
               <EmptyState
                 icon={<History size={18} />}
-                title="No saved searches yet"
-                description="Runs from the Search tab appear here when “save results” is enabled."
+                title={
+                  query.trim() ? "No matching searches" : "No saved searches yet"
+                }
+                description={
+                  query.trim()
+                    ? "Try a different query filter."
+                    : "Runs from the Search tab appear here when “save results” is enabled."
+                }
+              />
+            }
+            footer={
+              <Pagination
+                total={total}
+                limit={limit}
+                offset={offset}
+                onOffsetChange={onOffsetChange}
+                onLimitChange={onLimitChange}
+                itemLabel="search"
+                loading={loading}
               />
             }
           />

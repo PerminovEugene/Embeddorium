@@ -20,6 +20,10 @@ interface MasterListProps<T> {
   skeletonRows?: number;
   // Extra classes on the scroll container (height constraints, flex-1, …).
   className?: string;
+  // Pinned above the rows — a search box for a server-filtered list.
+  header?: React.ReactNode;
+  // Pinned below the rows — a <Pagination /> for a server-paged list.
+  footer?: React.ReactNode;
 }
 
 /**
@@ -41,53 +45,70 @@ function MasterList<T>({
   loading,
   skeletonRows = 6,
   className,
+  header,
+  footer,
 }: MasterListProps<T>) {
-  if (loading) {
-    return <SkeletonRows rows={skeletonRows} />;
-  }
-
-  if (items.length === 0) {
-    return typeof empty === "string" ? (
-      <p className="p-3 text-sm text-ink-muted">{empty}</p>
-    ) : (
-      <>{empty}</>
+  // Only the rows swap for a loading/empty state: the search box and pagination
+  // must stay put, or filtering down to zero results would remove the very
+  // control needed to widen the filter again.
+  const rows = () => {
+    if (loading) return <SkeletonRows rows={skeletonRows} />;
+    if (items.length === 0) {
+      return typeof empty === "string" ? (
+        <p className="p-3 text-sm text-ink-muted">{empty}</p>
+      ) : (
+        <>{empty}</>
+      );
+    }
+    return (
+      <ul className={cx("flex flex-col gap-1.5 overflow-y-auto p-2", className)}>
+        {items.map((item) => {
+          const key = getKey(item);
+          const selected = key === selectedKey;
+          return (
+            <li key={key}>
+              <div
+                role="button"
+                tabIndex={0}
+                aria-current={selected || undefined}
+                onClick={() => onSelect?.(item)}
+                onKeyDown={(e) => {
+                  // Enter / Space activate, matching native button semantics.
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelect?.(item);
+                  }
+                }}
+                className={cx(
+                  "flex cursor-pointer flex-col gap-2 rounded-md border px-3 py-2.5",
+                  "transition-colors duration-150 outline-none",
+                  "focus-visible:ring-2 focus-visible:ring-accent/40",
+                  selected
+                    ? "border-accent bg-surface-input ring-2 ring-accent/40"
+                    : "border-line bg-surface-input hover:border-accent/50"
+                )}
+              >
+                {renderItem(item, { selected })}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     );
-  }
+  };
+
+  // Without a header or footer this is the bare list it always was, so existing
+  // callers keep their layout exactly.
+  if (!header && !footer) return rows();
 
   return (
-    <ul className={cx("flex flex-col gap-1.5 overflow-y-auto p-2", className)}>
-      {items.map((item) => {
-        const key = getKey(item);
-        const selected = key === selectedKey;
-        return (
-          <li key={key}>
-            <div
-              role="button"
-              tabIndex={0}
-              aria-current={selected || undefined}
-              onClick={() => onSelect?.(item)}
-              onKeyDown={(e) => {
-                // Enter / Space activate, matching native button semantics.
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect?.(item);
-                }
-              }}
-              className={cx(
-                "flex cursor-pointer flex-col gap-2 rounded-md border px-3 py-2.5",
-                "transition-colors duration-150 outline-none",
-                "focus-visible:ring-2 focus-visible:ring-accent/40",
-                selected
-                  ? "border-accent bg-surface-input ring-2 ring-accent/40"
-                  : "border-line bg-surface-input hover:border-accent/50"
-              )}
-            >
-              {renderItem(item, { selected })}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {header}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {rows()}
+      </div>
+      {footer}
+    </div>
   );
 }
 

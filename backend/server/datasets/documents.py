@@ -28,19 +28,25 @@ That constraint drives the whole design here:
 from __future__ import annotations
 
 import uuid
-from enum import StrEnum
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from backend.server.common import Page, PageParams, page_params
 from backend.server.dependencies import get_sql_store
 from backend.shared.pipeline.corpus_identity import (
     compute_corpus_fingerprint,
     read_document_text,
 )
-from backend.shared.models import CrawlTarget, Document, SourceFetch
+from backend.shared.models import (
+    CrawlTarget,
+    Document,
+    PreparationOutcome,
+    SourceFetch,
+    preparation_outcome,
+)
 from backend.shared.pipeline.source_files import (
     read_source_file,
     resolve_source_file_path,
@@ -74,13 +80,6 @@ class DatasetDocumentOut(_CamelModel):
     length: int = 0
 
 
-class DatasetDocumentListOut(_CamelModel):
-    items: list[DatasetDocumentOut]
-    total: int
-    limit: int
-    offset: int
-
-
 class DatasetDocumentContentOut(_CamelModel):
     """A (window of) canonical parsed text.
 
@@ -108,14 +107,10 @@ class DatasetCorpusOut(_CamelModel):
     document_count: int
 
 
-class DatasetArtifactOutcome(StrEnum):
-    """User-facing result of one source's preparation attempt."""
-
-    PREPARED = "prepared"
-    FILTERED_OUT = "filtered_out"
-    SKIPPED = "skipped"
-    FAILED = "failed"
-    IN_PROGRESS = "in_progress"
+# The user-facing result of one source's preparation attempt. Aliased rather
+# than redeclared: the repository filters and tallies on this same enum, and two
+# copies would let the wire values drift from the SQL they are matched against.
+DatasetArtifactOutcome = PreparationOutcome
 
 
 class DatasetArtifactRefOut(_CamelModel):
@@ -142,11 +137,14 @@ class DatasetSourceArtifactOut(_CamelModel):
     parsed_artifact: DatasetArtifactRefOut | None = None
 
 
-class DatasetSourceArtifactListOut(_CamelModel):
-    items: list[DatasetSourceArtifactOut]
-    total: int
-    limit: int
-    offset: int
+class DatasetSourceArtifactPage(Page[DatasetSourceArtifactOut]):
+    """A page of preparation results plus the whole-Dataset outcome tally.
+
+    Keyed by outcome value rather than typed per outcome so adding an outcome
+    does not break older clients reading the map.
+    """
+
+    outcome_counts: dict[str, int] = {}
 
 
 class DatasetArtifactContentOut(_CamelModel):
@@ -209,16 +207,11 @@ def _artifact_records(store: SqlStore, target: CrawlTarget):
 
 
 def _artifact_outcome(target: CrawlTarget, document: Document | None) -> DatasetArtifactOutcome:
-    if document is not None:
-        return DatasetArtifactOutcome.PREPARED
-    status = str(target.status)
-    if status == "skipped" and target.skip_reason == "not_relevant":
-        return DatasetArtifactOutcome.FILTERED_OUT
-    if status.startswith("skipped"):
-        return DatasetArtifactOutcome.SKIPPED
-    if status.startswith("failed"):
-        return DatasetArtifactOutcome.FAILED
-    return DatasetArtifactOutcome.IN_PROGRESS
+    return preparation_outcome(
+        str(target.status),
+        target.skip_reason,
+        has_document=document is not None,
+    )
 
 
 def _artifact_to_out(
@@ -263,25 +256,48 @@ def _window_content(text: str, start: int, end: int | None) -> tuple[str, int, i
     return text[window_start:window_end], window_start, window_end, truncated
 
 
+_artifact_page = page_params(
+    default_limit=100,
+    sortable=("url", "status", "outcome", "detail", "createdAt"),
+    default_sort="createdAt",
+    default_dir="asc",
+)
+
+
 @router.get(
     "/{dataset_id}/source-artifacts",
-    response_model=DatasetSourceArtifactListOut,
+    response_model=DatasetSourceArtifactPage,
     response_model_by_alias=True,
 )
 async def list_dataset_source_artifacts(
     dataset_id: uuid.UUID,
-    limit: int = Query(100, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    outcome: DatasetArtifactOutcome | None = Query(
+        None, description="Show only sources with this preparation outcome."
+    ),
+    params: PageParams = Depends(_artifact_page),
     store: SqlStore = Depends(get_sql_store),
-) -> DatasetSourceArtifactListOut:
-    """List preparation outcomes and raw/parsed paths for Dataset sources."""
+) -> DatasetSourceArtifactPage:
+    """List preparation outcomes and raw/parsed paths for Dataset sources.
+
+    Carries ``outcomeCounts`` alongside the page because the UI shows the tally
+    for the whole (filtered) Dataset next to a single page of rows — deriving it
+    from ``items`` would only ever describe the fifty rows on screen.
+    """
     _require_dataset(store, dataset_id)
-    total = store.crawl_targets.count_by_dataset(dataset_id)
-    targets = store.crawl_targets.list_by_dataset(dataset_id, limit=limit, offset=offset)
+    targets, total = store.crawl_targets.page_by_dataset(
+        dataset_id,
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
+        outcome=outcome,
+    )
     target_ids = [target.id for target in targets if target.id is not None]
     fetches = store.source_fetches.list_by_crawl_targets(target_ids)
     documents = store.documents.list_by_crawl_targets(target_ids)
-    return DatasetSourceArtifactListOut(
+    counts = store.crawl_targets.count_outcomes_by_dataset(dataset_id, q=params.q)
+    return DatasetSourceArtifactPage(
         items=[
             _artifact_to_out(
                 target,
@@ -291,8 +307,9 @@ async def list_dataset_source_artifacts(
             for target in targets
         ],
         total=total,
-        limit=limit,
-        offset=offset,
+        limit=params.limit,
+        offset=params.offset,
+        outcome_counts={str(key): value for key, value in counts.items()},
     )
 
 
@@ -368,55 +385,47 @@ async def get_dataset_corpus(dataset_id: uuid.UUID, store: SqlStore = Depends(ge
     )
 
 
+_document_page = page_params(
+    # Lower than the shared cap: each row costs a read of the document's text off
+    # disk to report its length, so a 200-row page is 200 file reads.
+    max_limit=100,
+    sortable=("sourceUrl", "contentType", "parserName", "language", "createdAt"),
+    default_sort="createdAt",
+)
+
+
 @router.get(
     "/{dataset_id}/documents",
-    response_model=DatasetDocumentListOut,
+    response_model=Page[DatasetDocumentOut],
     response_model_by_alias=True,
 )
 async def list_dataset_documents(
     dataset_id: uuid.UUID,
-    q: str = Query("", description="Case-insensitive filter over the source URL."),
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    params: PageParams = Depends(_document_page),
     store: SqlStore = Depends(get_sql_store),
-) -> DatasetDocumentListOut:
+) -> Page[DatasetDocumentOut]:
     """Paginated listing of a Dataset's canonical parsed documents.
 
     Paginated because a prepared corpus routinely holds thousands of files and
-    the annotation workspace must not try to render them all.
+    the annotation workspace must not try to render them all. The URL filter is
+    applied in SQL, so a search costs one indexed query rather than a read of
+    every document row in the corpus.
     """
     _require_dataset(store, dataset_id)
 
-    if q:
-        # Filtering happens over the full corpus, then pages the filtered view —
-        # paging first would let a match on page 40 disappear from a search.
-        needle = q.lower()
-        every = _all_documents(store, dataset_id)
-        matched = [d for d in every if needle in (d.source_url or "").lower()]
-        total = len(matched)
-        page = matched[offset : offset + limit]
-    else:
-        total = store.documents.count_by_dataset(dataset_id)
-        page = store.documents.list_by_dataset(dataset_id, limit=limit, offset=offset)
-
-    return DatasetDocumentListOut(
-        items=[_to_out(d, length=len(read_document_text(d))) for d in page],
-        total=total,
-        limit=limit,
-        offset=offset,
+    documents, total = store.documents.page_by_dataset(
+        dataset_id,
+        limit=params.limit,
+        offset=params.offset,
+        q=params.q,
+        sort=params.sort,
+        descending=params.descending,
     )
-
-
-def _all_documents(store: SqlStore, dataset_id: uuid.UUID) -> list[Document]:
-    documents: list[Document] = []
-    offset = 0
-    page_size = 500
-    while True:
-        page = store.documents.list_by_dataset(dataset_id, limit=page_size, offset=offset)
-        documents.extend(page)
-        if len(page) < page_size:
-            return documents
-        offset += page_size
+    return Page.of(
+        [_to_out(d, length=len(read_document_text(d))) for d in documents],
+        total,
+        params,
+    )
 
 
 @router.get(

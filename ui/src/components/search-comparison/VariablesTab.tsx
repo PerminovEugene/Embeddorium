@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Braces, Plus, Trash2, X } from "lucide-react";
 import {
   VariableGroup,
   createVariableGroup,
   deleteVariableGroup,
+  fetchVariableGroups,
   updateVariableGroup,
 } from "../../api/variableGroups";
+import { PageQuery } from "../../api/pagination";
+import { usePagedResource } from "../../hooks/usePagedResource";
 import {
   Badge,
   Button,
@@ -15,10 +18,13 @@ import {
   ErrorBanner,
   Field,
   IconButton,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
   TextInput,
+  Toolbar,
 } from "../ui";
 import type { Column } from "../ui";
 
@@ -39,12 +45,9 @@ interface ValueRow {
 const newRow = (value = ""): ValueRow => ({ id: crypto.randomUUID(), value });
 
 interface VariablesTabProps {
-  groups: VariableGroup[];
-  loading: boolean;
-  error: string | null;
-  // Refresh the page-owned library after a create/edit/delete.
+  // Refresh the page-owned group *picker* after a create/edit/delete. The
+  // table's own rows are reloaded from the server by this component.
   onChanged: () => void;
-  onRetry: () => void;
 }
 
 /**
@@ -55,13 +58,40 @@ interface VariablesTabProps {
  * here and then pulled into any search. Mirrors the Queries tab deliberately:
  * both are libraries of reusable search inputs, so they are edited the same way.
  */
-const VariablesTab: React.FC<VariablesTabProps> = ({
-  groups,
-  loading,
-  error,
-  onChanged,
-  onRetry,
-}) => {
+const VariablesTab: React.FC<VariablesTabProps> = ({ onChanged }) => {
+  const fetchPage = useCallback(
+    (query: PageQuery, signal: AbortSignal) =>
+      fetchVariableGroups(query, signal),
+    [],
+  );
+
+  const {
+    items: groups,
+    total,
+    loading,
+    error,
+    query: filter,
+    setQuery: setFilter,
+    sort,
+    dir,
+    toggleSort,
+    limit,
+    setLimit,
+    offset,
+    setOffset,
+    reload,
+  } = usePagedResource<VariableGroup>({
+    fetchPage,
+    initialSort: "createdAt",
+    errorMessage: "Failed to load variable groups",
+  });
+
+  // A create/edit/delete changes both this table and the page's picker.
+  const refresh = useCallback(() => {
+    reload();
+    onChanged();
+  }, [reload, onChanged]);
+
   const [name, setName] = useState("");
   const [values, setValues] = useState<ValueRow[]>([newRow()]);
   // The group currently being edited (its row values populate the form), or
@@ -117,7 +147,7 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
         await createVariableGroup(trimmedName, payload);
       }
       resetForm();
-      onChanged();
+      refresh();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Failed to save group");
     } finally {
@@ -134,7 +164,7 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
       // Drop the form back to create mode if the group it was editing is gone.
       if (editing?.id === pendingDelete.id) resetForm();
       setPendingDelete(null);
-      onChanged();
+      refresh();
     } catch (err) {
       setDeleteError(
         err instanceof Error ? err.message : "Failed to delete group",
@@ -149,7 +179,7 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
       key: "name",
       header: "Name",
       width: "14rem",
-      sortValue: (g) => g.name,
+      sortKey: "name",
       render: (g) => (
         <span className="block truncate font-medium text-ink" title={g.name}>
           {g.name}
@@ -159,7 +189,6 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
     {
       key: "values",
       header: "Values",
-      sortValue: (g) => g.values.join(", "),
       render: (g) =>
         g.values.length === 0 ? (
           <span className="text-ink-muted">—</span>
@@ -185,7 +214,6 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
       header: "Size",
       width: "5rem",
       align: "right",
-      sortValue: (g) => g.values.length,
       render: (g) => (
         <Badge
           tone="accent"
@@ -200,7 +228,7 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
       header: "Created",
       align: "right",
       secondary: true,
-      sortValue: (g) => g.createdAt,
+      sortKey: "createdAt",
       render: (g) => (
         <span className="whitespace-nowrap">{formatDateTime(g.createdAt)}</span>
       ),
@@ -320,11 +348,19 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
         <PanelHeader
           title="Saved variable groups"
           description={
-            groups.length > 0
-              ? `${groups.length} saved group${groups.length === 1 ? "" : "s"}`
+            total > 0
+              ? `${total} saved group${total === 1 ? "" : "s"}`
               : undefined
           }
         />
+        <Toolbar>
+          <SearchInput
+            value={filter}
+            onValueChange={setFilter}
+            placeholder="Filter by group name…"
+            className="min-w-64 flex-1"
+          />
+        </Toolbar>
         <PanelBody padding="none">
           <DataTable
             columns={columns}
@@ -332,16 +368,36 @@ const VariablesTab: React.FC<VariablesTabProps> = ({
             getRowKey={(g) => g.id}
             loading={loading}
             error={error}
-            onRetry={onRetry}
+            onRetry={reload}
             onRowClick={beginEdit}
             selectedKey={editing?.id ?? null}
-            initialSortKey="created"
-            initialSortDir="desc"
+            sortKey={sort}
+            sortDir={dir}
+            onSortChange={toggleSort}
             empty={
               <EmptyState
                 icon={<Braces size={18} />}
-                title="No saved variable groups yet"
-                description="Add a group above, then pull it into a search from the Variable groups section."
+                title={
+                  filter.trim()
+                    ? "No matching variable groups"
+                    : "No saved variable groups yet"
+                }
+                description={
+                  filter.trim()
+                    ? "Try a different filter."
+                    : "Add a group above, then pull it into a search from the Variable groups section."
+                }
+              />
+            }
+            footer={
+              <Pagination
+                total={total}
+                limit={limit}
+                offset={offset}
+                onOffsetChange={setOffset}
+                onLimitChange={setLimit}
+                itemLabel="group"
+                loading={loading}
               />
             }
           />

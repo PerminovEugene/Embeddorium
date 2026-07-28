@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -109,15 +109,6 @@ class PipelineRunDocumentOut(_CamelModel):
     # flight. The UI derives per-document indexing time as
     # (completedAt - createdAt).
     completed_at: Optional[datetime] = None
-
-
-class PipelineRunDocumentsPage(_CamelModel):
-    """Paginated per-document indexing progress for a single pipeline run."""
-
-    items: List[PipelineRunDocumentOut]
-    total: int
-    limit: int
-    offset: int
 
 
 def pipeline_run_document_to_out(

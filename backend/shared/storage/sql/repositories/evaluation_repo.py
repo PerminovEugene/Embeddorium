@@ -38,6 +38,21 @@ from backend.shared.storage.sql.models.evaluation import (
     EvaluationSetORM,
     RelevanceJudgmentORM,
 )
+from backend.shared.storage.sql.repositories.paging import simple_page
+
+# API sort keys for the evaluation-set and evaluation-run lists.
+_SET_SORT_COLUMNS = {
+    "name": EvaluationSetORM.name,
+    "createdAt": EvaluationSetORM.created_at,
+    "updatedAt": EvaluationSetORM.updated_at,
+}
+
+_RUN_SORT_COLUMNS = {
+    "status": EvaluationRunORM.status,
+    "createdAt": EvaluationRunORM.created_at,
+    "startedAt": EvaluationRunORM.started_at,
+    "completedAt": EvaluationRunORM.completed_at,
+}
 
 
 class EvaluationRepository:
@@ -74,6 +89,32 @@ class EvaluationRepository:
                 stmt = stmt.where(EvaluationSetORM.dataset_id == dataset_id)
             stmt = stmt.order_by(EvaluationSetORM.created_at.desc()).limit(limit)
             return [_to_evaluation_set(orm) for orm in session.scalars(stmt).all()]
+
+    def page_sets(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+        dataset_id: uuid.UUID | None = None,
+    ) -> tuple[list[EvaluationSet], int]:
+        """One filtered, ordered page of evaluation sets with its matched total."""
+        return simple_page(
+            self.engine,
+            EvaluationSetORM,
+            to_domain=_to_evaluation_set,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_SET_SORT_COLUMNS,
+            tiebreaker=EvaluationSetORM.created_at,
+            search_columns=(EvaluationSetORM.name, EvaluationSetORM.description),
+            where=None if dataset_id is None else EvaluationSetORM.dataset_id == dataset_id,
+        )
 
     def update_set(
         self,
@@ -347,6 +388,32 @@ class EvaluationRepository:
                 stmt = stmt.where(EvaluationRunORM.evaluation_set_id == set_id)
             stmt = stmt.order_by(EvaluationRunORM.created_at.desc()).limit(limit)
             return [_to_evaluation_run(orm) for orm in session.scalars(stmt).all()]
+
+    def page_runs(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        q: str = "",
+        sort: str | None = None,
+        descending: bool = True,
+        set_id: uuid.UUID | None = None,
+    ) -> tuple[list[EvaluationRun], int]:
+        """One filtered, ordered page of evaluation runs with its matched total."""
+        return simple_page(
+            self.engine,
+            EvaluationRunORM,
+            to_domain=_to_evaluation_run,
+            limit=limit,
+            offset=offset,
+            q=q,
+            sort=sort,
+            descending=descending,
+            sort_columns=_RUN_SORT_COLUMNS,
+            tiebreaker=EvaluationRunORM.created_at,
+            search_columns=(EvaluationRunORM.status, EvaluationRunORM.error),
+            where=None if set_id is None else EvaluationRunORM.evaluation_set_id == set_id,
+        )
 
     def update_run_status(
         self,

@@ -1,4 +1,10 @@
 import { SERVER_URL } from "../components/consts";
+import {
+  collectAllPages,
+  Page,
+  PageQuery,
+  pageSearchParams,
+} from "./pagination";
 
 // REST client for the evaluation domain: Search Queries, Evaluation Sets,
 // Cases, Relevance Judgments and Evaluation Runs.
@@ -42,10 +48,23 @@ export interface SearchQuery {
 }
 
 export async function fetchSearchQueries(
+  query: PageQuery = {},
+  savedOnly = true,
+  signal?: AbortSignal,
+): Promise<Page<SearchQuery>> {
+  const params = pageSearchParams(query);
+  params.set("savedOnly", String(savedOnly));
+  return parse<Page<SearchQuery>>(
+    await fetch(`${SERVER_URL}/search-queries?${params}`, { signal }),
+  );
+}
+
+// For the search form's query picker, which offers the whole saved library.
+export async function fetchAllSearchQueries(
   savedOnly = true,
 ): Promise<SearchQuery[]> {
-  return parse<SearchQuery[]>(
-    await fetch(`${SERVER_URL}/search-queries?savedOnly=${savedOnly}`),
+  return collectAllPages<SearchQuery>((query) =>
+    fetchSearchQueries(query, savedOnly),
   );
 }
 
@@ -105,11 +124,23 @@ export interface EvaluationSet {
 }
 
 export async function fetchEvaluationSets(
+  query: PageQuery = {},
+  datasetId?: string,
+  signal?: AbortSignal,
+): Promise<Page<EvaluationSet>> {
+  const params = pageSearchParams(query);
+  if (datasetId) params.set("datasetId", datasetId);
+  return parse<Page<EvaluationSet>>(
+    await fetch(`${SERVER_URL}/evaluation-sets?${params}`, { signal }),
+  );
+}
+
+// For pickers that must offer every set (run launcher, set switcher).
+export async function fetchAllEvaluationSets(
   datasetId?: string,
 ): Promise<EvaluationSet[]> {
-  const qs = datasetId ? `?datasetId=${datasetId}` : "";
-  return parse<EvaluationSet[]>(
-    await fetch(`${SERVER_URL}/evaluation-sets${qs}`),
+  return collectAllPages<EvaluationSet>((query) =>
+    fetchEvaluationSets(query, datasetId),
   );
 }
 
@@ -374,9 +405,16 @@ export interface EvaluationRun {
   results: RunResult[];
 }
 
-export async function fetchRuns(setId: string): Promise<EvaluationRun[]> {
-  return parse<EvaluationRun[]>(
-    await fetch(`${SERVER_URL}/evaluation-sets/${setId}/runs`),
+export async function fetchRuns(
+  setId: string,
+  query: PageQuery = {},
+  signal?: AbortSignal,
+): Promise<Page<EvaluationRun>> {
+  return parse<Page<EvaluationRun>>(
+    await fetch(
+      `${SERVER_URL}/evaluation-sets/${setId}/runs?${pageSearchParams(query)}`,
+      { signal },
+    ),
   );
 }
 

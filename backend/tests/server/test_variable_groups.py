@@ -41,15 +41,40 @@ def _make_group() -> VariableGroup:
 
 def test_list_variable_groups_returns_camelcase():
     store = MagicMock()
-    store.variable_groups.list_recent.return_value = [_make_group()]
+    store.variable_groups.page.return_value = ([_make_group()], 1)
     with _override_store(store):
         res = client.get("/variable-groups")
 
     assert res.status_code == 200
-    [item] = res.json()
+    body = res.json()
+    assert body["total"] == 1
+    [item] = body["items"]
     assert item["id"] == str(_GROUP_ID)
     assert item["name"] == "book reviews"
     assert item["values"] == ["good", "bad"]
+
+
+def test_list_variable_groups_passes_paging_to_the_repository():
+    store = MagicMock()
+    store.variable_groups.page.return_value = ([], 0)
+    with _override_store(store):
+        res = client.get("/variable-groups?limit=10&offset=20&q=book&sort=name&dir=asc")
+
+    assert res.status_code == 200
+    assert res.json() == {"items": [], "total": 0, "limit": 10, "offset": 20}
+    store.variable_groups.page.assert_called_once_with(
+        limit=10, offset=20, q="book", sort="name", descending=False
+    )
+
+
+def test_list_variable_groups_rejects_an_unknown_sort_key():
+    """An unknown key is a 400, not a silent fall back to the default order."""
+    store = MagicMock()
+    with _override_store(store):
+        res = client.get("/variable-groups?sort=values")
+
+    assert res.status_code == 400
+    store.variable_groups.page.assert_not_called()
 
 
 def test_create_variable_group_persists_values():

@@ -24,30 +24,37 @@ DELETE /pipeline-runs/{id}            — delete a run.
 
 from __future__ import annotations
 
-from typing import List
 
 from dramatiq.brokers.rabbitmq import RabbitmqBroker
 from fastapi import APIRouter, Depends
 
+from backend.server.common import Page, PageParams, page_params
 from backend.server.dependencies import get_broker, get_sql_store
 from backend.server.pipeline import service
 from backend.server.pipeline.schemas import (
+    PipelineRunDocumentOut,
     PipelineRunIn,
     PipelineRunOut,
     PipelineRunStatusIn,
-    PipelineRunDocumentsPage,
 )
 from backend.shared.storage.sql.sql_store import SqlStore
 
 router = APIRouter(prefix="/pipeline-runs", tags=["pipeline-runs"])
 
 
-@router.get("", response_model=List[PipelineRunOut], response_model_by_alias=True)
+_run_page = page_params(
+    sortable=("name", "status", "dataset", "startedAt", "finishedAt", "createdAt"),
+    default_sort="createdAt",
+)
+
+
+@router.get("", response_model=Page[PipelineRunOut], response_model_by_alias=True)
 async def list_pipeline_runs(
+    params: PageParams = Depends(_run_page),
     store: SqlStore = Depends(get_sql_store),
-) -> List[PipelineRunOut]:
-    """List every pipeline run, newest first."""
-    return service.list_pipeline_runs(store)
+) -> Page[PipelineRunOut]:
+    """One page of pipeline runs, newest first by default."""
+    return service.list_pipeline_runs(store, params)
 
 
 @router.post("", response_model=PipelineRunOut, response_model_by_alias=True)
@@ -91,24 +98,30 @@ async def update_pipeline_run_status(
     return service.update_pipeline_run_status(store, run_id, payload)
 
 
+_run_document_page = page_params(
+    sortable=("sourceUrl", "status", "chunkCount", "createdAt", "completedAt"),
+    default_sort="createdAt",
+    default_dir="asc",
+)
+
+
 @router.get(
     "/{run_id}/documents",
-    response_model=PipelineRunDocumentsPage,
+    response_model=Page[PipelineRunDocumentOut],
     response_model_by_alias=True,
 )
 async def list_pipeline_run_documents(
     run_id: str,
-    limit: int = 50,
-    offset: int = 0,
+    params: PageParams = Depends(_run_document_page),
     store: SqlStore = Depends(get_sql_store),
-) -> PipelineRunDocumentsPage:
+) -> Page[PipelineRunDocumentOut]:
     """Paginated per-document indexing progress for a run.
 
     A run indexes an already-prepared corpus, so its unit of progress is a
     canonical document being chunked and embedded — not a URL being fetched.
     Fetch/parse progress belongs to the Dataset (``/datasets/{id}/targets``).
     """
-    return service.list_pipeline_run_documents(store, run_id, limit, offset)
+    return service.list_pipeline_run_documents(store, run_id, params)
 
 
 @router.get("/{run_id}", response_model=PipelineRunOut, response_model_by_alias=True)
