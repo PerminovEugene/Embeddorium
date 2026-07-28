@@ -205,6 +205,11 @@ Postgres/RabbitMQ vars are needed at import).
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[server]"
 
-cd backend/server
-uvicorn main:app --reload --port 8000
+python -m backend.server.dev --port 8000
 ```
+
+`backend/server/dev.py` is the dev entrypoint: it runs `backend.server.main:app`
+under uvicorn's autoreloader with the watcher scoped to `backend/` and hardened
+against transient I/O errors from the bind-mounted source tree (uvicorn's stock
+stat reloader dies on an `OSError` mid-scan). Pass `--no-reload` to run without
+the watcher.

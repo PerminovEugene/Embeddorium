@@ -392,10 +392,12 @@ services:
       args:
         EXTRAS: "server"
     working_dir: /app
-    # --reload-dir backend: scope the reload watcher to the backend package so
-    # it never scans ui/node_modules (which churns during `npm ci`/builds and
-    # would otherwise crash the reloader with a FileNotFoundError mid-scan).
-    command: uvicorn backend.server.main:app --host 0.0.0.0 --port ${SERVER_PORT:-8000} --reload --reload-dir backend
+    # backend.server.dev instead of the uvicorn CLI: same app + autoreload, but
+    # with a reload watcher scoped to the backend package (never scans
+    # ui/node_modules) that also survives transient bind-mount I/O errors —
+    # uvicorn's stock stat reloader dies on an OSError mid-scan and takes the
+    # container with it. See backend/server/dev.py.
+    command: python -m backend.server.dev --host 0.0.0.0 --port ${SERVER_PORT:-8000}
     ports:
       - "${SERVER_PORT:-8000}:${SERVER_PORT:-8000}"
     volumes:
@@ -418,6 +420,10 @@ services:
         condition: service_started
       postgres:
         condition: service_started
+    # Safety net for anything that still kills the process (an FS error the
+    # reloader cannot recover from, an OOM): bring the API back instead of
+    # leaving the stack up with no server.
+    restart: on-failure
 
   # MCP server (backend/mcp/). Exposes the RAG lifecycle (create knowledge base
   # → poll status → search) as MCP tools for external agents. It is a thin HTTP
