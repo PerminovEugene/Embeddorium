@@ -44,7 +44,7 @@ The five `required` variables are the minimum for a host run; every host default
 | `RABBITMQ_MANAGEMENT_PORT` | `15672` | Published RabbitMQ management port |
 | `VITE_SERVER_URL` | `http://localhost:8000` | API base URL used by the UI |
 | `SERVER_URL` | `http://server:8000` | API base URL used by the `mcp` service |
-| `MCP_PORT` | `8080` | Port the MCP prototype listens on |
+| `MCP_PORT` | `8080` | Port the MCP server listens on |
 
 `SERVER_PORT` and `UI_PORT` are interpolated into `docker-compose.yml` from `.env` (never
 `.env.docker`), which also re-injects `UI_PORT` into the `server` and `ui` containers — so
@@ -76,7 +76,7 @@ env-sourced:
 | `5432` | PostgreSQL, overridable via `POSTGRES_PORT` |
 | `5672` | RabbitMQ AMQP, overridable via `RABBITMQ_PORT` |
 | `15672` | RabbitMQ management UI, overridable via `RABBITMQ_MANAGEMENT_PORT` |
-| `8080` | `mcp` service (experimental) |
+| `8080` | `mcp` service — MCP endpoint at `/mcp` |
 
 | URL | What |
 | --- | --- |
@@ -315,7 +315,8 @@ score orientation, and configuration constraints.
 | Web UI | Supported | — |
 | REST API | Supported | Unauthenticated |
 | Plugin extension | Supported | Chunkers selectable in the UI; other actors need a frontend change |
-| MCP server / agent | Experimental | Imports, but its create-and-launch tool does not prepare the dataset |
+| MCP server | Supported | Full lifecycle as agent tools; see [MCP server](mcp-server.md) |
+| LangGraph agent | Experimental | MCP-dependent prototype |
 | Docker Compose (local/trusted network) | Supported | The only supported runtime |
 | Authentication / authorization | Not supported | — |
 | Public-internet / multi-user deployment | Not supported | Not hardened |
@@ -407,6 +408,11 @@ scripts/full-clean.sh       # purge queues, drop Qdrant collections, reset schem
 
 ### MCP server
 
-The `mcp` service imports and starts, but its `create_knowledge_base` tool creates a dataset
-and immediately launches a pipeline without calling `POST /datasets/{id}/prepare`, so it fails
-against the current dataset/pipeline split. Use the web UI or REST API.
+`launch_pipeline` returns 409 `Dataset '<name>' is not prepared` when the dataset has not been
+prepared, or was reset by a `update_prep_config` call. Run `prepare_dataset` and poll
+`get_dataset_status` until `indexable` is true.
+
+A `search` with `reranker_provider_id` set can succeed without actually reranking: a rerank
+endpoint that is unreachable or returns an error degrades to the un-reranked ordering by
+design. Check the `server` logs for `Reranking failed (provider=http_rerank ...)`. Ollama does
+not serve a rerank endpoint at all — see [MCP server](mcp-server.md#limitations).

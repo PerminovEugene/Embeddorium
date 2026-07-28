@@ -48,6 +48,7 @@ every pipeline you ever build from that dataset — including pipelines that do 
 - Build a reusable retrieval benchmark and score pipelines on Hit Rate, Recall, MRR, nDCG,
   and Passage Coverage.
 - Extend ingestion and model integration with plugins — no central registry to edit.
+- Drive the whole lifecycle from an agent over [MCP](mcp-server.md).
 
 ## Use cases
 
@@ -102,11 +103,8 @@ This describes the current repository, not future commitments.
 
 ### Experimental
 
-**MCP server and agent.** The `mcp` service imports and exposes tools, but its
-`create_knowledge_base` tool creates a dataset and launches a pipeline without calling
-`POST /datasets/{id}/prepare`, so it fails against the current dataset/pipeline split. The
-supported entry points are the web UI and the REST API. The `agent` package is an
-MCP-dependent LangGraph prototype.
+**Agent.** The `agent` package is an MCP-dependent LangGraph prototype. The `mcp` service
+itself covers the full lifecycle — see [MCP server](mcp-server.md).
 
 ## Documentation
 
@@ -117,6 +115,7 @@ MCP-dependent LangGraph prototype.
 | [Ingestion](ingestion.md) | Datasets, preparation, pipelines, chunking, walkthroughs, troubleshooting |
 | [Retrieval](retrieval.md) | Staged search configuration, retrieval methods, fusion algorithms, reranking, search comparison, evaluation, and possible improvements |
 | [Plugins](plugins.md) | The plugin model, the API contract, and how to add one |
+| [MCP server](mcp-server.md) | Driving the lifecycle from an agent: connecting, tools, a worked example |
 | [Reference](reference.md) | Environment variables, HTTP API, capabilities matrix, troubleshooting |
 
 - [Contributing](../CONTRIBUTING.md)

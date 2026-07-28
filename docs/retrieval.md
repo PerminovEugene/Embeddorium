@@ -315,6 +315,12 @@ carries `model`, `query`, and `documents`; each result carries `index` and eithe
 The built-in `cross-encoder` capability is registered under the `ollama` provider type,
 although the URL may point at vLLM, Infinity, TEI, or any compatible rerank server.
 
+The provider type is a naming artifact, not an endorsement: **a plain Ollama server cannot
+serve this capability**, because Ollama exposes no rerank route. Pointing the provider at one
+answers `404 Not Found`, which — per the degradation rule below — leaves the search successful
+but not reranked. Point it at a server that implements the rerank contract, even when the
+reranker model itself is an Ollama-published tag.
+
 ```sh
 curl -sS -X POST http://localhost:8000/providers \
   -H 'Content-Type: application/json' \

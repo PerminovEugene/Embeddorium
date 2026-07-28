@@ -140,7 +140,8 @@ source .venv/bin/activate
 pip install -e '.[dev,server,web,embed]'
 ```
 
-Optional extras exist for `mcp` and `agent`; neither is a supported entry point.
+Optional extras exist for `mcp` (see [MCP server](mcp-server.md)) and `agent` (a
+prototype).
 
 Write a `.env` in the repository root with at least the five required variables
 (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `RABBITMQ_USER`,
@@ -192,7 +193,7 @@ backend/
       sql/             SQLAlchemy models/repositories/migrations
       vector/          Qdrant wrapper and collection naming
   outbox/              SQL outbox dispatcher
-  mcp/                 MCP prototype (see index.md#experimental)
+  mcp/                 MCP server — the lifecycle as agent tools (see mcp-server.md)
   agent/               MCP-dependent LangGraph prototype
   tests/               Pytest suite
 ui/

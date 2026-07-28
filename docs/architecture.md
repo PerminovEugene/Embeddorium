@@ -40,7 +40,7 @@ published later by a standalone dispatcher.
 | `worker-schedule-embeddings` | Batch chunks into embed jobs | none |
 | `worker-embed-chunks` | Embed and upsert into Qdrant | none |
 | `worker-track-pipeline-status` | Complete a finished run | none |
-| `mcp` | MCP prototype | `8080` |
+| `mcp` | Lifecycle as MCP tools; HTTP client of `server` | `8080` |
 
 ### Concurrency and startup
 
