@@ -141,18 +141,26 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
 
   // Persist every rendered field so the saved config is fully resolved and
   // matches exactly what the form shows.
+  //
+  // Every field is sent, including untouched ones: `getSetting` falls back to
+  // the field default, so a dataset whose stored config is still `{}` renders
+  // defaults and saves them explicitly rather than leaving blocks absent.
+  const persistConfig = async () => {
+    const body: PrepConfig = {};
+    for (const actor of chain) {
+      body[actor.key] = Object.fromEntries(
+        actor.settings.map((f) => [f.key, getSetting(actor.key, f)])
+      );
+    }
+    return updatePrepConfig(dataset.id, body);
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
-      const body: PrepConfig = {};
-      for (const actor of chain) {
-        body[actor.key] = Object.fromEntries(
-          actor.settings.map((f) => [f.key, getSetting(actor.key, f)])
-        );
-      }
-      const updated = await updatePrepConfig(dataset.id, body);
+      const updated = await persistConfig();
       onDatasetChange(updated);
       setNotice(
         "Saved. The prepared corpus is now stale — prepare the dataset again before indexing it."
@@ -176,6 +184,26 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
     setError(null);
     setNotice(null);
     try {
+      // The form is the source of truth for the run about to start. `prepare`
+      // takes no body — it runs whatever is stored — so without this an edited
+      // crawl scope (Max depth, Follow child links, keyword filters) would be
+      // silently ignored and the crawl would use the last saved config, or the
+      // model defaults for a dataset that has never been saved.
+      //
+      // Skipped on the forced retry: the first attempt already persisted it.
+      if (!force) {
+        try {
+          onDatasetChange(await persistConfig());
+        } catch (err) {
+          console.error("Failed to save preparation config:", err);
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to save preparation config"
+          );
+          return;
+        }
+      }
       const updated = await prepareDataset(dataset.id, force);
       onDatasetChange(updated);
       await loadTargets();

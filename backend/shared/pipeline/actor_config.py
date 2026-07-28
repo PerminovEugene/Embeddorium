@@ -9,10 +9,15 @@ There are two config scopes, matching the two workflows:
 * **Pipeline indexing** — :func:`load_actor_configs` reads a run's
   ``actor_configs`` (chunk/embed/vector/schedule_embeddings) by ``pipeline_id``.
 
-Both cache per-process: a ``PipelineRun`` snapshot is immutable after creation,
-and a Dataset's ``prep_config`` is invalidated (status reset to
-``not_prepared``) rather than mutated mid-preparation, so a cached value is
-never stale within a single preparation/indexing run.
+A ``PipelineRun``'s ``actor_configs`` and a Dataset's ``source_type`` are
+immutable once written, so both are cached per-process. A Dataset's
+``prep_config`` is **not**: ``PUT /datasets/{id}/prep-config`` rewrites it in
+the API process, which cannot reach a Dramatiq worker's memory. Caching it
+would pin every worker to whatever it loaded first and silently ignore edited
+crawl scope (``max_depth``, ``follow_child_links``, keyword filters) until the
+containers restarted, so :func:`load_prep_config` re-reads the row on every
+call. That is one primary-key lookup per message — nothing against a fetch or
+a parse.
 
 Loading never hard-fails: a missing/unparseable config returns ``None`` (or
 model defaults), so an actor degrades to defaults instead of crashing.
@@ -32,8 +37,7 @@ logger = logging.getLogger(__name__)
 # Parsed indexing configs cached by pipeline_id.
 _configs: dict[str, PipelineActorConfigs] = {}
 
-# Parsed preparation configs cached by dataset_id.
-_prep_configs: dict[str, DatasetPreparationConfig] = {}
+# Preparation configs are deliberately NOT cached — see the module docstring.
 
 # Dataset source types ("web" / "local") cached by dataset_id.
 _source_types: dict[str, str] = {}
@@ -75,20 +79,21 @@ def load_actor_configs(
 def load_prep_config(
     store: SqlStore, dataset_id: Optional[str]
 ) -> DatasetPreparationConfig:
-    """Return the Dataset's parsed ``DatasetPreparationConfig`` (cached).
+    """Return the Dataset's parsed ``DatasetPreparationConfig``.
 
     Source-preparation concerns only (validation, fetching, filtering, parser
     selection, discovered-link processing). Unlike the indexing loader this
     always returns a config: every block has defaults, so an absent or
     unparseable snapshot degrades to "all defaults" rather than ``None``.
+
+    Read fresh every call: this config is editable between preparation runs and
+    the writer lives in another process, so a per-process cache would serve a
+    stale crawl scope until the worker restarted.
     """
     if not dataset_id:
         return DatasetPreparationConfig()
 
     key = str(dataset_id)
-    cached = _prep_configs.get(key)
-    if cached is not None:
-        return cached
 
     try:
         raw = store.datasets.get_prep_config(uuid.UUID(key))
@@ -103,7 +108,6 @@ def load_prep_config(
         logger.warning("could not parse prep_config for dataset_id=%s", key)
         return DatasetPreparationConfig()
 
-    _prep_configs[key] = cfg
     return cfg
 
 
