@@ -140,6 +140,30 @@ def test_log_to_nested_dir_creates_nested_file(
     assert not (tmp_path / "site_a-aaaaaaaa" / "site_a-aaaaaaaa.log").exists()
 
 
+def test_open_streams_are_capped_and_evicted_files_still_receive_records(
+    handler: ContextRoutingFileHandler, tmp_path: Path
+) -> None:
+    """A crawl touching many URLs must not hold one fd per URL open."""
+    cap = log_routing._MAX_OPEN_STREAMS
+    dirs = [f"page_{i}-{i:08d}" for i in range(cap + 10)]
+
+    for log_dir in dirs:
+        with log_to(log_dir):
+            _emit(handler, f"first {log_dir}")
+
+    assert len(handler._streams) == cap
+
+    # The earliest dirs were evicted; writing to one reopens it in append mode
+    # rather than truncating what was already there.
+    with log_to(dirs[0]):
+        _emit(handler, "second visit")
+
+    contents = _read(tmp_path, dirs[0])
+    assert f"first {dirs[0]}" in contents
+    assert "second visit" in contents
+    assert len(handler._streams) == cap
+
+
 def test_log_to_is_noop_when_log_dir_is_none(
     handler: ContextRoutingFileHandler, tmp_path: Path
 ) -> None:

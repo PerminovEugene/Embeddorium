@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from pathlib import Path
@@ -43,6 +44,12 @@ _MAX_DEPTH = 12
 # Cap the human-readable name suffix appended to a run folder so folder names
 # stay filesystem-safe even for long run names.
 _MAX_NAME_SLUG_LENGTH = 40
+# Cap how many per-URL files the routing handler keeps open at once. A crawl
+# visits thousands of URLs, and one open handle per URL exhausts the process
+# (and, under a bind mount, the Docker file-sharing daemon's) fd limit. Records
+# for a given target arrive in bursts, so a small LRU still hits the cache
+# almost every time; evicted files reopen in append mode on their next record.
+_MAX_OPEN_STREAMS = 64
 
 LOG_ROOT: Path = Path(config.LOG_DIR)
 PIPELINE_RUNS_DIR: Path = Path(config.PIPELINE_RUNS_DIR)
@@ -189,7 +196,7 @@ class ContextRoutingFileHandler(logging.Handler):
         super().__init__()
         self._log_root = log_root
         self.setFormatter(formatter)
-        self._streams: dict[Path, "logging.TextIO"] = {}
+        self._streams: "OrderedDict[Path, logging.TextIO]" = OrderedDict()
         self._lock = threading.Lock()
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -201,8 +208,11 @@ class ContextRoutingFileHandler(logging.Handler):
             pipeline_id = _current_pipeline_id.get()
             file_path = self._file_path_for(log_dir, pipeline_id)
             message = self.format(record)
-            stream = self._stream_for(file_path)
+            # Look up and write under a single lock hold: releasing it in
+            # between would let another thread evict and close the stream
+            # before this one writes to it.
             with self._lock:
+                stream = self._stream_for(file_path)
                 stream.write(message + "\n")
                 stream.flush()
         except Exception:
@@ -217,13 +227,26 @@ class ContextRoutingFileHandler(logging.Handler):
         return base / log_dir / f"{leaf}.log"
 
     def _stream_for(self, file_path: Path) -> "logging.TextIO":
-        with self._lock:
-            stream = self._streams.get(file_path)
-            if stream is None:
-                file_path.parent.mkdir(parents=True, exist_ok=True)
-                stream = file_path.open("a", encoding="utf-8")
-                self._streams[file_path] = stream
+        """Return an open append stream for *file_path*. Caller holds the lock.
+
+        Keeps at most ``_MAX_OPEN_STREAMS`` handles open, evicting the least
+        recently written file when the cache is full.
+        """
+        stream = self._streams.get(file_path)
+        if stream is not None:
+            self._streams.move_to_end(file_path)
             return stream
+
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        stream = file_path.open("a", encoding="utf-8")
+        self._streams[file_path] = stream
+        while len(self._streams) > _MAX_OPEN_STREAMS:
+            _, evicted = self._streams.popitem(last=False)
+            try:
+                evicted.close()
+            except Exception:  # a failed close must not lose the record
+                pass
+        return stream
 
     def close(self) -> None:
         with self._lock:
