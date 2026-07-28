@@ -86,9 +86,9 @@ export interface PipelineRun {
   // field being recorded.
   dimension: number | null;
   similarity: string;
-  chunkStrategy: string;
-  chunkSize: number;
-  chunkOverlap: number;
+  // Deliberately no chunking fields: the chunk_document snapshot is now a
+  // plugin-specific { chunker, settings } blob, and nothing in the search
+  // workspace displays it.
   createdAt: string | null;
 }
 

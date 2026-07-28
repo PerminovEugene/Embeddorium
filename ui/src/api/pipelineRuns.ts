@@ -1,5 +1,6 @@
 import { SERVER_URL } from "../components/consts";
 import { PipelineStatus } from "../components/ingestion-pipelines/types";
+import { PipelineRun } from "../components/types";
 import {
   collectAllPages,
   Page,
@@ -9,8 +10,9 @@ import {
 
 // REST client for the pipeline-runs observability surface. Distinct from
 // ingestionPipelines.ts (which maps runs onto the heavier IngestionPipeline
-// shape for the creation/management flow); this module needs only the summary
-// fields and the /documents sub-resource.
+// shape for the creation/management flow); this module needs the summary
+// fields, the /documents sub-resource, and the flat run view the search run
+// picker selects from.
 //
 // A run's unit of progress is a canonical document being chunked and embedded.
 // Fetch/parse progress is not here — that belongs to the dataset's preparation
@@ -103,6 +105,64 @@ export async function fetchPipelineRunSummaries(): Promise<PipelineRunSummary[]>
   return collectAllPages<PipelineRunSummary>((query) =>
     fetchPipelineRuns(query),
   );
+}
+
+// The same rows read for the search run picker, which needs more than the
+// summary: the dataset and the actor-config snapshot the run was launched
+// with. Top-level keys are camelCase; the nested snapshots are raw model dumps,
+// so they stay snake_case.
+interface _RawRunConfigOut extends _RawRunOut {
+  dataset?: { name?: string; source_type?: string };
+  // Vector size of the run's collection, lifted to the top level by the server
+  // from the vector_store snapshot.
+  dimension?: number | null;
+  actorConfigs?: {
+    vector_store?: { collection?: string; similarity?: string };
+    embed_chunks?: {
+      provider?: {
+        name?: string;
+        provider_type?: string;
+        model_name?: string;
+        model?: string;
+        config?: { model_name?: string };
+      };
+    };
+  };
+}
+
+// Flatten a run into the shape the search form carries around: the collection
+// to query plus the provider/model the query must be embedded with.
+function toRun(raw: _RawRunConfigOut): PipelineRun {
+  const vector = raw.actorConfigs?.vector_store ?? {};
+  const provider = raw.actorConfigs?.embed_chunks?.provider ?? {};
+  return {
+    id: raw.id,
+    name: raw.name?.trim() || raw.dataset?.name || "(unnamed pipeline)",
+    group: raw.dataset?.name ?? "(unnamed dataset)",
+    sourceType: raw.dataset?.source_type ?? "",
+    collection: vector.collection ?? "",
+    embedProvider: provider.name ?? provider.provider_type ?? "",
+    embedModel:
+      provider.config?.model_name ?? provider.model_name ?? provider.model ?? "",
+    dimension: raw.dimension ?? null,
+    similarity: vector.similarity ?? "",
+    createdAt: raw.createdAt,
+  };
+}
+
+// Every run that can actually be searched, for the run picker.
+//
+// Only completed runs have a fully populated vector collection, and the list
+// endpoint has no status filter, so the whole (bounded, small) collection is
+// walked and filtered here — paging it would hide completed runs that happen
+// to fall on a later page.
+export async function fetchSearchablePipelineRuns(): Promise<PipelineRun[]> {
+  const runs = await collectAllPages<_RawRunConfigOut>(async (query) =>
+    parse<Page<_RawRunConfigOut>>(
+      await fetch(`${BASE}?${pageSearchParams(query)}`),
+    ),
+  );
+  return runs.filter((run) => run.status === "completed").map(toRun);
 }
 
 // Fetch a single run's current info (used for polling status updates).
