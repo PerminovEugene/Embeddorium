@@ -46,6 +46,18 @@ export interface ProjectionAlgorithm {
   available: boolean;
   unavailableReason: string | null;
   minPoints: number;
+  // Point ceiling, for the algorithms that have one (MDS and Isomap are
+  // quadratic); null when the only limit is patience.
+  maxPoints: number | null;
+  // How the plot labels its axes ("PC1" vs "Dim 1") and whether tick values on
+  // them mean anything — a manifold embedding's axes are an arbitrary basis, so
+  // numbering them would invite a reading the algorithm cannot support.
+  axisPrefix: string;
+  metricAxes: boolean;
+  // Whether the client may re-run this on every settings change or must wait
+  // for an explicit Run. A server fact: it follows from the algorithm's
+  // complexity, which the client has no way to know.
+  autoRun: boolean;
   params: ProjectionAlgorithmParam[];
 }
 
@@ -69,6 +81,9 @@ export interface ProjectionPoint {
   z: number;
   chunkId: string | null;
   documentId: string | null;
+  // Source URL of the owning document — what the document legend shows, since a
+  // bare UUID names nothing to a reader.
+  documentLabel: string | null;
   chunkIndex: number | null;
   rank: number | null;
   score: number | null;

@@ -1,8 +1,8 @@
-"""Mock provider type: random vectors, no model, no network.
+"""Mock provider type: random vectors and random reranking, no model, no network.
 
 Used for fast pipeline dry runs and tests. It has no connection to configure —
-the only setting (the vector ``mock_dim``) is capability-specific and lives on
-the embedding model-type handler under ``model_types/``.
+every setting (the vector ``mock_dim``, the reranker ``seed``) is
+capability-specific and lives on a model-type handler under ``model_types/``.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ class MockProviderType(ProviderTypeAdapter):
         label="Mock",
         description=(
             "In-process provider that returns random vectors of a fixed "
-            "dimension. No model load and no network — for fast dry runs and "
-            "tests."
+            "dimension, and reranks by shuffling. No model load and no network "
+            "— for fast dry runs and tests, never for judging relevance."
         ),
         type="builtin",
         fields=[],

@@ -14,6 +14,10 @@ export interface VariableGroup {
   // saved, and claiming otherwise would misattribute the search. Mirrors how
   // `Input.queryId` is cleared when its text changes.
   savedGroupId?: string | null;
+  // Optional name to save this group under. Only meaningful for a group that is
+  // not already linked to a library group: saving rides along with saving the
+  // run, and an unnamed group is named after its values server-side.
+  name?: string | null;
 }
 
 export interface Input {
@@ -23,12 +27,10 @@ export interface Input {
   // so a DB execution references the query's identity. Cleared the moment the
   // text is edited, at which point the row is a new ad-hoc query.
   queryId?: string | null;
-  // Query rows only. Persist this row's text as a reusable Search Query when
-  // the search runs (only meaningful for a new, unbound query). DB search lets
-  // the server do it as part of recording the execution; manual compare
-  // persists nothing, so the form saves the query itself.
-  saveQuery?: boolean;
-  // Optional label to save the new query under (used with saveQuery).
+  // Query rows only. Optional label to save a new, unbound query under. Saving
+  // itself is not a separate decision: a new query is added to the library when
+  // the run that used it is saved, and an unlabelled query keeps its text as
+  // its only identity.
   queryLabel?: string | null;
 }
 

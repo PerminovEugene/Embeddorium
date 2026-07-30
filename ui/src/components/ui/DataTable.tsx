@@ -242,7 +242,7 @@ export function DataTable<T>({
     // under fixed pagination controls rather than carrying them off-screen.
     <div className={cx("flex min-w-0 flex-col", className)}>
       <div className="min-w-0 overflow-x-auto">
-      <table className="w-full border-collapse text-[12px]">
+      <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-line">
             {selectable && (
@@ -280,7 +280,7 @@ export function DataTable<T>({
                         : undefined
                   }
                   className={cx(
-                    "px-2 py-1.5 text-[10px] font-semibold tracking-[0.08em] uppercase",
+                    "px-2 py-1.5 text-2xs font-semibold tracking-[0.08em] uppercase",
                     "bg-surface-panel text-ink-muted",
                     col.align === "right" ? "text-right" : "text-left",
                     col.secondary && "hidden xl:table-cell"

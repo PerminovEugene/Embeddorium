@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { useFormContext } from "../FormContext";
+import { usePipelineForm } from "./PipelineFormContext";
 import { fetchAllProviders } from "../../api/providers";
 import { Provider } from "../providers/types";
 import { Field, IconButton, Select, Toggle } from "../ui";
-import StageSection from "./StageSection";
+import StageSection, { StageIndexProps } from "./StageSection";
 import { finalStageInputLimit } from "./pipeline";
 
 // One-line label: name + provider type + model, so cross-encoders backed by
@@ -14,15 +14,15 @@ const providerLabel = (p: Provider): string => {
   return `${p.name} · ${p.providerType}${model ? ` (${model})` : ""}`;
 };
 
-// Stage 3. An independent, optional stage (works after any retrieval mode). The
+// An independent, optional stage (works after any retrieval mode). The
 // header switch enables it; when on it collects the cross-encoder provider and
 // shows the derived input pool. The number of results it returns is the whole
 // operation's "Final results", owned by the Output stage — never presented as a
 // reranker-internal parameter.
-const RerankingStage: React.FC = () => {
-  const { state, updatePipeline } = useFormContext();
-  const { reranking } = state.pipeline;
-  const inputCandidates = finalStageInputLimit(state.pipeline);
+const RerankingStage: React.FC<StageIndexProps> = ({ index }) => {
+  const { pipeline, updatePipeline } = usePipelineForm();
+  const { reranking } = pipeline;
+  const inputCandidates = finalStageInputLimit(pipeline);
 
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(false);
@@ -66,7 +66,7 @@ const RerankingStage: React.FC = () => {
 
   return (
     <StageSection
-      index={3}
+      index={index}
       title="Reranking"
       description="Optionally re-score the candidates with a cross-encoder."
       muted={!reranking.enabled}
@@ -84,7 +84,7 @@ const RerankingStage: React.FC = () => {
       }
     >
       {!reranking.enabled ? (
-        <p className="text-[11px] text-ink-muted">
+        <p className="text-xs text-ink-muted">
           Disabled — the retrieval/fusion ranking is truncated directly to the
           final results.
         </p>
@@ -141,7 +141,7 @@ const RerankingStage: React.FC = () => {
           >
             <div
               id="reranker-model"
-              className="flex h-7 items-center truncate rounded-sm border border-line bg-surface-input px-2 font-mono text-[12px] text-ink-dim"
+              className="flex h-7 items-center truncate rounded-sm border border-line bg-surface-input px-2 font-mono text-sm text-ink-dim"
             >
               {selected?.config.model_name ?? "—"}
             </div>
@@ -151,7 +151,7 @@ const RerankingStage: React.FC = () => {
             label="Input candidates"
             description="Derived from the previous stage."
           >
-            <div className="flex h-7 items-center rounded-sm border border-line bg-surface-input px-2 font-mono tabular-nums text-[12px] text-ink-dim">
+            <div className="flex h-7 items-center rounded-sm border border-line bg-surface-input px-2 font-mono tabular-nums text-sm text-ink-dim">
               {inputCandidates}
             </div>
           </Field>

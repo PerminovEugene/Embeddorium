@@ -246,14 +246,16 @@ pipeline that actually ran.
 
 ## Limitations
 
-- **Reranking needs a rerank-capable server, and Ollama is not one.** The `cross-encoder` model
-  type posts to an OpenAI/Jina-style `POST {url}/{rerank_path}` endpoint, served by vLLM, TEI,
-  Infinity, or Cohere/Jina. Pointing it at a plain Ollama server yields `404 Not Found` on
-  `/v1/rerank`. That failure is **silent by design**: the server logs it and returns the
-  un-reranked ordering rather than breaking an otherwise-good search, so a search that looks
-  successful may not have been reranked. Check the `server` logs for
-  `Reranking failed (provider=http_rerank ...)`, or compare against the same search without a
-  reranker. See [Configure reranking](guides/retrieval/configure-reranking.md).
+- **Reranking needs a rerank-capable server, and Ollama is not one.** Reranking uses the
+  `rerank_server` provider type, which posts to an OpenAI/Jina-style
+  `POST {url}/{rerank_path}` endpoint served by llama.cpp, vLLM, TEI, Infinity, or Cohere/Jina.
+  Ollama serves no rerank route on any path, so it can never be that endpoint — the
+  `cross-encoder` capability is deliberately not offered under the `ollama` provider. A rerank
+  failure **does not fail the search**: the server logs it and returns the un-reranked
+  ordering rather than breaking an otherwise-good search. It is recorded, though — the stage
+  snapshot carries `reranking.degraded: true` and `reranking.error`, and the `server` logs
+  carry `Reranking failed (provider=http_rerank ...)`. See
+  [Running a reranker locally](retrieval.md#running-a-reranker-locally).
 - **Evaluation is not exposed.** Evaluation sets, relevance judgments, and evaluation runs are
   UI/REST only.
 - **Search comparison and projection are not exposed.** Use `get_search` to inspect executions

@@ -83,7 +83,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
       </div>
 
       {/* Directory listing */}
-      <div className="border border-line rounded-md max-h-56 overflow-y-auto">
+      <div className="border border-line rounded-md max-h-[var(--scroll-sm)] overflow-y-auto">
         {loading && (
           <p className="px-3 py-2 text-sm text-ink-muted">Loading…</p>
         )}
@@ -145,7 +145,7 @@ const MultiPathSelect: React.FC<MultiPathSelectProps> = ({ value, onChange }) =>
 
       {/* Current selection */}
       {value.length > 0 ? (
-        <ul className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+        <ul className="flex flex-col gap-1 max-h-[var(--scroll-sm)] overflow-y-auto">
           {value.map((path) => (
             <li
               key={path}

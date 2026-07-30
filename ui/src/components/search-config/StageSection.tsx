@@ -4,6 +4,16 @@ import React from "react";
 // sequential retrieval -> fusion -> reranking -> output structure legible at a
 // glance; `actions` hosts a header control (e.g. the reranking on/off switch),
 // and `muted` dims a stage that is present but disabled.
+/**
+ * Position in the *visible* sequence, supplied by the form rather than owned by
+ * the stage. Fusion only applies to hybrid retrieval, so a stage that numbered
+ * itself produced "1, 3, 4" for a vector search — which reads as a stage having
+ * gone missing rather than never having applied.
+ */
+export interface StageIndexProps {
+  index: number;
+}
+
 interface StageSectionProps {
   index: number;
   title: string;
@@ -26,14 +36,14 @@ const StageSection: React.FC<StageSectionProps> = ({
       <div className="flex min-w-0 items-center gap-2.5">
         <span
           aria-hidden
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/10 text-[10px] font-semibold text-accent tabular-nums"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/10 text-2xs font-semibold text-accent tabular-nums"
         >
           {index}
         </span>
         <div className="min-w-0">
-          <h3 className="truncate text-[13px] font-semibold text-ink">{title}</h3>
+          <h3 className="type-panel-title truncate text-ink">{title}</h3>
           {description && (
-            <p className="truncate text-[11px] text-ink-muted">{description}</p>
+            <p className="type-meta truncate text-ink-muted">{description}</p>
           )}
         </div>
       </div>

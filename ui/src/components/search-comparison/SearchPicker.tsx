@@ -2,7 +2,16 @@ import { SearchSummary } from "../../api/searches";
 import { SEARCH_COLORS } from "./colors";
 
 interface SearchPickerProps {
+  // One server page of the history — not the whole list.
   searches: SearchSummary[];
+  /**
+   * Every summary loaded this session, keyed by id. The selection spans the
+   * whole history while `searches` is a single page, so the anchor that decides
+   * what is comparable has to be resolved from here: looking it up in the
+   * current page would lose the rule the moment the reader pages away from the
+   * first selected search, and silently offer incompatible runs.
+   */
+  byId: Record<string, SearchSummary>;
   // Selection order matters: index in this array drives each search's color.
   selectedIds: string[];
   onChange: (ids: string[]) => void;
@@ -23,11 +32,12 @@ function formatDateTime(dt: string | null | undefined): string {
 // incompatible entry is hidden until the selection is cleared.
 const SearchPicker: React.FC<SearchPickerProps> = ({
   searches,
+  byId,
   selectedIds,
   onChange,
   allowDifferentInputs,
 }) => {
-  const anchor = searches.find((s) => s.id === selectedIds[0]) ?? null;
+  const anchor = selectedIds.length > 0 ? (byId[selectedIds[0]] ?? null) : null;
 
   const isCompatible = (s: SearchSummary) =>
     anchor === null ||
@@ -48,14 +58,8 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
         : [...selectedIds, id],
     );
 
-  if (searches.length === 0) {
-    return (
-      <p className="text-sm text-ink-muted">
-        No saved searches yet. Run a search on the Search tab first.
-      </p>
-    );
-  }
-
+  // An empty page is the caller's to explain — it distinguishes "nothing saved
+  // yet" from "no match for the filter", which this component cannot see.
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -136,7 +140,8 @@ const SearchPicker: React.FC<SearchPickerProps> = ({
       </table>
       {hiddenCount > 0 && (
         <p className="mt-3 text-xs text-ink-muted">
-          {hiddenCount} {hiddenCount === 1 ? "search" : "searches"} hidden —{" "}
+          {hiddenCount} {hiddenCount === 1 ? "search" : "searches"} on this page
+          hidden —{" "}
           {allowDifferentInputs
             ? "different dataset, so"
             : "different dataset or query, so"}{" "}

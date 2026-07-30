@@ -39,7 +39,7 @@ const ActorSection: React.FC<ActorSectionProps> = ({
         {actor.description}
       </p>
       {actor.note && (
-        <p className="text-[11px] text-warn bg-warn/10 border border-warn/30 rounded-sm px-2 py-1 mb-3">
+        <p className="text-xs text-warn bg-warn/10 border border-warn/30 rounded-sm px-2 py-1 mb-3">
           {actor.note}
         </p>
       )}

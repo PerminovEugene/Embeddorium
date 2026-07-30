@@ -146,7 +146,8 @@ const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
             options={OUTCOME_OPTIONS}
             className="w-36"
           />
-          <Button size="sm" onClick={reload} loading={loading}>
+          {/* Wrapped: the click event must not reach `reload`'s options. */}
+          <Button size="sm" onClick={() => reload()} loading={loading}>
             Refresh
           </Button>
         </Toolbar>

@@ -1,1 +1,1 @@
-"""Mock provider type: random vectors, no model, no network."""
+"""Mock provider type: random vectors and random reranking, no model, no network."""

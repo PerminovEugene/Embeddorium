@@ -29,28 +29,42 @@ from backend.plugins.provider_types.registry import (
 
 def test_registry_discovers_builtin_providers() -> None:
     configs = {config.name: config for config in list_provider_type_configs()}
-    # Only these three provider types exist — the reranker is no longer one.
-    assert set(configs) == {"mock", "ollama", "openai"}
+    # Reranking is its own provider type again, because a provider type *is* a
+    # connection and a rerank server is not an Ollama server.
+    assert set(configs) == {"mock", "ollama", "openai", "rerank_server"}
     assert "cross_encoder" not in configs
     assert "fastembed" not in configs
     assert configs["mock"].type == "builtin"
     assert configs["openai"].type == "remote"
     assert configs["ollama"].type == "remote"
+    assert configs["rerank_server"].type == "remote"
 
 
-def test_cross_encoder_is_a_model_type_under_ollama() -> None:
+def test_cross_encoder_is_served_by_the_rerank_server_provider() -> None:
     configs = {config.name: config for config in list_provider_type_configs()}
-    ollama = configs["ollama"]
-    # cross-encoder is now a capability the ollama provider serves, not its own
-    # provider type.
-    assert "cross-encoder" in ollama.supported_model_types
-    assert "embedding" in ollama.supported_model_types
-    reranker = next(mt for mt in ollama.model_types if mt.model_type == "cross-encoder")
+    reranker_provider = configs["rerank_server"]
+    assert reranker_provider.supported_model_types == ("cross-encoder",)
+    reranker = next(
+        mt for mt in reranker_provider.model_types if mt.model_type == "cross-encoder"
+    )
     field_keys = {f.key for f in reranker.fields}
     assert {"model_name", "rerank_path"} <= field_keys
-    # Connection (url/port) lives on the provider, not the model type.
-    conn_keys = {f.key for f in ollama.fields}
-    assert {"url", "port"} <= conn_keys
+    # Connection (url/port/api_key) lives on the provider, not the model type.
+    conn_keys = {f.key for f in reranker_provider.fields}
+    assert {"url", "port", "api_key"} <= conn_keys
+
+
+def test_ollama_does_not_offer_a_capability_it_cannot_serve() -> None:
+    """Ollama exposes no rerank route, so it must not offer ``cross-encoder``.
+
+    Offering it there is what made every reranker inherit OLLAMA_URL/OLLAMA_PORT
+    defaults and 404 on every search, degrading silently to retrieval order.
+    """
+    configs = {config.name: config for config in list_provider_type_configs()}
+    ollama = configs["ollama"]
+    assert ollama.supported_model_types == ("embedding",)
+    with pytest.raises(ValueError, match="does not support"):
+        validate_provider("ollama", "cross-encoder", {})
 
 
 def test_validate_provider_resolves_defaults_and_drops_unknown_keys() -> None:
@@ -72,11 +86,11 @@ def test_validate_provider_rejects_wrong_model_type() -> None:
 
 
 def test_cross_encoder_resolves_rerank_target_over_http() -> None:
-    # A cross-encoder serves the ``cross-encoder`` capability under ollama and
-    # resolves to a remote HTTP rerank endpoint (the model runs out-of-container
-    # over HTTP, e.g. a vLLM /v1/rerank server the provider's url/port points at).
+    # A cross-encoder resolves to a remote HTTP rerank endpoint — the model runs
+    # out-of-container over HTTP (llama.cpp/vLLM/Infinity), never in-process, so
+    # torch never enters the backend image.
     target = resolve_rerank_target(
-        "ollama",
+        "rerank_server",
         "cross-encoder",
         {
             "url": "http://reranker.test",
@@ -90,17 +104,18 @@ def test_cross_encoder_resolves_rerank_target_over_http() -> None:
 
 
 def test_cross_encoder_fills_field_defaults() -> None:
-    config = validate_provider("ollama", "cross-encoder", {})
+    config = validate_provider("rerank_server", "cross-encoder", {})
     assert config["model_name"] == "BAAI/bge-reranker-v2-m3"
     assert config["rerank_path"] == "v1/rerank"
-    # Remote connection fields come from the ollama provider.
-    assert "url" in config
-    assert "port" in config
+    # Remote connection fields come from the rerank_server provider, and its port
+    # default must not be Ollama's — that is the bug this split removed.
+    assert config["url"]
+    assert config["port"] != 11434
 
 
 def test_cross_encoder_cannot_be_used_as_embed_target() -> None:
     with pytest.raises(NotImplementedError, match="does not support embedding"):
-        resolve_embed_target("ollama", "cross-encoder", {})
+        resolve_embed_target("rerank_server", "cross-encoder", {})
 
 
 def test_build_embed_client_builds_the_handler_owned_client() -> None:
@@ -129,7 +144,7 @@ def test_build_rerank_client_builds_the_handler_owned_client() -> None:
     from backend.plugins.provider_types._http_rerank_client import HttpRerankClient
 
     client = build_rerank_client(
-        "ollama",
+        "rerank_server",
         "cross-encoder",
         {
             "url": "http://reranker.test",
@@ -151,7 +166,7 @@ def test_build_rerank_client_rejects_an_embedding_capability() -> None:
 
 def test_build_embed_client_rejects_a_reranker_capability() -> None:
     with pytest.raises(NotImplementedError, match="does not support embedding"):
-        build_embed_client("ollama", "cross-encoder", {})
+        build_embed_client("rerank_server", "cross-encoder", {})
 
 
 def test_openai_resolves_connection_settings() -> None:
@@ -241,7 +256,7 @@ def test_resolve_embed_dimension_rejects_unknown_type() -> None:
 
 def test_a_reranker_capability_has_no_embedding_dimension() -> None:
     with pytest.raises(NotImplementedError, match="does not support embedding"):
-        resolve_embed_dimension("ollama", "cross-encoder", {})
+        resolve_embed_dimension("rerank_server", "cross-encoder", {})
 
 
 def test_only_providers_that_can_enumerate_models_advertise_discovery() -> None:
@@ -252,9 +267,12 @@ def test_only_providers_that_can_enumerate_models_advertise_discovery() -> None:
     assert configs["ollama"].supports_model_discovery is True
     assert configs["mock"].supports_model_discovery is False
     assert configs["openai"].supports_model_discovery is False
+    # Rerank servers each host exactly one model behind incompatible catalogue
+    # routes, so there is nothing worth scanning.
+    assert configs["rerank_server"].supports_model_discovery is False
 
-    # Ollama flags embedders but calls a reranker a completion model, so only
-    # "embedding" can be positively detected — and the UI filters on that.
+    # "embedding" is the only capability Ollama serves, so its scan's silence is
+    # a complete answer — and the UI filters on that.
     assert configs["ollama"].detectable_model_types == ("embedding",)
     assert configs["mock"].detectable_model_types == ()
 

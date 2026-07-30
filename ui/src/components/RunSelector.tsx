@@ -49,7 +49,7 @@ const RunSelector: React.FC = () => {
     <div className="flex min-w-0 flex-col gap-1">
       <label
         htmlFor="pipeline-run"
-        className="text-[11px] font-medium text-ink-dim"
+        className="text-xs font-medium text-ink-dim"
       >
         Pipeline run
       </label>
@@ -77,7 +77,7 @@ const RunSelector: React.FC = () => {
         />
       </div>
       {error && (
-        <span role="alert" className="text-[11px] text-danger">
+        <span role="alert" className="text-xs text-danger">
           {error}
         </span>
       )}

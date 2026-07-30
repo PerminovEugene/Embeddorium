@@ -90,6 +90,33 @@ export interface StageSummary {
   latencyMs: number | null;
   // Fusion strategy name, on the fusion stage only.
   detail: string | null;
+  // The stage ran but did not do its job — currently only reranking, which
+  // falls back to its input ordering when the cross-encoder is unreachable.
+  // Its output is then a copy of the previous stage, so it must be labelled as
+  // such rather than plotted as a ranking decision nobody made.
+  degraded: boolean;
+  // Why it degraded, when it did.
+  error: string | null;
+}
+
+/**
+ * Whether the rerank stage silently fell back to its input ordering.
+ *
+ * Older rows carry no `degraded` flag; they are reported as healthy rather than
+ * guessed at, since "identical to fusion" is a legitimate cross-encoder result
+ * and cannot be distinguished from a failure after the fact.
+ */
+export function rerankDegraded(detail: SearchDetail): boolean {
+  return detail.stages?.reranking?.degraded === true;
+}
+
+/** The reason reranking degraded, or null when it did not. */
+export function rerankError(detail: SearchDetail): string | null {
+  if (!rerankDegraded(detail)) return null;
+  return (
+    detail.stages?.reranking?.error ??
+    "The cross-encoder did not score this pool, so the retrieval ordering was kept."
+  );
 }
 
 /**
@@ -155,12 +182,15 @@ export function stageSummaries(detail: SearchDetail): StageSummary[] {
     rerank: "reranking",
     final: "",
   };
+  const degraded = rerankDegraded(detail);
   return activeStages(detail).map((stage) => ({
     stage,
     label: TRACE_STAGE_LABELS[stage],
     count: hitsFor(detail, stage).length,
     latencyMs: latency[latencyKey[stage]] ?? null,
     detail: stage === "fusion" ? (detail.stages?.fusion?.strategy ?? null) : null,
+    degraded: stage === "rerank" && degraded,
+    error: stage === "rerank" ? rerankError(detail) : null,
   }));
 }
 

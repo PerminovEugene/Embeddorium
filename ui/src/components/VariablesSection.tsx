@@ -1,10 +1,9 @@
-import React, { useState } from "react";
+import React from "react";
 import { ChevronDown, Library, Plus } from "lucide-react";
 import VariableGroup from "./VariableGroup";
 import { useFormContext } from "./FormContext";
 import { useVariableGroupLibrary } from "./VariableGroupLibrary";
-import { createVariableGroup } from "../api/variableGroups";
-import { Button, DropdownMenu, ErrorBanner } from "./ui";
+import { Button, DropdownMenu } from "./ui";
 import type { MenuItem } from "./ui";
 
 interface VariablesSectionProps {
@@ -21,25 +20,15 @@ interface VariablesSectionProps {
  * spelling out every saved one above the form buried the groups actually in play
  * as soon as the library grew. Curating the library itself lives on the
  * Variables tab.
+ *
+ * Nothing here saves a group on its own: a group the search actually used joins
+ * the library when the run is saved, so the only choice left in the form is the
+ * optional name to list it under.
  */
 const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
   const { state, addVariableGroup, loadVariableGroup } = useFormContext();
   const groups = state[`${type}VariableGroups`];
-  const { groups: savedGroups, reload } = useVariableGroupLibrary();
-  const [error, setError] = useState<string | null>(null);
-
-  // Persist a form group's current values under a name, then refresh the list.
-  const saveGroup = async (groupId: string, name: string) => {
-    const group = groups.find((g) => g.id === groupId);
-    const values = group ? group.variables.map((v) => v.input) : [];
-    setError(null);
-    try {
-      await createVariableGroup(name, values);
-      reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save group");
-    }
-  };
+  const { groups: savedGroups } = useVariableGroupLibrary();
 
   const savedNameFor = (savedGroupId?: string | null) =>
     savedGroupId
@@ -85,14 +74,12 @@ const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
 
   return (
     <div className="flex flex-col gap-2">
-      {error && <ErrorBanner message={error} />}
-
       {groups.length === 0 ? (
         // Deliberately a single line, not a full EmptyState block: variable
         // groups are optional, and an empty optional feature must not outweigh
         // the query box it supports.
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] text-ink-muted">
+          <span className="text-xs text-ink-muted">
             No groups — queries run exactly as written.
           </span>
           {actions}
@@ -107,7 +94,6 @@ const VariablesSection: React.FC<VariablesSectionProps> = ({ type }) => {
                 type={type}
                 groupNumber={index + 1}
                 savedName={savedNameFor(group.savedGroupId)}
-                onSave={(name) => saveGroup(group.id, name)}
               />
             ))}
           </div>

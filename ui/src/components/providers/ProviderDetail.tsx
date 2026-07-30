@@ -217,7 +217,7 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
 
   if (providerConfigs.length === 0) {
     return (
-      <p className="p-3 text-[12px] text-ink-muted">
+      <p className="p-3 text-sm text-ink-muted">
         No provider types available from the API.
       </p>
     );
@@ -318,7 +318,7 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
                     {selectedConfig.type}
                   </Badge>
                 </div>
-                <p className="mt-1 text-[11px] text-ink-dim">
+                <p className="mt-1 text-xs text-ink-dim">
                   {selectedConfig.description}
                 </p>
               </div>
@@ -385,7 +385,7 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
 
         {connectionFields.length === 0 && modelFields.length === 0 && (
           <Section title="Configuration">
-            <p className="text-[11px] text-ink-muted">
+            <p className="text-xs text-ink-muted">
               This provider takes no additional configuration.
             </p>
           </Section>
@@ -394,11 +394,11 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
         {provider && (
           <Section title="Record" collapsible defaultOpen={false}>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-              <dt className="text-[11px] text-ink-muted">Provider ID</dt>
+              <dt className="text-xs text-ink-muted">Provider ID</dt>
               <dd>
                 <CodeValue value={provider.id} copyable />
               </dd>
-              <dt className="text-[11px] text-ink-muted">Created</dt>
+              <dt className="text-xs text-ink-muted">Created</dt>
               <dd>
                 <CodeValue value={provider.createdAt ?? null} />
               </dd>
@@ -422,7 +422,7 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
         )}
         <div className="ml-auto flex items-center gap-1.5">
           {isDirty && (
-            <span className="text-[11px] text-warn">Unsaved changes</span>
+            <span className="text-xs text-warn">Unsaved changes</span>
           )}
           <Button onClick={onCancel} disabled={submitting}>
             Cancel

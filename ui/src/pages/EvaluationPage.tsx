@@ -1,38 +1,45 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
+import { ListChecks, Plus } from "lucide-react";
 import { EvaluationSet } from "../api/evaluation";
 import {
   NewEvaluationSetValues,
   useEvaluationSets,
 } from "../hooks/useEvaluationSets";
-import { ListChecks } from "lucide-react";
 import {
   Badge,
   Button,
   ConfirmDialog,
   EmptyState,
   ErrorBanner,
-  Field,
+  MasterDetail,
   Page,
   Pagination,
   Panel,
   PanelBody,
   PanelHeader,
   SearchInput,
-  Select,
-  SkeletonRows,
-  Toolbar,
-  Textarea,
-  TextInput,
+  WorkspaceStack,
 } from "../components/ui";
 import CorpusStateBadge from "../components/evaluation/CorpusStateBadge";
+import EvaluationSetList from "../components/evaluation/EvaluationSetList";
+import {
+  EvaluationSetDetail,
+  NewEvaluationSetForm,
+} from "../components/evaluation/EvaluationSetDetail";
 
-// Landing page for the Evaluation area: lists reusable retrieval benchmarks and
-// creates new ones against a prepared Dataset.
-//
-// A set is bound to its Dataset here, once, before any annotation happens —
-// which is why the annotation workspace never asks for a Dataset per query.
+/**
+ * Landing page for the Evaluation area: the registry of reusable retrieval
+ * benchmarks, and the detail of whichever one is selected.
+ *
+ * Structurally identical to Providers, Datasets and Indexing — registry left,
+ * selection right, a null selection meaning "create". A set is bound to its
+ * Dataset here, once, before any annotation happens, which is why the
+ * annotation workspace never asks for a Dataset per query.
+ *
+ * The selection lives in `?set=<id>` so a specific set can be linked to.
+ */
 const EvaluationPage = () => {
   const {
     sets,
@@ -53,6 +60,9 @@ const EvaluationPage = () => {
     setOffset,
   } = useEvaluationSets();
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get("set");
+
   // Set awaiting the first delete confirmation.
   const [pendingDelete, setPendingDelete] = useState<EvaluationSet | null>(null);
   // Set and service message awaiting the second, forced confirmation — shown
@@ -62,10 +72,25 @@ const EvaluationPage = () => {
     message: string;
   } | null>(null);
 
-  const { register, handleSubmit, reset, setValue } =
-    useForm<NewEvaluationSetValues>({
-      defaultValues: { name: "", datasetId: "", description: "" },
-    });
+  const form = useForm<NewEvaluationSetValues>({
+    defaultValues: { name: "", datasetId: "", description: "" },
+  });
+  const { reset, setValue } = form;
+
+  const selectedSet = useMemo(
+    () => sets.find((s) => s.id === selectedId) ?? null,
+    [sets, selectedId],
+  );
+
+  const select = (id: string | null) =>
+    setSearchParams(id ? { set: id } : {}, { replace: true });
+
+  // Drop a stale ?set= id (deleted row, or a bad link) once loading is done, so
+  // the page doesn't sit on a selection that no longer resolves.
+  useEffect(() => {
+    if (loading || !selectedId || selectedSet) return;
+    setSearchParams({}, { replace: true });
+  }, [loading, selectedId, selectedSet, setSearchParams]);
 
   // Default the dataset select to the first option once datasets arrive.
   useEffect(() => {
@@ -86,13 +111,17 @@ const EvaluationPage = () => {
     const result = await remove(set);
     if (result.needsForce && result.message) {
       setForcePrompt({ set, message: result.message });
+      return;
     }
+    // The row is gone, so the detail pane must not keep pointing at it.
+    if (selectedId === set.id) select(null);
   };
 
   const confirmForce = () => {
     if (!forcePrompt) return;
     const { set } = forcePrompt;
     setForcePrompt(null);
+    if (selectedId === set.id) select(null);
     void forceRemove(set);
   };
 
@@ -107,188 +136,116 @@ const EvaluationPage = () => {
           </Badge>
         )
       }
+      layout="workspace"
     >
-      {error && (
-        <div className="mb-3">
-          <ErrorBanner message={error} />
-        </div>
-      )}
+      <WorkspaceStack>
+        {error && <ErrorBanner message={error} />}
 
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[1fr_20rem] xl:grid-cols-[1fr_22rem]">
-        <Panel>
-          <PanelHeader
-            title="Evaluation sets"
-            description={
-              query.trim()
-                ? `${total} matching`
-                : `${total} set${total === 1 ? "" : "s"}`
-            }
-          />
-          <Toolbar>
-            <SearchInput
-              value={query}
-              onValueChange={setQuery}
-              placeholder="Filter by name or description…"
-              className="min-w-64 flex-1"
-            />
-          </Toolbar>
-          {loading ? (
-            <SkeletonRows rows={4} />
-          ) : sets.length === 0 ? (
-            <EmptyState
-              icon={<ListChecks size={18} />}
-              title={
-                query.trim() ? "No matching sets" : "No evaluation sets yet"
-              }
-              description={
-                query.trim()
-                  ? "Try a different filter."
-                  : "Create one against a prepared Dataset to start annotating relevant passages."
-              }
-            />
-          ) : (
-            <ul className="divide-y divide-line/15">
-              {sets.map((set) => (
-                <li key={set.id} className="flex flex-col gap-2 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        to={`/evaluation/${set.id}`}
-                        className="font-semibold text-ink hover:text-accent"
-                      >
-                        {set.name}
-                      </Link>
-                      <p className="truncate text-xs text-ink-muted">
-                        Dataset: {set.datasetName}
-                      </p>
-                    </div>
-                    <CorpusStateBadge state={set.corpusState} />
-                  </div>
-
-                  {set.description && (
-                    <p className="text-sm text-ink/70">{set.description}</p>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
-                    <span>
-                      {set.annotatedCaseCount}/{set.caseCount} queries annotated
-                    </span>
-                    <span>{set.judgmentCount} passages marked</span>
-                    <span className="text-ink-muted/80">
-                      corpus gen {set.corpusGeneration}
-                    </span>
-                  </div>
-
-                  {/* Annotation progress: the "is this ready to run?" signal. */}
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-app/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-accent to-accent transition-all"
-                      style={{
-                        width: `${
-                          set.caseCount
-                            ? (set.annotatedCaseCount / set.caseCount) * 100
-                            : 0
-                        }%`,
-                      }}
+        <MasterDetail
+          master={
+            /* Left: the set registry. */
+            <Panel className="flex min-h-0 flex-col">
+              <PanelHeader
+                title="Evaluation sets"
+                description={
+                  query.trim() ? `${total} matching` : `${total} configured`
+                }
+                actions={
+                  <Button
+                    size="sm"
+                    variant={selectedId === null ? "primary" : "secondary"}
+                    icon={<Plus size={12} />}
+                    onClick={() => select(null)}
+                  >
+                    New set
+                  </Button>
+                }
+              />
+              <PanelBody
+                padding="none"
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
+                <EvaluationSetList
+                  sets={sets}
+                  selectedId={selectedId}
+                  onSelect={(s) => select(s.id)}
+                  loading={loading}
+                  empty={
+                    <EmptyState
+                      size="inline"
+                      icon={<ListChecks size={18} />}
+                      title={
+                        query.trim()
+                          ? "No matching sets"
+                          : "No evaluation sets yet"
+                      }
+                      description={
+                        query.trim()
+                          ? "Try a different filter."
+                          : "Create one against a prepared dataset to start annotating relevant passages."
+                      }
                     />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <Link to={`/evaluation/${set.id}`}>
-                      <Button size="sm" variant="primary">
-                        Open &amp; annotate
-                      </Button>
-                    </Link>
-                    <Link to={`/evaluation/${set.id}/runs`}>
-                      <Button size="sm">Runs</Button>
-                    </Link>
-                    <Button
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => void duplicate(set)}
-                    >
-                      Duplicate
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      disabled={busy}
-                      onClick={() => setPendingDelete(set)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Pagination
-            total={total}
-            limit={limit}
-            offset={offset}
-            onOffsetChange={setOffset}
-            onLimitChange={setLimit}
-            itemLabel="set"
-            loading={loading}
-          />
-        </Panel>
-
-        <Panel>
-          <PanelHeader
-            title="New evaluation set"
-            description="Pin a prepared dataset's corpus as ground truth."
-          />
-          <PanelBody>
-            <form
-              onSubmit={handleSubmit(onSubmit)}
-              className="flex flex-col gap-3"
-            >
-              <Field label="Name" htmlFor="eval-set-name" required>
-                <TextInput
-                  id="eval-set-name"
-                  placeholder="Support questions v1"
-                  {...register("name", { required: true })}
+                  }
+                  header={
+                    <div className="border-b border-line p-2">
+                      <SearchInput
+                        value={query}
+                        onValueChange={setQuery}
+                        placeholder="Filter by name or description…"
+                        aria-label="Filter evaluation sets"
+                      />
+                    </div>
+                  }
+                  footer={
+                    <Pagination
+                      total={total}
+                      limit={limit}
+                      offset={offset}
+                      onOffsetChange={setOffset}
+                      onLimitChange={setLimit}
+                      itemLabel="set"
+                      loading={loading}
+                    />
+                  }
                 />
-              </Field>
-
-              <Field
-                label="Prepared dataset"
-                htmlFor="eval-set-dataset"
-                required
-                description="The set pins this dataset's corpus as it is now. Chosen once — every query in the set annotates the same corpus."
-              >
-                <Select
-                  id="eval-set-dataset"
-                  options={datasets.map((dataset) => ({
-                    value: dataset.id,
-                    label: dataset.name,
-                  }))}
-                  {...register("datasetId", { required: true })}
+              </PanelBody>
+            </Panel>
+          }
+          detail={
+            /* Right: the selected set, or the create form when none is. */
+            <Panel className="flex min-h-0 flex-col">
+              <PanelHeader
+                title={selectedSet ? selectedSet.name : "New evaluation set"}
+                description={
+                  selectedSet
+                    ? "Ground truth pinned to this set's prepared dataset."
+                    : "Pin a prepared dataset's corpus as ground truth."
+                }
+                actions={
+                  selectedSet && (
+                    <CorpusStateBadge state={selectedSet.corpusState} />
+                  )
+                }
+              />
+              {selectedSet ? (
+                <EvaluationSetDetail
+                  set={selectedSet}
+                  busy={busy}
+                  onDuplicate={(s) => void duplicate(s)}
+                  onDelete={setPendingDelete}
                 />
-              </Field>
-
-              <Field label="Description" htmlFor="eval-set-description">
-                <Textarea id="eval-set-description" {...register("description")} />
-              </Field>
-
-              <Button
-                type="submit"
-                variant="primary"
-                loading={busy}
-                disabled={datasets.length === 0}
-              >
-                Create set
-              </Button>
-
-              {datasets.length === 0 && (
-                <p className="text-[11px] text-ink-muted">
-                  No prepared datasets available. Prepare a dataset first.
-                </p>
+              ) : (
+                <NewEvaluationSetForm
+                  form={form}
+                  datasets={datasets}
+                  busy={busy}
+                  onSubmit={onSubmit}
+                />
               )}
-            </form>
-          </PanelBody>
-        </Panel>
-      </div>
+            </Panel>
+          }
+        />
+      </WorkspaceStack>
 
       <ConfirmDialog
         open={pendingDelete !== null}

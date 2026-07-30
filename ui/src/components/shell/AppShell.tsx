@@ -39,7 +39,6 @@ export const AppShell: React.FC = () => {
 
   return (
     <div className="flex min-h-dvh overflow-hidden bg-surface-app">
-      {" "}
       <Sidebar
         health={health}
         mobileOpen={sidebarOpen}
@@ -47,9 +46,7 @@ export const AppShell: React.FC = () => {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopCommandBar onOpenSidebar={() => setSidebarOpen(true)} />
-        {/* The routed page owns its own scrolling so page headers and sticky
-            action bars can stay pinned while content moves under them. */}
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           <Outlet />
         </main>
       </div>

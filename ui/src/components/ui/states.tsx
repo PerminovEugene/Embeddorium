@@ -32,9 +32,9 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     )}
   >
     {icon && <span className="text-ink-muted">{icon}</span>}
-    <p className="text-[12px] font-medium text-ink-dim">{title}</p>
+    <p className="text-sm font-medium text-ink-dim">{title}</p>
     {description && (
-      <p className="max-w-sm text-[11px] text-ink-muted">{description}</p>
+      <p className="max-w-sm text-xs text-ink-muted">{description}</p>
     )}
     {action && <div className="mt-1">{action}</div>}
   </div>
@@ -64,8 +64,8 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
     )}
   >
     <AlertTriangle aria-hidden size={16} className="text-danger" />
-    <p className="text-[12px] font-medium text-ink">{title}</p>
-    <p className="max-w-md font-mono text-[11px] break-words text-ink-muted">
+    <p className="text-sm font-medium text-ink">{title}</p>
+    <p className="max-w-md font-mono text-xs break-words text-ink-muted">
       {message}
     </p>
     {onRetry && (
@@ -90,7 +90,7 @@ export const ErrorBanner: React.FC<{
       size={13}
       className="mt-px shrink-0 text-danger"
     />
-    <p className="min-w-0 flex-1 text-[11px] break-words text-danger">
+    <p className="min-w-0 flex-1 text-xs break-words text-danger">
       {message}
     </p>
     {onDismiss && (
@@ -99,6 +99,61 @@ export const ErrorBanner: React.FC<{
         onClick={onDismiss}
         aria-label="Dismiss error"
         className="shrink-0 cursor-pointer text-danger/70 transition-colors duration-150 hover:text-danger"
+      >
+        ✕
+      </button>
+    )}
+  </div>
+);
+
+/**
+ * Inline banner for a view that rendered, but not with the data it claims.
+ *
+ * Distinct from ErrorBanner: nothing failed from the user's point of view — a
+ * stage silently did less than it says it did, and the numbers on screen are
+ * real but mean something other than their label. That is a `warn`, and it must
+ * be louder than a badge because the page otherwise looks entirely healthy.
+ */
+export const WarningBanner: React.FC<{
+  title?: string;
+  message: string;
+  /**
+   * Specifics behind the message — one line each, capped by the caller. A
+   * warning the user is expected to act on has to say *which* things are
+   * affected, or the only available response is to distrust everything.
+   */
+  details?: string[];
+  /**
+   * The control that resolves the warning. Lives inside the banner rather than
+   * elsewhere on the page: a condition serious enough to warrant this treatment
+   * should not make the reader go hunting for the fix.
+   */
+  action?: React.ReactNode;
+  onDismiss?: () => void;
+}> = ({ title, message, details, action, onDismiss }) => (
+  <div
+    role="status"
+    className="flex items-start gap-2 rounded-sm border border-warn/40 bg-warn/10 px-2.5 py-2"
+  >
+    <AlertTriangle aria-hidden size={13} className="mt-px shrink-0 text-warn" />
+    <div className="min-w-0 flex-1 text-xs break-words text-warn">
+      {title && <p className="font-medium">{title}</p>}
+      <p className={cx(title && "mt-0.5 text-warn/85")}>{message}</p>
+      {details && details.length > 0 && (
+        <ul className="mt-1 flex flex-col gap-0.5 text-warn/75">
+          {details.map((detail) => (
+            <li key={detail}>• {detail}</li>
+          ))}
+        </ul>
+      )}
+      {action && <div className="mt-1.5">{action}</div>}
+    </div>
+    {onDismiss && (
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss warning"
+        className="shrink-0 cursor-pointer text-warn/70 transition-colors duration-150 hover:text-warn"
       >
         ✕
       </button>
@@ -135,6 +190,6 @@ export const LoadingState: React.FC<{ label?: string }> = ({
     className="flex items-center justify-center gap-2 px-4 py-10 text-ink-muted"
   >
     <Loader2 aria-hidden size={14} className="animate-spin" />
-    <span className="text-[12px]">{label}</span>
+    <span className="text-sm">{label}</span>
   </div>
 );

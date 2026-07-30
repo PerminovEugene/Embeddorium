@@ -1,4 +1,6 @@
 import React, { useMemo } from "react";
+import { useElementSize } from "../../hooks/useElementSize";
+import { cx } from "../ui";
 import { ChunkTrace, TraceStage, TRACE_STAGE_LABELS } from "./trace";
 
 interface RankFlowProps {
@@ -7,14 +9,24 @@ interface RankFlowProps {
   // Chunk key currently hovered/selected elsewhere; its line is brought forward.
   highlighted: string | null;
   onHighlight: (chunkKey: string | null) => void;
-  // How many ranks to plot. Beyond ~20 the lines stop being separable.
+  // How many ranks to plot from each stage. Defaults to that stage's full pool.
   depth?: number;
+  // Stages that ran but passed their input through unchanged. Their column is
+  // labelled as a no-op, because the flat lines leading into it are an artefact
+  // of the stage not running — not a ranking it endorsed.
+  degradedStages?: TraceStage[];
 }
 
-const ROW_HEIGHT = 15;
+// Used only where the box has no measurable height — a test environment with no
+// layout, or a first paint before the observer has fired.
+const FALLBACK_HEIGHT = 420;
 const TOP = 22;
+const BOTTOM = 8;
 const LEFT = 8;
-const RIGHT = 8;
+// Wider than LEFT: the last stage's label is right-aligned on the last column,
+// so it needs clearance from the box edge — and from the scrollbar that appears
+// there when a deep pool makes the chart taller than its box.
+const RIGHT = 20;
 const COLUMN_MIN = 90;
 
 /**
@@ -35,70 +47,111 @@ const RankFlow: React.FC<RankFlowProps> = ({
   stages,
   highlighted,
   onHighlight,
-  depth = 20,
+  depth,
+  degradedStages = [],
 }) => {
-  // Only chunks that appear within the plotted depth somewhere — a candidate
-  // sitting at rank 400 in one retriever adds a line that never enters view.
+  // The chart takes the box it is given, in both directions. Sizing the SVG to
+  // its viewBox instead would letterbox it — a 360px-wide braid marooned in the
+  // middle of a 900px panel, which is what this used to do.
+  const [containerRef, measured] = useElementSize<HTMLDivElement>();
+  const heightBudget = measured.height || FALLBACK_HEIGHT;
+
+  // Each stage owns its vertical scale. Retrieval may hold 50 candidates while
+  // Final holds 10; plotting both against 50 crushes Final into the top fifth
+  // and leaves most of its column blank. Stage-local depth makes every ordering
+  // legible while the table below remains the source for exact rank deltas.
+  const stageDepths = useMemo(() => {
+    const result: Partial<Record<TraceStage, number>> = {};
+    for (const stage of stages) {
+      let deepest = 0;
+      for (const trace of traces) {
+        const entry = trace.entries[stage];
+        if (entry && entry.rank + 1 > deepest) deepest = entry.rank + 1;
+      }
+      result[stage] = depth ? Math.min(deepest, depth) : deepest;
+    }
+    return result;
+  }, [traces, stages, depth]);
+
+  // Only chunks that appear within the visible depth of at least one stage.
   const plotted = useMemo(
     () =>
       traces.filter((trace) =>
         stages.some((stage) => {
           const entry = trace.entries[stage];
-          return entry !== undefined && entry.rank < depth;
+          return (
+            entry !== undefined && entry.rank < (stageDepths[stage] ?? 0)
+          );
         }),
       ),
-    [traces, stages, depth],
+    [traces, stages, stageDepths],
   );
 
-  const height = TOP + depth * ROW_HEIGHT + 8;
-  const width = Math.max(stages.length * COLUMN_MIN, 240);
+  const height = heightBudget;
+  const plotHeight = Math.max(1, height - TOP - BOTTOM);
+  // Below the per-column minimum the labels collide, so a narrow panel scrolls
+  // horizontally rather than compressing the stages into each other.
+  const width = Math.max(measured.width, stages.length * COLUMN_MIN, 240);
   const columnX = (index: number) =>
     LEFT +
     (stages.length === 1
       ? 0
       : (index * (width - LEFT - RIGHT)) / (stages.length - 1));
-  const rowY = (rank: number) => TOP + rank * ROW_HEIGHT + ROW_HEIGHT / 2;
+  const rowY = (stage: TraceStage, rank: number) => {
+    const stageDepth = stageDepths[stage] ?? 0;
+    if (stageDepth <= 1) return TOP;
+    return TOP + (rank / (stageDepth - 1)) * plotHeight;
+  };
 
-  if (stages.length < 2 || plotted.length === 0) return null;
+  if (stages.length < 2 || plotted.length === 0)
+    return <div ref={containerRef} className="h-full" />;
 
   return (
-    <div className="overflow-x-auto">
+    <div ref={containerRef} className="h-full overflow-x-auto overflow-y-hidden">
       <svg
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label="Rank movement across pipeline stages"
-        className="min-w-full"
         onMouseLeave={() => onHighlight(null)}
       >
         {/* Stage columns: a faint guide plus its label. */}
-        {stages.map((stage, index) => (
-          <g key={stage}>
-            <line
-              x1={columnX(index)}
-              y1={TOP - 6}
-              x2={columnX(index)}
-              y2={height - 6}
-              stroke="var(--color-line)"
-              strokeWidth={1}
-            />
-            <text
-              x={columnX(index)}
-              y={12}
-              textAnchor={
-                index === 0
-                  ? "start"
-                  : index === stages.length - 1
-                    ? "end"
-                    : "middle"
-              }
-              className="fill-ink-dim text-[10px]"
-            >
-              {TRACE_STAGE_LABELS[stage]}
-            </text>
-          </g>
-        ))}
+        {stages.map((stage, index) => {
+          const degraded = degradedStages.includes(stage);
+          return (
+            <g key={stage}>
+              <line
+                x1={columnX(index)}
+                y1={TOP - 6}
+                x2={columnX(index)}
+                y2={height - BOTTOM}
+                stroke={degraded ? "var(--color-warn)" : "var(--color-line)"}
+                strokeWidth={1}
+                strokeDasharray={degraded ? "3 3" : undefined}
+              />
+              <text
+                x={columnX(index)}
+                y={12}
+                textAnchor={
+                  index === 0
+                    ? "start"
+                    : index === stages.length - 1
+                      ? "end"
+                      : "middle"
+                }
+                className={cx(
+                  "text-2xs",
+                  degraded ? "fill-warn" : "fill-ink-dim",
+                )}
+              >
+                {degraded
+                  ? `${TRACE_STAGE_LABELS[stage]} (no-op)`
+                  : TRACE_STAGE_LABELS[stage]}
+              </text>
+            </g>
+          );
+        })}
 
         {plotted.map((trace) => {
           // A chunk absent from a stage has no position there, so its line is
@@ -108,12 +161,15 @@ const RankFlow: React.FC<RankFlowProps> = ({
           let current: { x: number; y: number }[] = [];
           stages.forEach((stage, index) => {
             const entry = trace.entries[stage];
-            if (!entry || entry.rank >= depth) {
+            if (!entry || entry.rank >= (stageDepths[stage] ?? 0)) {
               if (current.length) segments.push(current);
               current = [];
               return;
             }
-            current.push({ x: columnX(index), y: rowY(entry.rank) });
+            current.push({
+              x: columnX(index),
+              y: rowY(stage, entry.rank),
+            });
           });
           if (current.length) segments.push(current);
 

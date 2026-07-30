@@ -139,3 +139,25 @@ def test_delete_unknown_search_returns_404():
         res = client.delete(f"/searches/{uuid.uuid4()}")
 
     assert res.status_code == 404
+
+
+def test_summary_carries_the_full_stage_config_for_reuse():
+    """A summary exposes the whole pipeline config, not just its two headline
+    fields.
+
+    ``topK``/``searchMethod`` describe a search; they cannot *reproduce* one —
+    neither can express fusion, reranking or per-retriever candidate limits. The
+    Evaluation runs page starts a benchmark from a search already tuned in the
+    Search Lab, so the config has to round-trip in the shape ``/search`` accepts.
+    """
+    with _override_store(_mock_store(_make_search())):
+        res = client.get("/searches")
+
+    [item] = res.json()["items"]
+    config = item["searchConfig"]
+    # Migrated from the legacy row on read, under the wire aliases a request
+    # uses — so this value can be posted straight back without translation.
+    assert config["retrieval"]["mode"] == "vector"
+    assert config["retrieval"]["vector"] == {"candidateLimit": 5}
+    assert config["output"] == {"resultLimit": 5}
+    assert config["reranking"]["enabled"] is False

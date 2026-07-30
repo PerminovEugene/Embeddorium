@@ -26,7 +26,7 @@ def test_provider_configs_expose_every_discovered_provider() -> None:
 
     assert response.status_code == 200
     configs = {item["name"]: item for item in response.json()}
-    assert set(configs) == {"mock", "ollama", "openai"}
+    assert set(configs) == {"mock", "ollama", "openai", "rerank_server"}
     assert "cross_encoder" not in configs
     assert "fastembed" not in configs
     assert configs["mock"]["type"] == "builtin"
@@ -37,12 +37,21 @@ def test_provider_configs_expose_every_discovered_provider() -> None:
     # capability field under the matching model type.
     conn_keys = {field["key"] for field in ollama["fields"]}
     assert {"url", "port"} <= conn_keys
-    assert "embedding" in ollama["supportedModelTypes"]
-    assert "cross-encoder" in ollama["supportedModelTypes"]
+    # Ollama serves no rerank route, so it must not advertise the capability.
+    assert ollama["supportedModelTypes"] == ["embedding"]
 
     model_types = {mt["modelType"]: mt for mt in ollama["modelTypes"]}
     assert any(f["key"] == "model_name" for f in model_types["embedding"]["fields"])
-    reranker_fields = {f["key"] for f in model_types["cross-encoder"]["fields"]}
+
+    # Reranking is a provider type of its own, with its own connection.
+    reranker_provider = configs["rerank_server"]
+    assert reranker_provider["supportedModelTypes"] == ["cross-encoder"]
+    reranker_model_types = {
+        mt["modelType"]: mt for mt in reranker_provider["modelTypes"]
+    }
+    reranker_fields = {
+        f["key"] for f in reranker_model_types["cross-encoder"]["fields"]
+    }
     assert {"model_name", "rerank_path"} <= reranker_fields
 
 

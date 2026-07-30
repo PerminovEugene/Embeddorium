@@ -197,7 +197,7 @@ const VariablesTab: React.FC<VariablesTabProps> = ({ onChanged }) => {
             {g.values.map((value, index) => (
               <span
                 key={index}
-                className="inline-flex items-center gap-1 rounded-sm border border-line bg-surface-input px-1.5 py-0.5 text-[11px]"
+                className="inline-flex items-center gap-1 rounded-sm border border-line bg-surface-input px-1.5 py-0.5 text-xs"
                 title={`Fills {{${index}}}`}
               >
                 <code className="text-ink-muted">{`{{${index}}}`}</code>
@@ -297,7 +297,7 @@ const VariablesTab: React.FC<VariablesTabProps> = ({ onChanged }) => {
                 {values.map((row, index) => (
                   <div key={row.id} className="flex items-center gap-1.5">
                     <code
-                      className="w-12 shrink-0 text-center text-[11px] text-ink-muted"
+                      className="w-12 shrink-0 text-center text-xs text-ink-muted"
                       title={`Fills {{${index}}} in every query`}
                     >
                       {`{{${index}}}`}

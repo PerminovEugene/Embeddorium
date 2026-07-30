@@ -47,9 +47,9 @@ def discover_models(provider_type: str, config: dict[str, Any]) -> list[dict[str
     Each result is ``{name, modelTypes, description}``. ``modelTypes`` is what
     the server itself claims: an empty list means it claimed none of the
     capabilities this provider serves, and ``null`` means it did not answer for
-    that model at all. Only a *stated* absence rules a model out — Ollama, for
-    instance, flags embedding models but reports a reranker as a plain
-    completion model, so a cross-encoder tag will not be labelled as one.
+    that model at all. Only a *stated* absence rules a model out. Ollama, the
+    one provider that implements a scan, flags embedding models — the only
+    capability it serves — so its silence is a complete answer there.
 
     Args:
         provider_type: Adapter name from :func:`list_provider_types`, e.g.
@@ -106,8 +106,9 @@ def create_provider(
             ``"cross-encoder"``, or another type the adapter declares.
         config: Adapter field values, **snake_case**. For Ollama embedding:
             ``{"url": ..., "port": 11434, "model_name": "mxbai-embed-large:latest"}``.
-            For an Ollama-hosted cross-encoder, add ``"rerank_path"`` (the HTTP
-            rerank endpoint, e.g. ``"v1/rerank"``).
+            For a ``rerank_server`` cross-encoder, add ``"rerank_path"`` (the
+            HTTP rerank endpoint, e.g. ``"v1/rerank"``). Note reranking is never
+            served by ``ollama`` — Ollama exposes no rerank route.
 
     Returns:
         The created provider, including its generated ``id``.

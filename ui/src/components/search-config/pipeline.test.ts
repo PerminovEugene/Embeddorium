@@ -3,6 +3,7 @@ import {
   defaultPipeline,
   executionPlan,
   finalStageInputLimit,
+  fromWireConfig,
   fusedPoolLimit,
   migrateLegacyForm,
   normalizedWeights,
@@ -197,5 +198,80 @@ describe("migrateLegacyForm", () => {
     });
     expect(p.reranking).toEqual({ enabled: true, providerId: "prov-1" });
     expect(p.output.resultLimit).toBe("5");
+  });
+});
+
+describe("fromWireConfig", () => {
+  it("round-trips a config through toWireConfig unchanged", () => {
+    // The property the "Start from" presets rest on: adopting a stored config
+    // and running it again must execute the same pipeline it described.
+    const original = defaultPipeline();
+    original.retrieval.mode = "hybrid";
+    original.retrieval.vectorCandidateLimit = "80";
+    original.retrieval.keywordCandidateLimit = "40";
+    original.fusion.strategy = "weighted";
+    original.fusion.candidateLimit = "25";
+    original.fusion.vectorWeight = "0.7";
+    original.fusion.keywordWeight = "0.3";
+    original.fusion.normalization = "zscore";
+    original.reranking = { enabled: true, providerId: "prov-1" };
+    original.output.resultLimit = "5";
+
+    const restored = fromWireConfig(toWireConfig(original));
+    expect(toWireConfig(restored)).toEqual(toWireConfig(original));
+    expect(restored.retrieval).toEqual(original.retrieval);
+    expect(restored.reranking).toEqual(original.reranking);
+    expect(restored.output).toEqual(original.output);
+  });
+
+  it("keeps a non-hybrid config's fusion defaults, which the wire omits", () => {
+    const restored = fromWireConfig(toWireConfig(defaultPipeline()));
+    expect(restored.retrieval.mode).toBe("vector");
+    expect(restored.fusion).toEqual(defaultPipeline().fusion);
+    expect(restored.reranking).toEqual({ enabled: false, providerId: null });
+  });
+
+  it("reads the legacy flat shape through the documented migration", () => {
+    const restored = fromWireConfig({ searchMethod: "hybrid", topK: 30 });
+    expect(restored.retrieval.mode).toBe("hybrid");
+    expect(restored.fusion.strategy).toBe("rrf");
+    expect(restored.output.resultLimit).toBe("30");
+  });
+
+  it("reads the snake_case flat shape persisted by older builds", () => {
+    const restored = fromWireConfig({ search_method: "keyword", top_n: 15 });
+    expect(restored.retrieval.mode).toBe("keyword");
+    expect(restored.retrieval.keywordCandidateLimit).toBe("15");
+  });
+
+  it("degrades an unreadable config to defaults instead of throwing", () => {
+    // History and presets must keep rendering for a row written by an older
+    // build, or hand-edited into an impossible state. Nothing was recorded, so
+    // the form's own starting point is the honest thing to show.
+    expect(fromWireConfig(null)).toEqual(defaultPipeline());
+    expect(fromWireConfig("nonsense")).toEqual(defaultPipeline());
+  });
+
+  it("resolves an empty config the way the backend does, not to form defaults", () => {
+    // An empty object is not "no config" — it is a config, and the backend
+    // resolves it through the same legacy path to DEFAULT_TOP_K. Showing the
+    // form's richer defaults instead would display a pipeline that differs
+    // from the one the stored run actually executed.
+    const restored = fromWireConfig({});
+    expect(restored.retrieval.mode).toBe("vector");
+    expect(restored.retrieval.vectorCandidateLimit).toBe("10");
+    expect(restored.output.resultLimit).toBe("10");
+  });
+
+  it("falls back per field, keeping the values that are valid", () => {
+    const restored = fromWireConfig({
+      retrieval: { mode: "banana", vector: { candidateLimit: -3 } },
+      output: { resultLimit: 7 },
+    });
+    expect(restored.retrieval.mode).toBe("vector");
+    expect(restored.retrieval.vectorCandidateLimit).toBe(
+      defaultPipeline().retrieval.vectorCandidateLimit,
+    );
+    expect(restored.output.resultLimit).toBe("7");
   });
 });

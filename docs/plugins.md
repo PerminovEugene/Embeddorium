@@ -238,15 +238,18 @@ selected capability handler's fields.
 | --- | --- | --- | --- |
 | `mock` | `embedding` | none (builtin) | `mock_dim` (`4096`) |
 | `ollama` | `embedding` | `url` (`http://localhost`), `port` (`11434`) | `model_name` (`qwen3-embedding`) |
-| `ollama` | `cross-encoder` | `url`, `port` | `model_name` (`qllama/bge-reranker-v2-m3:latest`), `rerank_path` (`v1/rerank`) |
 | `openai` | `embedding` | `url` (`https://api.openai.com/v1`), `port` (unset), `api_key` | `model_name` (`text-embedding-3-small`) |
+| `rerank_server` | `cross-encoder` | `url` (`http://localhost`), `port` (`8012`), `api_key` | `model_name` (`BAAI/bge-reranker-v2-m3`), `rerank_path` (`v1/rerank`) |
 
 Only the *form defaults* are env-sourced (`OLLAMA_URL`, `OLLAMA_PORT`, `OPENAI_BASE_URL`,
-`RERANKER_PATH`); the saved provider record is authoritative. Read live defaults from
-`GET /providers/configs`.
+`RERANKER_URL`, `RERANKER_PORT`, `RERANKER_PATH`); the saved provider record is
+authoritative. Read live defaults from `GET /providers/configs`.
 
-The `cross-encoder` capability is registered under `ollama`, but its URL may point at vLLM,
-Infinity, TEI, or any compatible rerank server.
+`cross-encoder` is served by `rerank_server`, **not** by `ollama`. Ollama exposes no rerank
+route on any path, so a reranker pointed at `:11434` 404s on every search and degrades to the
+un-reranked ordering. `rerank_server` points at anything speaking the Jina/Cohere rerank
+contract — llama.cpp, Infinity, TEI, vLLM, Jina, Cohere. See
+[Running a reranker locally](retrieval.md#running-a-reranker-locally).
 
 ### Model discovery (optional)
 
@@ -258,7 +261,8 @@ field only where it is set; `POST /providers/discover-models` runs the scan agai
 connection config *currently in the form*, so it works before the provider is saved.
 
 Only `ollama` implements it today (`GET /api/tags` plus one `POST /api/show` per model for its
-`capabilities`). Each result's `model_types` are the capabilities the server itself claims,
+`capabilities`). `rerank_server` does not: each server in that family hosts exactly one
+reranker behind an incompatible catalogue route, so there is nothing worth enumerating. Each result's `model_types` are the capabilities the server itself claims,
 filtered down to the ones the provider actually serves, and distinguish two silences:
 
 | `model_types` | Means | Effect |
@@ -270,10 +274,9 @@ filtered down to the ones the provider actually serves, and distinguish two sile
 The UI shows only the models that can serve the capability being configured, and
 `detectable_model_types` is what makes that filter honest. It lists the capabilities the scan
 can *positively identify*; outside that set, silence carries no information. Ollama flags
-embedding models but calls `qllama/bge-reranker-v2-m3` a plain `completion` model, so it
-declares `detectable_model_types=("embedding",)`: an unflagged model is hidden when
-configuring `embedding`, but still offered (badged *unconfirmed*) when configuring
-`cross-encoder`, while a flagged embedder is hidden there.
+embedding models, and `embedding` is now the only capability it serves, so its
+`detectable_model_types=("embedding",)` is a complete answer: an unflagged model is ruled out
+for everything Ollama can be configured to do.
 
 Network failures must be raised as `ModelDiscoveryError` (the API maps it to 502);
 `ValueError` means the request itself was wrong (400).

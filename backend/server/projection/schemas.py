@@ -62,6 +62,10 @@ class ProjectionPoint(_CamelModel):
     z: float = 0.0
     chunk_id: str | None = None
     document_id: str | None = None
+    # Human-readable name of the owning document (its source URL). Carried on
+    # the point because the plot colours and legends by document, and a raw
+    # UUID in a legend tells the reader nothing about which page it is.
+    document_label: str | None = None
     chunk_index: int | None = None
     # Rank of this chunk in the search's final results (0 = best), when it is one.
     rank: int | None = None
@@ -109,4 +113,15 @@ class AlgorithmOut(_CamelModel):
     # Why it cannot be used, when it cannot — shown as the disabled reason.
     unavailable_reason: str | None = None
     min_points: int
+    # Ceiling on the point set, for the algorithms that have one; null when the
+    # only limit is patience.
+    max_points: int | None = None
+    # How the plot should label its axes ("PC1" vs "Dim 1") and whether tick
+    # values on them mean anything. See ``reducers.Reducer``.
+    axis_prefix: str
+    metric_axes: bool
+    # Whether the UI may re-run this on every settings change, or must wait for
+    # an explicit Run. A server fact: it depends on the algorithm's complexity,
+    # not on anything the client knows.
+    auto_run: bool
     params: list[AlgorithmParamOut]

@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  createDataset,
-  deleteDataset,
-  fetchDatasets,
-} from "../api/datasets";
+import { createDataset, deleteDataset, fetchDatasets } from "../api/datasets";
 import { PageQuery } from "../api/pagination";
 import { usePagedResource } from "../hooks/usePagedResource";
 import { fetchActorConfigs } from "../api/actorConfigs";
@@ -20,6 +16,7 @@ import {
   Button,
   ConfirmDialog,
   ErrorBanner,
+  MasterDetail,
   Page,
   Pagination,
   Panel,
@@ -27,6 +24,7 @@ import {
   PanelHeader,
   SearchInput,
   Tabs,
+  WorkspaceStack,
 } from "../components/ui";
 
 // Right-hand workspace tabs: configuration, preparation, its source-level
@@ -77,9 +75,7 @@ const DatasetsPage = () => {
       .then((configs) => {
         if (active) setActorConfigs(configs);
       })
-      .catch((err) =>
-        console.error("Failed to load actor configs:", err)
-      );
+      .catch((err) => console.error("Failed to load actor configs:", err));
     return () => {
       active = false;
     };
@@ -90,7 +86,7 @@ const DatasetsPage = () => {
   const handleDatasetChange = useCallback(
     (updated: Dataset) => {
       setDatasets((prev) =>
-        prev.map((d) => (d.id === updated.id ? updated : d))
+        prev.map((d) => (d.id === updated.id ? updated : d)),
       );
     },
     [setDatasets],
@@ -160,71 +156,72 @@ const DatasetsPage = () => {
       }
       layout="workspace"
     >
-      <div className="flex h-full min-h-0 flex-col gap-3">
-        {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+      <WorkspaceStack>
+        {error && (
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[18rem_1fr] xl:grid-cols-[20rem_1fr]">
-          {/* Left: dataset registry. */}
-          <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
-            <PanelHeader
-              title="Registry"
-              description={
-                query.trim()
-                  ? `${total} matching`
-                  : `${total} configured`
-              }
-              actions={
-                <Button
-                  size="sm"
-                  variant={selectedId === null ? "primary" : "secondary"}
-                  icon={<Plus size={12} />}
-                  onClick={handleCreateNew}
-                >
-                  New dataset
-                </Button>
-              }
-            />
-            <PanelBody
-              padding="none"
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              <DatasetList
-                datasets={datasets}
-                selectedId={selectedId}
-                onSelect={(d) => setSelectedId(d.id)}
-                loading={loading}
-                empty={
-                  query.trim()
-                    ? "No datasets match this search."
-                    : "No datasets yet."
+        <MasterDetail
+          master={
+            /* Left: dataset registry. */
+            <Panel className="flex min-h-0 flex-col">
+              <PanelHeader
+                title="Registry"
+                description={
+                  query.trim() ? `${total} matching` : `${total} configured`
                 }
-                header={
-                  <div className="border-b border-line p-2">
-                    <SearchInput
-                      value={query}
-                      onValueChange={setQuery}
-                      placeholder="Filter datasets…"
-                    />
-                  </div>
-                }
-                footer={
-                  <Pagination
-                    total={total}
-                    limit={limit}
-                    offset={offset}
-                    onOffsetChange={setOffset}
-                    onLimitChange={setLimit}
-                    itemLabel="dataset"
-                    loading={loading}
-                  />
+                actions={
+                  <Button
+                    size="sm"
+                    variant={selectedId === null ? "primary" : "secondary"}
+                    icon={<Plus size={12} />}
+                    onClick={handleCreateNew}
+                  >
+                    New dataset
+                  </Button>
                 }
               />
-            </PanelBody>
-          </Panel>
-
-          {/* Right: configuration and preparation split into tabs. Preparation
-              is only reachable once a dataset exists to prepare. */}
-          <div className="flex min-h-0 min-w-0 flex-col">
+              <PanelBody
+                padding="none"
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
+                <DatasetList
+                  datasets={datasets}
+                  selectedId={selectedId}
+                  onSelect={(d) => setSelectedId(d.id)}
+                  loading={loading}
+                  empty={
+                    query.trim()
+                      ? "No datasets match this search."
+                      : "No datasets yet."
+                  }
+                  header={
+                    <div className="border-b border-line p-2">
+                      <SearchInput
+                        value={query}
+                        onValueChange={setQuery}
+                        placeholder="Filter datasets…"
+                      />
+                    </div>
+                  }
+                  footer={
+                    <Pagination
+                      total={total}
+                      limit={limit}
+                      offset={offset}
+                      onOffsetChange={setOffset}
+                      onLimitChange={setLimit}
+                      itemLabel="dataset"
+                      loading={loading}
+                    />
+                  }
+                />
+              </PanelBody>
+            </Panel>
+          }
+          detail={
+            /* Right: configuration and preparation split into tabs.
+               Preparation is only reachable once a dataset exists to prepare. */
             <Panel className="flex min-h-0 flex-col">
               <PanelHeader
                 title={selectedDataset ? selectedDataset.name : "New dataset"}
@@ -235,9 +232,9 @@ const DatasetsPage = () => {
                       ? "See which files and URLs were prepared, filtered out, skipped or failed."
                       : effectiveTab === "artifacts"
                         ? "Inspect the raw and parsed text stored for each source."
-                    : selectedDataset
-                      ? "Source configuration for this dataset."
-                      : "Register a new local or web source."
+                        : selectedDataset
+                          ? "Source configuration for this dataset."
+                          : "Register a new local or web source."
                 }
               />
               <Tabs
@@ -294,9 +291,9 @@ const DatasetsPage = () => {
                 )}
               </PanelBody>
             </Panel>
-          </div>
-        </div>
-      </div>
+          }
+        />
+      </WorkspaceStack>
 
       <ConfirmDialog
         open={confirmingDelete}

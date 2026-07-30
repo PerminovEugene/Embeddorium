@@ -54,11 +54,54 @@
   --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono",
     ui-monospace, monospace;
 
+  /*
+   * Type scale. ONE scale — these names are the only sizes in the app.
+   *
+   * Tailwind's stock scale is built for a 16px body and puts `text-sm` at 14px,
+   * which on this 13px workbench is *larger* than body text. These overrides
+   * re-anchor the familiar names onto the dense scale, so `text-sm` reads as
+   * "one step below body" everywhere, as its name implies.
+   *
+   * Never write `text-[13px]`. If a size is missing, it almost certainly isn't
+   * — pick the role below that matches, and use the semantic `type-*` class
+   * when the text is a heading.
+   *
+   *   2xs   10px  badge text, keyboard hints, dense table meta
+   *   xs    11px  captions, field descriptions, secondary meta
+   *   sm    12px  control labels, panel titles, table cells
+   *   base  13px  body — matches the `body` rule below
+   *   lg    15px  page title
+   *   xl    18px  metric numerals, the only genuinely large text
+   */
+  --text-2xs: 10px;
+  --text-2xs--line-height: 14px;
+  --text-xs: 11px;
+  --text-xs--line-height: 15px;
+  --text-sm: 12px;
+  --text-sm--line-height: 17px;
+  --text-base: 13px;
+  --text-base--line-height: 19px;
+  --text-lg: 15px;
+  --text-lg--line-height: 21px;
+  --text-xl: 18px;
+  --text-xl--line-height: 25px;
+
   /* Restrained radii — this is an engineering tool, not a consumer app. */
   --radius-xs: 3px;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
+
+  /*
+   * Bounded scroll regions. A panel inside a `workspace` page is already
+   * height-constrained by its parent, so an inner region must cap itself in
+   * *rems, not vh* — a vh cap fights the panel it lives in and produces the
+   * double scrollbars this app used to grow. Reach for vh only in a `document`
+   * page, where nothing upstream is bounding the region.
+   */
+  --scroll-sm: 13rem;
+  --scroll-md: 20rem;
+  --scroll-lg: 28rem;
 }
 
 @layer base {
@@ -70,9 +113,26 @@
     background-color: var(--color-surface-app);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
     -webkit-font-smoothing: antialiased;
+  }
+
+  /*
+   * Headings carry no size of their own. Rank is a document-structure decision
+   * and must stay free to follow the outline; how a heading *looks* is chosen
+   * by applying a `type-*` role class. Without this reset an <h4> inherits a
+   * larger size than an <h3>, which is how this app ended up with 14px h4s
+   * sitting under 12px h3s.
+   */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-size: inherit;
+    font-weight: inherit;
   }
 
   /* Tabular figures everywhere numbers get compared column-to-column. */
@@ -112,6 +172,52 @@
 
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--color-ink-muted);
+  }
+}
+
+@layer components {
+  /*
+   * Typographic roles.
+   *
+   * Four ranks, and every piece of titling text in the app is one of them.
+   * They sit in the components layer so a utility (`text-ink-dim`, `truncate`)
+   * still wins on the same element — the role sets size/weight/tracking, the
+   * page decides colour and truncation.
+   */
+
+  /* Rank 1 — the page's name. One per route, in the PageHeader. */
+  .type-page-title {
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  /* Rank 2 — names a Panel. The workhorse heading of the app. */
+  .type-panel-title {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  /*
+   * Rank 3 — labels a group of fields *inside* a Panel. Uppercase rather than
+   * larger: it has to read as subordinate to the panel title above it, and on a
+   * dense scale there is no room left below 12px to signal rank by size alone.
+   */
+  .type-section-label {
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* Rank 4 — the explanatory line under any of the above. */
+  .type-meta {
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
   }
 }
 

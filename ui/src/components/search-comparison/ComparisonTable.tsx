@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { DEFAULT_PAGE_SIZE } from "../../api/pagination";
+import { Pagination } from "../ui";
 import { SEARCH_COLORS } from "./colors";
 import {
   buildChunkRows,
@@ -14,6 +16,21 @@ interface ComparisonTableProps {
   hits: CombinedHit[];
   view: ComparisonView;
 }
+
+/**
+ * What one page counts, per view.
+ *
+ * Paging happens in the unit the view is organised by — a chunk row in
+ * "chunks", a whole document section in "documents", a whole rank section in
+ * "ranks". Slicing the underlying rows instead would split a section across a
+ * page boundary, where a half-listed document reads as missing results rather
+ * than as a page break.
+ */
+const PAGE_ITEM_LABEL: Record<ComparisonView, string> = {
+  chunks: "chunk",
+  documents: "document",
+  ranks: "rank",
+};
 
 // Column order mirrors the search results table: who searched, the chunk
 // text, its source document, and the rank/score last.
@@ -148,6 +165,28 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
     [hits, view],
   );
 
+  const [limit, setLimit] = useState(DEFAULT_PAGE_SIZE);
+  const [offset, setOffset] = useState(0);
+
+  // A different selection, stage or view changes what a page even counts, so
+  // the reader returns to the first one instead of to an arbitrary slice of
+  // results they have not seen the start of.
+  useEffect(() => setOffset(0), [hits, view]);
+
+  const total =
+    view === "chunks"
+      ? chunkRows.length
+      : view === "documents"
+        ? documentGroups.length
+        : rankGroups.length;
+
+  // Clamped on read rather than stored: the effect above resets the offset one
+  // render later, and until it does an offset past the end would render an
+  // empty table under a non-zero count.
+  const start =
+    offset < total ? offset : Math.max(0, Math.floor((total - 1) / limit) * limit);
+  const end = start + limit;
+
   if (hits.length === 0) {
     return (
       <p className="text-sm text-ink-muted">
@@ -157,20 +196,23 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
   }
 
   return (
-    <div className="overflow-x-auto">
+    // The footer sits outside the scroll container, so a wide table scrolls
+    // under the pagination controls rather than carrying them off-screen.
+    <div className="flex min-w-0 flex-col">
+      <div className="min-w-0 overflow-x-auto">
       <table className="w-full text-sm">
         <thead>{HEADER_ROW}</thead>
 
         {view === "chunks" && (
           <tbody className="divide-y divide-line/10">
-            {chunkRows.map((row) => (
+            {chunkRows.slice(start, end).map((row) => (
               <ChunkRowTr key={row.chunkKey} row={row} />
             ))}
           </tbody>
         )}
 
         {view === "documents" &&
-          documentGroups.map((group) => (
+          documentGroups.slice(start, end).map((group) => (
             <tbody
               key={group.documentKey}
               className="divide-y divide-line/10"
@@ -192,7 +234,7 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
           ))}
 
         {view === "ranks" &&
-          rankGroups.map((group) => (
+          rankGroups.slice(start, end).map((group) => (
             <tbody key={group.rank} className="divide-y divide-line/10">
               <GroupHeaderTr>Rank #{group.rank + 1}</GroupHeaderTr>
               {group.hits.map((hit) => (
@@ -223,6 +265,15 @@ const ComparisonTable: React.FC<ComparisonTableProps> = ({ hits, view }) => {
             </tbody>
           ))}
       </table>
+      </div>
+      <Pagination
+        total={total}
+        limit={limit}
+        offset={start}
+        onOffsetChange={setOffset}
+        onLimitChange={setLimit}
+        itemLabel={PAGE_ITEM_LABEL[view]}
+      />
     </div>
   );
 };

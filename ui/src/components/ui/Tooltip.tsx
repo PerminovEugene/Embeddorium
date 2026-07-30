@@ -33,7 +33,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
       className={cx(
         "pointer-events-none absolute left-1/2 z-40 -translate-x-1/2",
         "rounded-xs border border-line bg-surface-raised px-1.5 py-0.5",
-        "text-[10px] whitespace-nowrap text-ink opacity-0",
+        "text-2xs whitespace-nowrap text-ink opacity-0",
         "transition-opacity duration-150",
         "group-hover/tip:opacity-100 group-focus-within/tip:opacity-100",
         side === "top" ? "bottom-full mb-1" : "top-full mt-1"

@@ -1,13 +1,9 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { Input, VariableGroup, Variable, Model } from "./types";
 import { Match, DbMatch, SourceType, PipelineRun } from "./types";
 import { Provider } from "./providers/types";
-import { options, Similarity } from "./consts";
-import {
-  PipelineConfig,
-  defaultPipeline,
-  migrateLegacyForm,
-} from "./search-config/pipeline";
+import { Similarity } from "./consts";
+import { PipelineConfig, defaultPipeline } from "./search-config/pipeline";
 import { validatePipeline } from "./search-config/validation";
 
 export interface Errors {
@@ -52,6 +48,17 @@ export interface FormState {
   dbMatches: DbMatch[];
 }
 
+/**
+ * Whether launching this form persists anything.
+ *
+ * One decision now governs all of it: saving the run also adds the new queries
+ * and variable groups it used to their libraries. Manual compare persists
+ * nothing at all, so a query written there is never saved either — there is no
+ * run for it to belong to.
+ */
+export const runIsSaved = (state: FormState): boolean =>
+  state.sourceType === "db" && state.saveResults;
+
 interface FormContextType {
   state: FormState;
 
@@ -65,27 +72,34 @@ interface FormContextType {
     type: "source" | "candidate",
     groupId: string,
     variableId: string,
-    input: string
+    input: string,
   ) => void;
   addVariable: (type: "source" | "candidate", groupId: string) => void;
   removeVariable: (
     type: "source" | "candidate",
     groupId: string,
-    variableId: string
+    variableId: string,
   ) => void;
   addVariableGroup: (type: "source" | "candidate") => void;
   removeVariableGroup: (type: "source" | "candidate", groupId: string) => void;
   // Append a variable group pre-filled from a saved group's positional values.
   loadVariableGroup: (
     type: "source" | "candidate",
-    saved: { id: string; values: string[] }
+    saved: { id: string; values: string[] },
+  ) => void;
+  // Optional name a new group will be saved to the library under, when the run
+  // that uses it is saved.
+  setVariableGroupName: (
+    type: "source" | "candidate",
+    groupId: string,
+    name: string,
   ) => void;
 
   // Inputs
   updateInput: (
     type: "source" | "candidate",
     inputId: string,
-    text: string
+    text: string,
   ) => void;
   addInput: (type: "source" | "candidate") => void;
   removeInput: (type: "source" | "candidate", inputId: string) => void;
@@ -93,18 +107,13 @@ interface FormContextType {
   selectSavedQuery: (
     type: "source" | "candidate",
     inputId: string,
-    query: { id: string; text: string }
+    query: { id: string; text: string },
   ) => void;
-  // DB-search mode: toggle "save this query" / set its label for a new query.
-  setInputSaveQuery: (
-    type: "source" | "candidate",
-    inputId: string,
-    saveQuery: boolean
-  ) => void;
+  // DB-search mode: the optional label a new query is saved under.
   setInputQueryLabel: (
     type: "source" | "candidate",
     inputId: string,
-    queryLabel: string
+    queryLabel: string,
   ) => void;
 
   addModel: () => void;
@@ -126,7 +135,6 @@ interface FormContextType {
   validate: () => string[];
   setMatches: (matches: Match[]) => void;
   setDbMatches: (matches: DbMatch[]) => void;
-  saveFormToStorage: () => void;
 }
 
 const FormContext = createContext<FormContextType | null>(null);
@@ -137,35 +145,7 @@ export const useFormContext = () => {
   return ctx;
 };
 
-const STORAGE_KEY = "formState";
-
-/**
- * Resolve the staged pipeline config from persisted form state. Prefers a
- * newer UI's `pipeline` (overlaid stage-by-stage onto defaults so a partial or
- * older-shaped pipeline stays valid); falls back to migrating the pre-refactor
- * flat fields (searchMethod/topK/reranker) when no `pipeline` was stored.
- */
-function hydratePipeline(
-  persisted: Record<string, unknown>,
-  fallback: PipelineConfig
-): PipelineConfig {
-  const stored = persisted.pipeline as Partial<PipelineConfig> | undefined;
-  if (stored) {
-    return {
-      retrieval: { ...fallback.retrieval, ...stored.retrieval },
-      fusion: { ...fallback.fusion, ...stored.fusion },
-      reranking: { ...fallback.reranking, ...stored.reranking },
-      output: { ...fallback.output, ...stored.output },
-    };
-  }
-  return migrateLegacyForm({
-    searchMethod: persisted.searchMethod as string | undefined,
-    topK: persisted.topK as string | undefined,
-    useReranking: persisted.useReranking as boolean | undefined,
-    rerankerProviderId: persisted.rerankerProviderId as string | null | undefined,
-    rerankerTopK: persisted.rerankerTopK as string | undefined,
-  });
-}
+const LEGACY_STORAGE_KEY = "formState";
 
 // UUID-based helpers
 const createVariable = (): Variable => ({
@@ -189,82 +169,55 @@ const createModel = (): Model => ({
   name: "",
 });
 
-export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
-  children,
-}) => {
-  const getDefaultState = (): FormState => ({
-    sourceVariableGroups: [],
-    sourceInputs: [createInput()],
-    candidateVariableGroups: [],
-    candidateInputs: [createInput()],
-    models: [createModel()],
-    similarities: [Similarity.COSINE],
-    pipeline: defaultPipeline(),
-    saveResults: true,
-    sourceType: "manual",
-    selectedRun: null,
-    selectedProvider: null,
-    matches: [],
-    dbMatches: [],
-  });
+const getDefaultState = (): FormState => ({
+  sourceVariableGroups: [],
+  sourceInputs: [createInput()],
+  candidateVariableGroups: [],
+  candidateInputs: [createInput()],
+  models: [createModel()],
+  similarities: [Similarity.COSINE],
+  pipeline: defaultPipeline(),
+  saveResults: true,
+  sourceType: "manual",
+  selectedRun: null,
+  selectedProvider: null,
+  matches: [],
+  dbMatches: [],
+});
 
-  const getInitialState = (): FormState => {
-    const defaults = getDefaultState();
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored) as Partial<FormState>;
-        // Merge over defaults so state persisted before newer fields existed
-        // (e.g. dbMatches/sourceType) is still hydrated with valid values.
-        const merged = {
-          ...defaults,
-          ...parsed,
-          // Results belong only to the current page session. Explicitly clear
-          // arrays written by older UI versions instead of restoring them.
-          matches: [],
-          dbMatches: [],
-        };
-        // Drop persisted similarity metrics that are no longer supported (e.g.
-        // the removed normalized variants). Leaving them in would crash the
-        // range selector (no metricConfig entry) and render empty table
-        // columns. Fall back to the default when nothing valid remains.
-        const validIds = new Set(options.map((o) => o.id));
-        const similarities = merged.similarities.filter((s) =>
-          validIds.has(s)
-        );
-        merged.similarities =
-          similarities.length > 0 ? similarities : defaults.similarities;
-        // Resolve the staged pipeline config. A state saved by a newer UI
-        // already carries `pipeline` (overlaid on defaults so partial/older
-        // pipeline shapes stay valid); a state saved by the pre-refactor UI
-        // only has the flat searchMethod/topK/reranker fields, which are
-        // migrated onto the pipeline so a returning user keeps their selection.
-        merged.pipeline = hydratePipeline(
-          parsed as Record<string, unknown>,
-          defaults.pipeline,
-        );
-        return merged;
-      } catch (e) {
-        console.error("Failed to parse stored form state", e);
-      }
-    }
-    return defaults;
-  };
-  const [state, setState] = useState<FormState>(getInitialState());
+interface FormProviderProps {
+  children: React.ReactNode;
+  // Useful for isolated component tests; production always starts from defaults.
+  initialState?: Partial<FormState>;
+}
+
+export const FormProvider: React.FC<FormProviderProps> = ({
+  children,
+  initialState,
+}) => {
+  const [state, setState] = useState<FormState>(() => ({
+    ...getDefaultState(),
+    ...initialState,
+  }));
   const [loading, setLoading] = useState(false);
 
-  // Preserve form inputs and preferences between visits, but never persist
-  // result data from compare or database-search requests.
-  const saveFormToStorage = () => {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ ...state, matches: [], dbMatches: [] })
-    );
-  };
+  useEffect(() => {
+    // Older builds persisted the form. Remove that stale payload on entry and
+    // again on exit in case another open tab running an old build rewrites it.
+    const clearLegacyState = () => {
+      try {
+        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      } catch {
+        // Storage can be unavailable in hardened/private browser contexts.
+      }
+    };
+    clearLegacyState();
+    return clearLegacyState;
+  }, []);
 
   const getKey = (
     type: "source" | "candidate",
-    kind: "VariableGroups" | "Inputs"
+    kind: "VariableGroups" | "Inputs",
   ) =>
     `${type}${kind.charAt(0).toUpperCase()}${kind.slice(1)}` as keyof FormState;
 
@@ -279,20 +232,20 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const removeVariableGroup = (
     type: "source" | "candidate",
-    groupId: string
+    groupId: string,
   ) => {
     const key = getKey(type, "VariableGroups");
     setState((prev) => ({
       ...prev,
       [key]: (prev[key] as VariableGroup[]).filter(
-        (group) => group.id !== groupId
+        (group) => group.id !== groupId,
       ),
     }));
   };
 
   const loadVariableGroup = (
     type: "source" | "candidate",
-    saved: { id: string; values: string[] }
+    saved: { id: string; values: string[] },
   ) => {
     const key = getKey(type, "VariableGroups");
     // A group must hold at least one variable; an empty saved group still
@@ -311,6 +264,20 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     }));
   };
 
+  const setVariableGroupName = (
+    type: "source" | "candidate",
+    groupId: string,
+    name: string,
+  ) => {
+    const key = getKey(type, "VariableGroups");
+    setState((prev) => ({
+      ...prev,
+      [key]: (prev[key] as VariableGroup[]).map((group) =>
+        group.id === groupId ? { ...group, name } : group,
+      ),
+    }));
+  };
+
   const addVariable = (type: "source" | "candidate", groupId: string) => {
     const key = getKey(type, "VariableGroups");
     setState((prev) => ({
@@ -323,7 +290,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
               // Edited: no longer the saved group it was loaded from.
               savedGroupId: null,
             }
-          : group
+          : group,
       ),
     }));
   };
@@ -331,7 +298,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
   const removeVariable = (
     type: "source" | "candidate",
     groupId: string,
-    variableId: string
+    variableId: string,
   ) => {
     const key = getKey(type, "VariableGroups");
     setState((prev) => ({
@@ -344,7 +311,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
                 variables: group.variables.filter((v) => v.id !== variableId),
                 savedGroupId: null,
               }
-            : group
+            : group,
         )
         .filter((g) => g.variables.length > 0),
     }));
@@ -354,7 +321,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     type: "source" | "candidate",
     groupId: string,
     variableId: string,
-    input: string
+    input: string,
   ) => {
     const key = getKey(type, "VariableGroups");
     setState((prev) => ({
@@ -364,11 +331,11 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
           ? {
               ...group,
               variables: group.variables.map((v) =>
-                v.id === variableId ? { ...v, input } : v
+                v.id === variableId ? { ...v, input } : v,
               ),
               savedGroupId: null,
             }
-          : group
+          : group,
       ),
     }));
   };
@@ -407,7 +374,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
   const updateInput = (
     type: "source" | "candidate",
     inputId: string,
-    text: string
+    text: string,
   ) => {
     const key = getKey(type, "Inputs");
     setState((prev) => ({
@@ -415,7 +382,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
       // Editing the text unbinds any saved query: the row now describes a new
       // query, not the one that was selected.
       [key]: (prev[key] as Input[]).map((i) =>
-        i.id === inputId ? { ...i, text, queryId: null } : i
+        i.id === inputId ? { ...i, text, queryId: null } : i,
       ),
     }));
   };
@@ -423,7 +390,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
   const selectSavedQuery = (
     type: "source" | "candidate",
     inputId: string,
-    query: { id: string; text: string }
+    query: { id: string; text: string },
   ) => {
     const key = getKey(type, "Inputs");
     setState((prev) => ({
@@ -434,24 +401,9 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
               ...i,
               text: query.text,
               queryId: query.id,
-              saveQuery: false,
               queryLabel: null,
             }
-          : i
-      ),
-    }));
-  };
-
-  const setInputSaveQuery = (
-    type: "source" | "candidate",
-    inputId: string,
-    saveQuery: boolean
-  ) => {
-    const key = getKey(type, "Inputs");
-    setState((prev) => ({
-      ...prev,
-      [key]: (prev[key] as Input[]).map((i) =>
-        i.id === inputId ? { ...i, saveQuery } : i
+          : i,
       ),
     }));
   };
@@ -459,13 +411,13 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
   const setInputQueryLabel = (
     type: "source" | "candidate",
     inputId: string,
-    queryLabel: string
+    queryLabel: string,
   ) => {
     const key = getKey(type, "Inputs");
     setState((prev) => ({
       ...prev,
       [key]: (prev[key] as Input[]).map((i) =>
-        i.id === inputId ? { ...i, queryLabel } : i
+        i.id === inputId ? { ...i, queryLabel } : i,
       ),
     }));
   };
@@ -530,14 +482,12 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const checkSimilarity = (similarity: Similarity) => {
     setState((prev) => {
-      console.log("context prev similarities", prev.similarities);
       const next = {
         ...prev,
         similarities: prev.similarities.includes(similarity)
           ? prev.similarities.filter((s) => s !== similarity)
           : [...prev.similarities, similarity],
       };
-      console.log("context next similarities", next.similarities);
       return next;
     });
   };
@@ -567,8 +517,7 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
     } else {
       // The provider supplies the embedding model (and its port), replacing the
       // old manual model-name + Ollama-port inputs.
-      if (!state.selectedProvider)
-        errors.push("Please select a provider");
+      if (!state.selectedProvider) errors.push("Please select a provider");
       state.candidateInputs.forEach((input) => {
         if (input.text.trim() === "")
           errors.push("Candidate inputs should not be empty");
@@ -582,7 +531,6 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Reset all
   const resetForm = () => {
-    localStorage.removeItem(STORAGE_KEY);
     setState(getDefaultState());
   };
 
@@ -598,11 +546,11 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
         addVariableGroup,
         removeVariableGroup,
         loadVariableGroup,
+        setVariableGroupName,
         updateInput,
         addInput,
         removeInput,
         selectSavedQuery,
-        setInputSaveQuery,
         setInputQueryLabel,
         resetForm,
 
@@ -621,7 +569,6 @@ export const FormProvider: React.FC<{ children: React.ReactNode }> = ({
         validate,
         setMatches,
         setDbMatches,
-        saveFormToStorage,
       }}
     >
       {children}

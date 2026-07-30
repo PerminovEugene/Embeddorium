@@ -83,7 +83,7 @@ export const ModelScanner: React.FC<ModelScannerProps> = ({
         >
           {models ? "Rescan" : "Scan for models"}
         </Button>
-        <p className="min-w-0 flex-1 text-[11px] text-ink-muted">
+        <p className="min-w-0 flex-1 text-xs text-ink-muted">
           {models
             ? `${candidates.length} of ${models.length} model${
                 models.length === 1 ? "" : "s"
@@ -96,14 +96,14 @@ export const ModelScanner: React.FC<ModelScannerProps> = ({
       {error && (
         <p
           role="alert"
-          className="border-t border-line px-2.5 py-2 font-mono text-[11px] break-words text-danger"
+          className="border-t border-line px-2.5 py-2 font-mono text-xs break-words text-danger"
         >
           {error}
         </p>
       )}
 
       {models && candidates.length === 0 && (
-        <p className="border-t border-line px-2.5 py-2 text-[11px] text-ink-muted">
+        <p className="border-t border-line px-2.5 py-2 text-xs text-ink-muted">
           {models.length === 0
             ? "The server answered, but is serving no models."
             : `None of the ${models.length} models on this server can serve ${modelTypeLabel}.`}
@@ -111,7 +111,7 @@ export const ModelScanner: React.FC<ModelScannerProps> = ({
       )}
 
       {candidates.length > 0 && (
-        <ul className="max-h-64 overflow-y-auto border-t border-line">
+        <ul className="max-h-[var(--scroll-md)] overflow-y-auto border-t border-line">
           {candidates.map((model) => (
             <li
               key={model.name}
@@ -119,7 +119,7 @@ export const ModelScanner: React.FC<ModelScannerProps> = ({
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="truncate font-mono text-[11px] text-ink">
+                  <span className="truncate font-mono text-xs text-ink">
                     {model.name}
                   </span>
                   {model.name === currentModelName && (
@@ -132,7 +132,7 @@ export const ModelScanner: React.FC<ModelScannerProps> = ({
                   )}
                 </div>
                 {model.description && (
-                  <p className="mt-0.5 text-[10px] text-ink-muted">
+                  <p className="mt-0.5 text-2xs text-ink-muted">
                     {model.description}
                   </p>
                 )}

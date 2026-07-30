@@ -64,6 +64,8 @@ env-sourced:
 | `OLLAMA_URL` | `http://localhost` |
 | `OLLAMA_PORT` | `11434` |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` |
+| `RERANKER_URL` | `http://localhost` |
+| `RERANKER_PORT` | `8012` |
 | `RERANKER_PATH` | `v1/rerank` |
 
 ## Ports and URLs
@@ -273,7 +275,8 @@ Statuses: **Supported** — implemented and usable. **Experimental** — present
 | `mock` | `embedding` | Supported | Random vectors; flow validation only |
 | `ollama` | `embedding` | Supported | External/host service |
 | `openai` | `embedding` | Supported | OpenAI-compatible; no explicit client HTTP timeout |
-| `ollama` | `cross-encoder` | Supported | Jina/Cohere-style HTTP contract; reranks vector, keyword, or hybrid candidates |
+| `rerank_server` | `cross-encoder` | Supported | Jina/Cohere-style HTTP contract; reranks vector, keyword, or hybrid candidates |
+| `ollama` | `cross-encoder` | Not supported | Ollama serves no rerank route; use `rerank_server` |
 
 ### Retrieval
 
@@ -414,5 +417,11 @@ prepared, or was reset by a `update_prep_config` call. Run `prepare_dataset` and
 
 A `search` with `reranker_provider_id` set can succeed without actually reranking: a rerank
 endpoint that is unreachable or returns an error degrades to the un-reranked ordering by
-design. Check the `server` logs for `Reranking failed (provider=http_rerank ...)`. Ollama does
-not serve a rerank endpoint at all — see [MCP server](mcp-server.md#limitations).
+design. The stage snapshot records it (`reranking.degraded: true` plus `reranking.error`), and
+the Search Lab renders the stage as degraded; the `server` logs carry the traceback under
+`Reranking failed (provider=http_rerank ...)`.
+
+The most common cause is a reranker pointed at a server with no rerank route, which answers
+`No rerank route at <url>`. Ollama is never a valid rerank endpoint — it serves no such route
+on any path. Use the `rerank_server` provider type and see
+[Running a reranker locally](retrieval.md#running-a-reranker-locally).

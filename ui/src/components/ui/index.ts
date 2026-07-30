@@ -34,6 +34,7 @@ export {
   EmptyState,
   ErrorState,
   ErrorBanner,
+  WarningBanner,
   Skeleton,
   SkeletonRows,
   LoadingState,
@@ -47,7 +48,9 @@ export type { TabItem } from "./Tabs";
 export { MetricCard, MetricGrid } from "./MetricCard";
 export { PageHeader } from "./PageHeader";
 export { Page } from "./Page";
+export { MasterDetail, WorkspaceStack } from "./MasterDetail";
 export { ConfirmDialog } from "./ConfirmDialog";
+export { ExpandRegion, ExpandToggle } from "./Expand";
 export { DropdownMenu } from "./DropdownMenu";
 export type { MenuItem } from "./DropdownMenu";
 export { Tooltip } from "./Tooltip";

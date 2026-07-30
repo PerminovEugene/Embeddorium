@@ -22,9 +22,9 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "h-6 px-2 text-[11px] gap-1",
-  md: "h-7 px-2.5 text-[12px] gap-1.5",
-  lg: "h-8 px-3 text-[13px] gap-2",
+  sm: "h-6 px-2 text-xs gap-1",
+  md: "h-7 px-2.5 text-sm gap-1.5",
+  lg: "h-8 px-3 text-base gap-2",
 };
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {

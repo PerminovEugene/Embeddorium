@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from backend.server.dependencies import get_sql_store
 from backend.server.variable_groups.router import router
-from backend.shared.models import VariableGroup
+from backend.shared.models import VariableGroup, default_group_name
 
 _app = FastAPI()
 _app.include_router(router)
@@ -134,3 +134,28 @@ def test_delete_unknown_group_returns_404():
         res = client.delete(f"/variable-groups/{uuid.uuid4()}")
 
     assert res.status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Fallback naming
+# --------------------------------------------------------------------------- #
+
+
+def test_a_group_saved_without_a_name_is_named_after_its_values():
+    """Naming is optional where a group is saved as a side effect of a search."""
+    assert default_group_name(["good", "bad"]) == "good, bad"
+
+
+def test_blank_values_do_not_leak_into_the_derived_name():
+    assert default_group_name(["  good ", "", "  "]) == "good"
+
+
+def test_a_group_with_nothing_to_name_it_after_still_gets_a_name():
+    assert default_group_name([]) == "Untitled group"
+
+
+def test_a_long_derived_name_is_elided_rather_than_filling_the_picker():
+    name = default_group_name(["x" * 40, "y" * 40])
+
+    assert len(name) <= 60
+    assert name.endswith("…")

@@ -39,7 +39,7 @@ export const Field: React.FC<FieldProps> = ({
   <div className={cx("flex min-w-0 flex-col gap-1", className)}>
     <label
       htmlFor={htmlFor}
-      className="text-[11px] font-medium text-ink-dim"
+      className="text-xs font-medium text-ink-dim"
     >
       {label}
       {required && (
@@ -50,13 +50,13 @@ export const Field: React.FC<FieldProps> = ({
     </label>
     {children}
     {description && !error && (
-      <span className="text-[11px] text-ink-muted">{description}</span>
+      <span className="text-xs text-ink-muted">{description}</span>
     )}
     {error && (
       <span
         id={htmlFor ? `${htmlFor}-error` : undefined}
         role="alert"
-        className="text-[11px] text-danger"
+        className="text-xs text-danger"
       >
         {error}
       </span>
@@ -260,9 +260,9 @@ export const Toggle: React.FC<ToggleProps> = ({
       />
     </span>
     <span className="min-w-0">
-      <span className="block text-[12px] text-ink">{label}</span>
+      <span className="block text-sm text-ink">{label}</span>
       {description && (
-        <span className="block text-[11px] text-ink-muted">{description}</span>
+        <span className="block text-xs text-ink-muted">{description}</span>
       )}
     </span>
   </label>
@@ -277,7 +277,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
   ({ label, className, disabled, ...rest }, ref) => (
     <label
       className={cx(
-        "flex items-center gap-1.5 text-[12px] text-ink",
+        "flex items-center gap-1.5 text-sm text-ink",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
       )}
     >

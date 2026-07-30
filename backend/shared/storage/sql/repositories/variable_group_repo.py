@@ -3,7 +3,8 @@ from __future__ import annotations
 import uuid
 from typing import List, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -51,6 +52,28 @@ class VariableGroupRepository:
         with Session(self.engine) as session:
             stmt = select(VariableGroupORM).where(VariableGroupORM.id.in_(group_ids))
             return [_to_variable_group(orm) for orm in session.scalars(stmt).all()]
+
+    def find_by_values(self, values: List[str]) -> Optional[VariableGroup]:
+        """An existing group holding exactly these values, in this order.
+
+        Lets the search path add an ad-hoc group to the library without creating
+        a near-duplicate every time the same search is re-run. Order matters:
+        the values are positional, so ["good", "bad"] is a different group from
+        ["bad", "good"].
+        """
+        with Session(self.engine) as session:
+            stmt = (
+                select(VariableGroupORM)
+                # Compared as JSONB rather than element-wise so the match is one
+                # predicate the database can answer directly. The cast is on the
+                # *list*, not on a JSON string of it: casting a pre-serialised
+                # string binds it as a JSON scalar and quietly matches nothing.
+                .where(VariableGroupORM.values == cast(list(values), JSONB))
+                .order_by(VariableGroupORM.created_at.asc())
+                .limit(1)
+            )
+            orm = session.scalars(stmt).first()
+            return _to_variable_group(orm) if orm else None
 
     def list_recent(self, limit: int = 100) -> List[VariableGroup]:
         """Groups newest first, up to *limit* rows."""

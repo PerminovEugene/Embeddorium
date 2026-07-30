@@ -1,18 +1,22 @@
 import { useMemo, useState } from "react";
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, X } from "lucide-react";
 import { SearchDetail, SearchSummary } from "../../api/searches";
 import { useSearchDetails } from "../../hooks/useSavedSearches";
 import { SearchSelection } from "../../hooks/useSearchSelection";
 import {
+  Button,
   Checkbox,
   EmptyState,
   ErrorBanner,
   LoadingState,
+  Pagination,
   Panel,
   PanelBody,
   PanelHeader,
+  SearchInput,
   SkeletonRows,
   Tabs,
+  Toolbar,
 } from "../ui";
 import ComparisonTable from "./ComparisonTable";
 import SearchPicker from "./SearchPicker";
@@ -31,8 +35,21 @@ const VIEWS: { value: ComparisonView; label: string }[] = [
 ];
 
 interface CompareTabProps {
+  // One server page of the history. The selection is not confined to it — see
+  // `byId`.
   summaries: SearchSummary[];
+  byId: Record<string, SearchSummary>;
   summariesLoading: boolean;
+  // Server-side paging, filtering and sorting, owned by `useSavedSearches` and
+  // shared with the History tab: both tabs list the same collection, so a page
+  // or filter chosen in one is still the answer in the other.
+  total: number;
+  query: string;
+  onQueryChange: (next: string) => void;
+  limit: number;
+  onLimitChange: (next: number) => void;
+  offset: number;
+  onOffsetChange: (next: number) => void;
   selection: SearchSelection;
   view: ComparisonView;
   onViewChange: (view: ComparisonView) => void;
@@ -46,7 +63,15 @@ interface CompareTabProps {
  */
 const CompareTab: React.FC<CompareTabProps> = ({
   summaries,
+  byId,
   summariesLoading,
+  total,
+  query,
+  onQueryChange,
+  limit,
+  onLimitChange,
+  offset,
+  onOffsetChange,
   selection,
   view,
   onViewChange,
@@ -56,6 +81,7 @@ const CompareTab: React.FC<CompareTabProps> = ({
     setSelectedIds,
     allowDifferentInputs,
     setAllowDifferentInputs,
+    clear,
   } = selection;
   const { details, loading: detailsLoading, error } =
     useSearchDetails(selectedIds);
@@ -87,6 +113,12 @@ const CompareTab: React.FC<CompareTabProps> = ({
   const anchor = selectedDetails[0] ?? null;
   const distinctQueries = new Set(selectedDetails.map((d) => d.renderedText)).size;
 
+  // Nothing has ever been saved — as opposed to a filter that matched nothing.
+  // Only the former justifies replacing the whole panel with an invitation to
+  // go run a search; the latter must keep the filter box reachable.
+  const noHistory =
+    total === 0 && query.trim() === "" && !summariesLoading;
+
   return (
     <div className="flex flex-col gap-3">
       {error && <ErrorBanner message={error} />}
@@ -95,43 +127,89 @@ const CompareTab: React.FC<CompareTabProps> = ({
         <PanelHeader
           title="Experiments"
           description={
-            summaries.length > 0
-              ? `${summaries.length} saved search run${summaries.length === 1 ? "" : "s"}`
-              : undefined
+            selectedIds.length > 0
+              ? `${selectedIds.length} selected of ${total} saved search run${total === 1 ? "" : "s"}`
+              : total > 0
+                ? `${total} saved search run${total === 1 ? "" : "s"}`
+                : undefined
+          }
+          actions={
+            // Selected runs can sit on a page the picker is not showing, so
+            // clearing has to be reachable from the panel rather than only by
+            // unticking the rows.
+            selectedIds.length > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<X size={12} />}
+                onClick={clear}
+              >
+                Clear
+              </Button>
+            ) : undefined
           }
         />
-        {summariesLoading ? (
-          <SkeletonRows rows={4} />
-        ) : summaries.length === 0 ? (
+        {noHistory ? (
           <EmptyState
             icon={<FlaskConical size={18} />}
             title="No saved searches yet"
             description="Run a search with “save results” enabled, then come back to compare the stored results side by side."
           />
         ) : (
-          <PanelBody>
-            <div className="mb-2">
-              <Checkbox
-                checked={allowDifferentInputs}
-                onChange={(e) => setAllowDifferentInputs(e.target.checked)}
-                label={
-                  <>
-                    Allow different inputs
-                    <span className="ml-1 text-ink-muted">
-                      — compare searches with different queries on the same
-                      dataset
-                    </span>
-                  </>
-                }
+          <>
+            <Toolbar>
+              <SearchInput
+                value={query}
+                onValueChange={onQueryChange}
+                placeholder="Filter by query text…"
+                className="min-w-64 flex-1"
               />
-            </div>
-            <SearchPicker
-              searches={summaries}
-              selectedIds={selectedIds}
-              onChange={setSelectedIds}
-              allowDifferentInputs={allowDifferentInputs}
+            </Toolbar>
+            <PanelBody>
+              <div className="mb-2">
+                <Checkbox
+                  checked={allowDifferentInputs}
+                  onChange={(e) => setAllowDifferentInputs(e.target.checked)}
+                  label={
+                    <>
+                      Allow different inputs
+                      <span className="ml-1 text-ink-muted">
+                        — compare searches with different queries on the same
+                        dataset
+                      </span>
+                    </>
+                  }
+                />
+              </div>
+              {summariesLoading && summaries.length === 0 ? (
+                <SkeletonRows rows={4} />
+              ) : summaries.length === 0 ? (
+                <EmptyState
+                  icon={<FlaskConical size={18} />}
+                  title="No matching searches"
+                  description="Try a different query filter."
+                  size="inline"
+                />
+              ) : (
+                <SearchPicker
+                  searches={summaries}
+                  byId={byId}
+                  selectedIds={selectedIds}
+                  onChange={setSelectedIds}
+                  allowDifferentInputs={allowDifferentInputs}
+                />
+              )}
+            </PanelBody>
+            <Pagination
+              total={total}
+              limit={limit}
+              offset={offset}
+              onOffsetChange={onOffsetChange}
+              onLimitChange={onLimitChange}
+              itemLabel="search"
+              loading={summariesLoading}
             />
-          </PanelBody>
+          </>
         )}
       </Panel>
 
@@ -164,7 +242,7 @@ const CompareTab: React.FC<CompareTabProps> = ({
             <>
               {stages.length > 1 && (
                 <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-                  <span className="text-[11px] font-medium text-ink-dim">
+                  <span className="text-xs font-medium text-ink-dim">
                     Pipeline stage
                   </span>
                   <div className="flex flex-wrap gap-1">
@@ -173,7 +251,7 @@ const CompareTab: React.FC<CompareTabProps> = ({
                         key={s}
                         type="button"
                         onClick={() => setStage(s)}
-                        className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                        className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
                           activeStage === s
                             ? "border-accent bg-accent-active text-ink"
                             : "border-line text-ink-muted hover:text-ink"

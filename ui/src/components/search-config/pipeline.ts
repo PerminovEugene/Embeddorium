@@ -178,6 +178,118 @@ export function toWireConfig(p: PipelineConfig): Record<string, unknown> {
   return config;
 }
 
+/**
+ * Read a stored/wire `configuration` back into editable form state — the
+ * inverse of {@link toWireConfig}, and the mirror of the backend's
+ * `parse_config`, which accepts the same three shapes.
+ *
+ * Used wherever a past configuration becomes the starting point for the next
+ * one (adopting a previous evaluation run's settings, or a search already tuned
+ * in the Search Lab). Tolerant by design: a config written by an older build,
+ * or one that has been hand-edited into nonsense, degrades field-by-field to
+ * the defaults rather than throwing. Losing one parameter is recoverable;
+ * failing to open the form is not — and the user sees every resolved value in
+ * the form before anything runs, so a silently-defaulted field cannot execute
+ * unnoticed.
+ *
+ * Note the deliberate asymmetry between "no config" and "an empty config".
+ * A null/garbage input has nothing to mirror, so the form's own defaults are
+ * the honest starting point; an empty *object* is a real configuration that the
+ * backend resolves through its legacy path to DEFAULT_TOP_K, so it resolves the
+ * same way here. Showing the form's richer defaults for that case would display
+ * a pipeline different from the one the stored run actually executed.
+ */
+export function fromWireConfig(config: unknown): PipelineConfig {
+  const base = defaultPipeline();
+  if (!config || typeof config !== "object") return base;
+  const raw = config as Record<string, unknown>;
+
+  // The legacy flat shape has no stage keys at all; hand it to the migration
+  // that already encodes the documented searchMethod/topK mapping.
+  const isStaged = ["retrieval", "fusion", "reranking", "output"].some(
+    (key) => key in raw,
+  );
+  if (!isStaged) {
+    return migrateLegacyForm({
+      searchMethod: str(raw.searchMethod ?? raw.search_method),
+      topK: str(raw.topK ?? raw.top_n),
+      useReranking: Boolean(raw.useReranking ?? raw.use_reranking),
+      rerankerProviderId:
+        str(raw.rerankerProviderId ?? raw.reranker_provider_id) || null,
+      rerankerTopK: str(raw.rerankerTopK ?? raw.reranker_top_k),
+    });
+  }
+
+  const retrieval = obj(raw.retrieval);
+  const fusion = obj(raw.fusion);
+  const parameters = obj(fusion.parameters);
+  const reranking = obj(raw.reranking);
+  const output = obj(raw.output);
+
+  const mode = retrieval.mode;
+  return {
+    retrieval: {
+      mode:
+        mode === "vector" || mode === "keyword" || mode === "hybrid"
+          ? mode
+          : base.retrieval.mode,
+      vectorCandidateLimit: count(
+        obj(retrieval.vector).candidateLimit,
+        base.retrieval.vectorCandidateLimit,
+      ),
+      keywordCandidateLimit: count(
+        obj(retrieval.keyword).candidateLimit,
+        base.retrieval.keywordCandidateLimit,
+      ),
+    },
+    fusion: {
+      strategy: FUSION_STRATEGIES.some((s) => s.id === fusion.strategy)
+        ? (fusion.strategy as FusionStrategyId)
+        : base.fusion.strategy,
+      candidateLimit: count(fusion.candidateLimit, base.fusion.candidateLimit),
+      rankConstant: count(parameters.rankConstant, base.fusion.rankConstant),
+      vectorWeight: numeric(parameters.vectorWeight, base.fusion.vectorWeight),
+      keywordWeight: numeric(
+        parameters.keywordWeight,
+        base.fusion.keywordWeight,
+      ),
+      normalization:
+        parameters.normalization === "zscore" ||
+        parameters.normalization === "minmax"
+          ? parameters.normalization
+          : base.fusion.normalization,
+    },
+    reranking: {
+      enabled: Boolean(reranking.enabled),
+      // A provider id is carried over verbatim; the Reranking stage clears it
+      // if that provider no longer exists, which is also how "reranking needs
+      // an available provider" stays enforced for an adopted config.
+      providerId: str(reranking.providerId) || null,
+    },
+    output: {
+      resultLimit: count(output.resultLimit, base.output.resultLimit),
+    },
+  };
+}
+
+const obj = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+const str = (value: unknown): string =>
+  typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
+
+/** A stage limit as form text, falling back when it is not a positive integer. */
+const count = (value: unknown, fallback: string): string => {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? String(n) : fallback;
+};
+
+/** A weight as form text, falling back when it is not a finite number. */
+const numeric = (value: unknown, fallback: string): string => {
+  const n = Number(value);
+  return Number.isFinite(n) && value !== null && value !== "" ? String(n) : fallback;
+};
+
 function fusionParameters(f: FusionFormConfig): Record<string, unknown> {
   if (f.strategy === "rrf") {
     return { rankConstant: intOr(f.rankConstant, DEFAULT_RANK_CONSTANT) };
@@ -297,9 +409,8 @@ function strategyLabel(id: FusionStrategyId): string {
 
 // ---- legacy migration ----------------------------------------------------- //
 
-// The pre-refactor flat form fields, as persisted in localStorage before the
-// staged pipeline existed. Migrated into a PipelineConfig so a returning user
-// keeps their selection instead of silently losing it.
+// The pre-refactor flat configuration fields, as stored in historical search
+// and evaluation records before the staged pipeline existed.
 export interface LegacyFormFields {
   searchMethod?: string;
   topK?: string;
@@ -310,8 +421,8 @@ export interface LegacyFormFields {
 
 /**
  * Migrate the old flat form state onto the staged pipeline. Documented rules,
- * mirroring the backend `_migrate_legacy` so a persisted config and a persisted
- * form state resolve to the same pipeline:
+ * mirroring the backend `_migrate_legacy` so a historical config resolves to
+ * the same pipeline in the UI and API:
  *   semantic/embedding -> vector; keyword -> keyword; hybrid -> hybrid + RRF.
  * Reranking (hybrid + useReranking) carries the provider and makes rerankerTopK
  * the final result count.

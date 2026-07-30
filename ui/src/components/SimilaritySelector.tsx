@@ -10,7 +10,6 @@ const SimilaritySelector: React.FC = () => {
 
   const { state, checkSimilarity } = useFormContext();
   const { similarities } = state;
-  console.log("options ->", options);
   return (
     <div className="flex flex-col gap-2">
       <span>Similarity type</span>

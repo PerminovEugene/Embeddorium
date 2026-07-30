@@ -58,7 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           aria-hidden
           className="h-5 w-5 shrink-0 object-contain"
         />
-        <span className="truncate text-[13px] font-semibold tracking-tight text-ink">
+        <span className="truncate text-base font-semibold tracking-tight text-ink">
           Embeddorium
         </span>
         <IconButton
@@ -82,7 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={({ isActive }) =>
                   cx(
                     "group relative flex items-center gap-2 rounded-sm px-2 py-1.5",
-                    "text-[12px] transition-colors duration-150",
+                    "text-sm transition-colors duration-150",
                     isActive
                       ? "bg-accent/10 text-ink"
                       : "text-ink-dim hover:bg-surface-panel hover:text-ink"
@@ -131,11 +131,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               HEALTH_DOT[health]
             )}
           />
-          <span className="truncate text-[11px] text-ink-dim">
+          <span className="truncate text-xs text-ink-dim">
             {HEALTH_LABEL[health]}
           </span>
         </div>
-        <p className="mt-1 font-mono text-[10px] text-ink-muted">
+        <p className="mt-1 font-mono text-2xs text-ink-muted">
           local · {import.meta.env.MODE}
         </p>
       </div>

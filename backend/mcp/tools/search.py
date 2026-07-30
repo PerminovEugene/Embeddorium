@@ -175,6 +175,7 @@ def search(
         save_queries: Also add each ad-hoc ``queries`` template to the reusable
             saved-query library (an identical saved query is reused, not
             duplicated). Default false — ad-hoc searches stay out of the picker.
+            Requires ``save_results``: a run that is not kept saves nothing.
         save_results: Persist the execution to Search history for later
             inspection and comparison. Default true.
         max_chunk_chars: Truncate each hit's text to this many characters.

@@ -5,9 +5,20 @@ import { cx } from "./cx";
 interface PageProps extends React.ComponentProps<typeof PageHeader> {
   children: React.ReactNode;
   /**
-   * `workspace` fills the viewport and lets inner panels scroll independently
-   * — for canvas-like pages. `document` scrolls the page as a whole, which
-   * suits forms and long tables.
+   * How the page divides up its height. Pick by asking what the page *is*:
+   *
+   * `workspace` — the page is bounded by the viewport and never scrolls as a
+   * whole; its panels scroll internally. Correct for anything with two regions
+   * that must stay visible at once, which in practice means every
+   * `MasterDetail` registry page.
+   *
+   * `document` — the page is as tall as its content and scrolls in one piece.
+   * Correct for a single column you read top to bottom: a long form, a report,
+   * a full-width table.
+   *
+   * The mistake to avoid is a `document` page containing its own scroll region;
+   * that is the nested-scrollbar case, and it means the page wanted
+   * `workspace`.
    */
   layout?: "document" | "workspace";
   contentClassName?: string;

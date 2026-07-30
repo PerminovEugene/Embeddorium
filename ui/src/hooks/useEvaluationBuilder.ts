@@ -25,6 +25,10 @@ import {
   fetchDatasetDocuments,
   fetchDocumentContent,
 } from "../api/datasetDocuments";
+import {
+  defaultPipeline,
+  toWireConfig,
+} from "../components/search-config/pipeline";
 
 interface DocumentWindow {
   content: string;
@@ -290,7 +294,11 @@ export function useEvaluationBuilder(setId: string) {
           await fetchCandidates(setId, {
             queryText: selectedCase.queryText,
             pipelineIds,
-            searchConfig: { topK: 10, searchMethod: "semantic" },
+            // Suggestions are scaffolding, so they run the default pipeline
+            // rather than an ad-hoc config — the point is to find *somewhere to
+            // look*, and what the user then marks is a canonical span that
+            // carries no trace of how it was surfaced.
+            searchConfig: toWireConfig(defaultPipeline()),
           }),
         );
       }),
@@ -299,16 +307,32 @@ export function useEvaluationBuilder(setId: string) {
 
   // Accepting a suggestion stores an ordinary Dataset span; the suggesting
   // pipeline is not recorded on the set.
+  //
+  // Grading a suggestion that is already marked re-grades it rather than
+  // marking it twice: the chips read as a choice, so changing the choice has to
+  // be what changing the chip does. The server rejects a duplicate span, and
+  // without this the second click surfaced that refusal as an error banner.
   const acceptCandidate = useCallback(
     (candidate: Candidate, grade: RelevanceGrade) =>
       run(async () => {
         if (!selectedCase) return;
-        await createJudgment(selectedCase.id, {
-          documentId: candidate.documentId,
-          startOffset: candidate.startOffset,
-          endOffset: candidate.endOffset,
-          grade,
-        });
+        const marked = selectedCase.judgments.find(
+          (judgment) =>
+            judgment.documentId === candidate.documentId &&
+            judgment.startOffset === candidate.startOffset &&
+            judgment.endOffset === candidate.endOffset,
+        );
+        if (marked) {
+          if (marked.grade === grade) return;
+          await updateJudgment(marked.id, { grade });
+        } else {
+          await createJudgment(selectedCase.id, {
+            documentId: candidate.documentId,
+            startOffset: candidate.startOffset,
+            endOffset: candidate.endOffset,
+            grade,
+          });
+        }
         await reloadCases();
         await reloadSet();
       }),

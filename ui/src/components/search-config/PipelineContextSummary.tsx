@@ -12,9 +12,9 @@ const Item: React.FC<{ label: string; value: React.ReactNode; mono?: boolean }> 
   mono,
 }) => (
   <div className="flex min-w-0 flex-col gap-0.5">
-    <span className="text-[11px] font-medium text-ink-dim">{label}</span>
+    <span className="text-xs font-medium text-ink-dim">{label}</span>
     <span
-      className={`truncate text-[12px] text-ink ${mono ? "font-mono" : ""}`}
+      className={`truncate text-sm text-ink ${mono ? "font-mono" : ""}`}
       title={typeof value === "string" ? value : undefined}
     >
       {value || "—"}
@@ -28,7 +28,7 @@ const PipelineContextSummary: React.FC = () => {
 
   if (!run) {
     return (
-      <div className="rounded-md border border-line bg-surface-panel p-3 text-[12px] text-ink-muted">
+      <div className="rounded-md border border-line bg-surface-panel p-3 text-sm text-ink-muted">
         Select a pipeline run above to search its indexed collection.
       </div>
     );

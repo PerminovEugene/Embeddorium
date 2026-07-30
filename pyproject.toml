@@ -56,13 +56,21 @@ server = [
   "langchain-text-splitters>=0.3",
   "trafilatura>=2",
   "numpy>=1",
-  # Vector-space projection (/projection): PCA runs on numpy alone, but t-SNE
-  # comes from sklearn.manifold. Optional at runtime — the endpoint reports an
-  # algorithm as unavailable rather than failing — but shipped by default so
-  # the Inspect tab offers more than one layout out of the box. UMAP stays out:
-  # umap-learn pulls numba/llvmlite, which is a lot of image for a third option.
+  # Vector-space projection (/projection): PCA runs on numpy alone; MDS,
+  # Isomap, Spectral and t-SNE all come from sklearn.manifold. Optional at
+  # runtime — the endpoint reports an algorithm as unavailable rather than
+  # failing — but shipped by default so the Inspect tab offers a real choice of
+  # layouts out of the box.
   "scikit-learn>=1.4",
   "httpx>=0.27",
+]
+
+# UMAP for /projection. Kept out of `server` because umap-learn drags in
+# numba/llvmlite — a few hundred MB of image for one more layout. Install this
+# extra to unlock it; without it the endpoint reports UMAP as unavailable and
+# the UI disables the option with that reason, so nothing breaks either way.
+umap = [
+  "umap-learn>=0.5",
 ]
 
 mcp = [

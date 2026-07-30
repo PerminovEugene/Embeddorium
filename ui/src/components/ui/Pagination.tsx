@@ -66,7 +66,7 @@ export const Pagination: React.FC<PaginationProps> = ({
       <span
         aria-live="polite"
         className={cx(
-          "text-[11px] tabular-nums text-ink-muted transition-opacity duration-150",
+          "text-xs tabular-nums text-ink-muted transition-opacity duration-150",
           loading && "opacity-50",
         )}
       >
@@ -75,7 +75,7 @@ export const Pagination: React.FC<PaginationProps> = ({
 
       <div className="flex items-center gap-2">
         {onLimitChange && (
-          <label className="flex items-center gap-1 text-[11px] text-ink-muted">
+          <label className="flex items-center gap-1 text-xs text-ink-muted">
             <span className="hidden sm:inline">Per page</span>
             <Select
               aria-label="Rows per page"
@@ -105,7 +105,7 @@ export const Pagination: React.FC<PaginationProps> = ({
             onClick={() => go(offset - limit)}
             icon={<ChevronLeft aria-hidden size={13} />}
           />
-          <span className="px-1 text-[11px] tabular-nums text-ink-dim">
+          <span className="px-1 text-xs tabular-nums text-ink-dim">
             {currentPage} / {pageCount}
           </span>
           <IconButton

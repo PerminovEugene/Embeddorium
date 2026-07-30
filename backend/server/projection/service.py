@@ -152,7 +152,7 @@ async def project(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     duration_ms = (time.perf_counter() - started) * 1000.0
 
-    labels = _chunk_labels(store_sql, chunk_records)
+    labels, document_labels = _chunk_labels(store_sql, chunk_records)
     ranks = {chunk_id: rank for rank, chunk_id in enumerate(_unique(request.chunk_ids))}
 
     points: list[ProjectionPoint] = []
@@ -169,6 +169,7 @@ async def project(
         coord = coords[len(query_vectors) + offset]
         chunk_id = record.get("chunk_id") or record["id"]
         is_result = offset < len(result_records)
+        document_id = _str_or_none(record.get("document_id"))
         points.append(
             _point(
                 id=record["id"],
@@ -176,7 +177,8 @@ async def project(
                 coord=coord,
                 label=labels.get(str(chunk_id), ""),
                 chunk_id=str(chunk_id),
-                document_id=_str_or_none(record.get("document_id")),
+                document_id=document_id,
+                document_label=document_labels.get(document_id or ""),
                 chunk_index=record.get("chunk_index"),
                 rank=ranks.get(str(chunk_id)) if is_result else None,
             )
@@ -230,11 +232,18 @@ def _guard_dimensions(query_vectors: list[list[float]], records: list[dict]) -> 
         )
 
 
-def _chunk_labels(store_sql: SqlStore, records: list[dict]) -> dict[str, str]:
-    """Short text previews for the projected chunks, in one Postgres round-trip.
+def _chunk_labels(
+    store_sql: SqlStore, records: list[dict]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Text previews per chunk and source URLs per document, in one round-trip.
+
+    Both come off the same read: ``chunks.get_many`` already eager-loads each
+    chunk's document, so naming the documents for the plot's legend costs no
+    extra query.
 
     Best-effort: a point with no text still plots, it just has a thinner
-    tooltip, and a plot must not fail because a chunk row was deleted.
+    tooltip and an anonymous document, and a plot must not fail because a chunk
+    row was deleted.
     """
     chunk_ids = []
     for record in records:
@@ -242,16 +251,21 @@ def _chunk_labels(store_sql: SqlStore, records: list[dict]) -> dict[str, str]:
         if parsed:
             chunk_ids.append(parsed)
     if not chunk_ids:
-        return {}
+        return {}, {}
     try:
         chunks = store_sql.chunks.get_many(chunk_ids)
     except Exception:
         log.exception("Failed to hydrate chunk labels for projection")
-        return {}
-    return {
-        str(chunk.id): " ".join((chunk.text or "").split())[:LABEL_CHARS]
-        for chunk in chunks
-    }
+        return {}, {}
+
+    labels: dict[str, str] = {}
+    documents: dict[str, str] = {}
+    for chunk in chunks:
+        labels[str(chunk.id)] = " ".join((chunk.text or "").split())[:LABEL_CHARS]
+        document = getattr(chunk, "document", None)
+        if document is not None and document.id is not None:
+            documents[str(document.id)] = document.source_url
+    return labels, documents
 
 
 def _unique(values: list[str]) -> list[str]:

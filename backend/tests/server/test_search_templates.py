@@ -213,6 +213,85 @@ def test_an_adhoc_group_renders_but_is_attributed_to_no_group():
     store.variable_groups.get.assert_not_called()
 
 
+def test_a_flagged_adhoc_group_joins_the_library_and_is_attributed_to_it():
+    """Saving the run saves what it ran with — no separate "save group" step."""
+    store = MagicMock()
+    store.variable_groups.find_by_values.return_value = None
+    saved_id = uuid.uuid4()
+    store.variable_groups.create.return_value = VariableGroup(
+        id=saved_id, name="once-off", values=["once-off"]
+    )
+
+    [execution] = _expand_queries(
+        store,
+        _source(
+            [{"id": "q1", "text": "{{0}}"}],
+            [{"values": ["once-off"], "saveGroup": True}],
+        ),
+        save_groups=True,
+    )
+
+    assert execution.group_id == saved_id
+    # Named after its values, since naming it is optional.
+    assert store.variable_groups.create.call_args.args[0].name == "once-off"
+
+
+def test_a_flagged_group_reuses_an_existing_one_with_the_same_values():
+    """Re-running the same search must not pile up duplicates in the library."""
+    store = MagicMock()
+    existing_id = uuid.uuid4()
+    store.variable_groups.find_by_values.return_value = VariableGroup(
+        id=existing_id, name="letters", values=["a"]
+    )
+
+    [execution] = _expand_queries(
+        store,
+        _source(
+            [{"id": "q1", "text": "{{0}}"}],
+            [{"values": ["a"], "saveGroup": True, "name": "ignored"}],
+        ),
+        save_groups=True,
+    )
+
+    assert execution.group_id == existing_id
+    store.variable_groups.create.assert_not_called()
+
+
+def test_a_flagged_group_is_not_saved_when_the_run_itself_is_not_saved():
+    """A trial run nobody keeps must leave nothing behind."""
+    store = MagicMock()
+
+    [execution] = _expand_queries(
+        store,
+        _source(
+            [{"id": "q1", "text": "{{0}}"}],
+            [{"values": ["once-off"], "saveGroup": True}],
+        ),
+        save_groups=False,
+    )
+
+    assert execution.text == "once-off"
+    assert execution.group_id is None
+    store.variable_groups.create.assert_not_called()
+
+
+def test_a_group_that_cannot_be_saved_still_runs_the_search():
+    store = MagicMock()
+    store.variable_groups.find_by_values.side_effect = RuntimeError("db down")
+
+    [execution] = _expand_queries(
+        store,
+        _source(
+            [{"id": "q1", "text": "{{0}}"}],
+            [{"values": ["once-off"], "saveGroup": True}],
+        ),
+        save_groups=True,
+    )
+
+    assert execution.text == "once-off"
+    assert execution.group_id is None
+
+
 def test_a_group_deleted_since_page_load_falls_back_to_the_sent_values():
     """Better to run what the user saw than to fail their search outright."""
     store = MagicMock()

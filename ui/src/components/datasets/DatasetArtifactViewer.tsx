@@ -161,10 +161,10 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
             placeholder="Filter files and URLs…"
           />
         </PanelBody>
-        <PanelBody
-          padding="none"
-          className="max-h-[65vh] min-h-0 flex-1 overflow-y-auto"
-        >
+        {/* No vh cap: this panel already gets a definite height from the
+            workspace page, and capping it again produced a second scrollbar
+            that stopped short of the panel's own bottom edge. */}
+        <PanelBody padding="none" className="min-h-0 flex-1 overflow-y-auto">
           {loading ? (
             <LoadingState label="Loading source artifacts…" />
           ) : visible.length === 0 ? (
@@ -199,14 +199,14 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
                       )}
                     >
                       <span
-                        className="block w-full truncate font-mono text-[11px] text-ink"
+                        className="block w-full truncate font-mono text-xs text-ink"
                         title={item.sourceUrl}
                       >
                         {item.sourceUrl}
                       </span>
                       <span className="flex items-center justify-between gap-2">
                         <DatasetArtifactOutcomeBadge outcome={item.outcome} />
-                        <span className="text-[10px] text-ink-muted">
+                        <span className="text-2xs text-ink-muted">
                           {item.rawArtifact ? "raw" : ""}
                           {item.rawArtifact && item.parsedArtifact ? " + " : ""}
                           {item.parsedArtifact ? "parsed" : ""}
@@ -258,20 +258,20 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
         <PanelBody className="flex min-w-0 flex-col gap-3">
           {content && (
             <div className="grid min-w-0 gap-1 rounded-sm border border-line bg-surface-input p-2 sm:grid-cols-[7rem_1fr]">
-              <span className="text-[11px] text-ink-muted">Stored path</span>
+              <span className="text-xs text-ink-muted">Stored path</span>
               <CodeValue
                 value={content.artifact.path}
                 copyable
                 className="min-w-0"
               />
-              <span className="text-[11px] text-ink-muted">Resolved path</span>
+              <span className="text-xs text-ink-muted">Resolved path</span>
               <CodeValue
                 value={content.artifact.resolvedPath}
                 copyable
                 className="min-w-0"
               />
-              <span className="text-[11px] text-ink-muted">Text</span>
-              <span className="flex items-center gap-2 text-[11px] text-ink-dim">
+              <span className="text-xs text-ink-muted">Text</span>
+              <span className="flex items-center gap-2 text-xs text-ink-dim">
                 <Badge tone={content.kind === "parsed" ? "ok" : "neutral"}>
                   {content.kind}
                 </Badge>
@@ -288,7 +288,7 @@ const DatasetArtifactViewer: React.FC<{ datasetId: string }> = ({
             <>
               {content.length > PAGE_SIZE && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] text-ink-muted">
+                  <p className="text-xs text-ink-muted">
                     Characters {(content.start + 1).toLocaleString()}–
                     {content.end.toLocaleString()} of{" "}
                     {content.length.toLocaleString()} · page{" "}

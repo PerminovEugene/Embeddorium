@@ -40,8 +40,9 @@ class OllamaProviderType(ProviderTypeAdapter):
         label="Ollama",
         description=(
             "A local or LAN Ollama server reached over HTTP. Pulls and runs "
-            "the named model; no API key required. Serves embedding models and, "
-            "when pointed at a rerank server, cross-encoder reranking."
+            "the named model; no API key required. Serves embedding models. "
+            "Ollama has no rerank route, so cross-encoder reranking is a "
+            "separate 'Rerank server' provider."
         ),
         type="remote",
         fields=[
@@ -50,8 +51,8 @@ class OllamaProviderType(ProviderTypeAdapter):
         ],
         # Ollama enumerates the models it has pulled, so the form can offer a
         # scan instead of making the user type a tag from memory. It flags
-        # embedding models, but calls a reranker a plain completion model — so
-        # "not an embedder" is a fact, while "not a cross-encoder" is not.
+        # embedding models, which is the only capability this provider serves —
+        # so a model that does not claim it is genuinely ruled out.
         supports_model_discovery=True,
         detectable_model_types=("embedding",),
     )

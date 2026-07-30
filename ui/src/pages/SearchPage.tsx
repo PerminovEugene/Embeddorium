@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import CompareComponent from "../components/CompareComponent";
 import { FormProvider } from "../components/FormContext";
@@ -8,6 +8,7 @@ import QueriesTab from "../components/search-comparison/QueriesTab";
 import VariablesTab from "../components/search-comparison/VariablesTab";
 import { ComparisonView } from "../components/search-comparison/combine";
 import InspectTab from "../components/search-inspect/InspectTab";
+import { SearchQueryLibraryProvider } from "../components/SearchQueryLibrary";
 import { VariableGroupLibraryProvider } from "../components/VariableGroupLibrary";
 import { useSavedSearches } from "../hooks/useSavedSearches";
 import { useSearchQueries } from "../hooks/useSearchQueries";
@@ -50,9 +51,9 @@ const DESCRIPTIONS: Record<TabId, string> = {
  * page rather than separate routes.
  *
  * The active tab lives in `?tab=` so a view stays linkable and survives a
- * reload. State that spans tabs — the saved-search list, the comparison
- * selection, the search form — is owned here, so switching tabs never
- * discards work in progress.
+ * reload. Saved-search and comparison state is owned here because those views
+ * work together. The launch form is deliberately scoped to the Search tab so
+ * leaving it discards unused inputs and results.
  */
 const SearchPage = () => {
   const [params, setParams] = useSearchParams();
@@ -88,6 +89,41 @@ const SearchPage = () => {
     [setParams],
   );
 
+  // The page-level lists are fetched when the page mounts, but a tab is opened
+  // long after that — a search run on the Search tab, or a query saved from the
+  // form, would otherwise be missing from History, Inspect and the tab counts
+  // until a full reload. Refresh what a tab reads whenever it becomes active.
+  // Silently: the rows already on screen stay put while the request is in
+  // flight, so returning to a tab is not a flash of skeletons.
+  const { reload: reloadSearches } = savedSearches;
+  const { reload: reloadQueries } = savedQueries;
+  const { reload: reloadGroups } = variableGroups;
+  const shownTab = useRef(active);
+
+  useEffect(() => {
+    // Skips the first run: the tab shown on mount is already fetching.
+    if (shownTab.current === active) return;
+    shownTab.current = active;
+    switch (active) {
+      case "inspect":
+      case "compare":
+      case "history":
+        reloadSearches({ silent: true });
+        break;
+      case "queries":
+        reloadQueries();
+        break;
+      case "variables":
+        reloadGroups();
+        break;
+      case "search":
+        // The form picks from both libraries, so both must be current.
+        reloadQueries();
+        reloadGroups();
+        break;
+    }
+  }, [active, reloadSearches, reloadQueries, reloadGroups]);
+
   const compareFromHistory = (id: string) => {
     selection.selectForComparison(id);
     goToTab("compare");
@@ -119,113 +155,131 @@ const SearchPage = () => {
 
   return (
     <VariableGroupLibraryProvider value={variableGroups}>
-      <Page
-        title="Search"
-        description={DESCRIPTIONS[active]}
-        badge={
-          active === "compare" && selection.selectedIds.length > 0 ? (
-            <Badge tone="accent" mono>
-              {selection.selectedIds.length} selected
-            </Badge>
-          ) : undefined
-        }
-        tabs={
-          <Tabs
-            tabs={[
-              { id: "search", label: "Search" },
-              { id: "inspect", label: "Inspect" },
-              {
-                id: "compare",
-                label: "Compare",
-                count: selection.selectedIds.length || undefined,
-              },
-              {
-                id: "history",
-                label: "History",
-                count: savedSearches.total || undefined,
-              },
-              {
-                id: "queries",
-                label: "Queries",
-                count: savedQueries.queries.length || undefined,
-              },
-              {
-                id: "variables",
-                label: "Variables",
-                count: variableGroups.groups.length || undefined,
-              },
-            ]}
-            activeId={active}
-            onChange={goToTab}
-            className="border-b-0"
-          />
-        }
-      >
-        {/* Compare has no list of its own to fail into — History renders the
+      <SearchQueryLibraryProvider value={savedQueries}>
+        <Page
+          title="Search"
+          description={DESCRIPTIONS[active]}
+          // Inspect is a two-pane workbench — the trace and the plot share a
+          // highlight, so both have to stay on screen and scroll inside
+          // themselves. Every other tab here is a single column to read down.
+          layout={active === "inspect" ? "workspace" : "document"}
+          badge={
+            active === "compare" && selection.selectedIds.length > 0 ? (
+              <Badge tone="accent" mono>
+                {selection.selectedIds.length} selected
+              </Badge>
+            ) : undefined
+          }
+          tabs={
+            <Tabs
+              tabs={[
+                { id: "search", label: "Search" },
+                { id: "inspect", label: "Inspect" },
+                {
+                  id: "compare",
+                  label: "Compare",
+                  count: selection.selectedIds.length || undefined,
+                },
+                {
+                  id: "history",
+                  label: "History",
+                  count: savedSearches.total || undefined,
+                },
+                {
+                  id: "queries",
+                  label: "Queries",
+                  count: savedQueries.queries.length || undefined,
+                },
+                {
+                  id: "variables",
+                  label: "Variables",
+                  count: variableGroups.groups.length || undefined,
+                },
+              ]}
+              activeId={active}
+              onChange={goToTab}
+              className="border-b-0"
+            />
+          }
+        >
+          {/* Compare has no list of its own to fail into — History renders the
             same failure inside its table, so it is excluded here. */}
-        {savedSearches.error && active === "compare" && (
-          <div className="mb-3">
-            <ErrorBanner message={savedSearches.error} />
-          </div>
-        )}
+          {savedSearches.error && active === "compare" && (
+            <div className="mb-3">
+              <ErrorBanner message={savedSearches.error} />
+            </div>
+          )}
 
-        {/* FormProvider stays mounted across tabs so a half-filled search
-            survives a detour into Compare or History. */}
-        <FormProvider>
-          <div hidden={active !== "search"}>
-            <CompareComponent />
-          </div>
-        </FormProvider>
+          {/* Form state is transient. Unmounting the provider when the reader
+            leaves this tab releases queries, configuration and result data. */}
+          {active === "search" && (
+            <FormProvider>
+              <CompareComponent />
+            </FormProvider>
+          )}
 
-        {active === "inspect" && (
-          <InspectTab
-            summaries={savedSearches.summaries}
-            summariesLoading={savedSearches.loading}
-            error={savedSearches.error}
-            searchId={inspectedId}
-            onSelect={setInspected}
-          />
-        )}
+          {active === "inspect" && (
+            <InspectTab
+              summaries={savedSearches.summaries}
+              summariesLoading={savedSearches.loading}
+              error={savedSearches.error}
+              searchId={inspectedId}
+              onSelect={setInspected}
+            />
+          )}
 
-        {active === "compare" && (
-          <CompareTab
-            summaries={savedSearches.summaries}
-            summariesLoading={savedSearches.loading}
-            selection={selection}
-            view={view}
-            onViewChange={setView}
-          />
-        )}
+          {/* Compare and History page the same list through one paged
+            resource, so a page or filter chosen in either is still in force in
+            the other. Both render the controls that drive it, so that shared
+            state is never invisible from the tab it is affecting. */}
+          {active === "compare" && (
+            <CompareTab
+              summaries={savedSearches.summaries}
+              byId={savedSearches.byId}
+              summariesLoading={savedSearches.loading}
+              total={savedSearches.total}
+              query={savedSearches.query}
+              onQueryChange={savedSearches.setQuery}
+              limit={savedSearches.limit}
+              onLimitChange={savedSearches.setLimit}
+              offset={savedSearches.offset}
+              onOffsetChange={savedSearches.setOffset}
+              selection={selection}
+              view={view}
+              onViewChange={setView}
+            />
+          )}
 
-        {active === "history" && (
-          <HistoryTab
-            summaries={savedSearches.summaries}
-            loading={savedSearches.loading}
-            error={savedSearches.error}
-            onRetry={savedSearches.reload}
-            onCompare={compareFromHistory}
-            onInspect={inspectFromHistory}
-            total={savedSearches.total}
-            query={savedSearches.query}
-            onQueryChange={savedSearches.setQuery}
-            sortKey={savedSearches.sort}
-            sortDir={savedSearches.dir}
-            onSortChange={savedSearches.toggleSort}
-            limit={savedSearches.limit}
-            onLimitChange={savedSearches.setLimit}
-            offset={savedSearches.offset}
-            onOffsetChange={savedSearches.setOffset}
-          />
-        )}
+          {active === "history" && (
+            <HistoryTab
+              summaries={savedSearches.summaries}
+              loading={savedSearches.loading}
+              error={savedSearches.error}
+              onRetry={savedSearches.reload}
+              onCompare={compareFromHistory}
+              onInspect={inspectFromHistory}
+              total={savedSearches.total}
+              query={savedSearches.query}
+              onQueryChange={savedSearches.setQuery}
+              sortKey={savedSearches.sort}
+              sortDir={savedSearches.dir}
+              onSortChange={savedSearches.toggleSort}
+              limit={savedSearches.limit}
+              onLimitChange={savedSearches.setLimit}
+              offset={savedSearches.offset}
+              onOffsetChange={savedSearches.setOffset}
+            />
+          )}
 
-        {active === "queries" && (
-          <QueriesTab onChanged={savedQueries.reload} />
-        )}
+          {active === "queries" && (
+            <QueriesTab onChanged={savedQueries.reload} />
+          )}
 
-        {active === "variables" && (
-          <VariablesTab onChanged={variableGroups.reload} />
-        )}
-      </Page>
+          {active === "variables" && (
+            <VariablesTab onChanged={variableGroups.reload} />
+          )}
+        </Page>
+      </SearchQueryLibraryProvider>
     </VariableGroupLibraryProvider>
   );
 };

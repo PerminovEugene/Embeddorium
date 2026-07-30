@@ -28,6 +28,7 @@ import {
   Button,
   ConfirmDialog,
   ErrorBanner,
+  MasterDetail,
   Page,
   Pagination,
   Panel,
@@ -35,6 +36,7 @@ import {
   PanelHeader,
   SearchInput,
   Tabs,
+  WorkspaceStack,
 } from "../components/ui";
 
 interface IngestionPipelinesTabProps {
@@ -188,7 +190,7 @@ const IngestionPipelinesTab = ({
 
   return (
     <>
-      <div className="flex h-full min-h-0 flex-col gap-3">
+      <WorkspaceStack>
         {/* A failed mutation and a failed page load are both surfaced here; the
             load error clears itself on the next successful fetch, so only the
             mutation error gets a dismiss button. */}
@@ -199,98 +201,103 @@ const IngestionPipelinesTab = ({
           />
         )}
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_1fr] xl:grid-cols-[22rem_1fr]">
-          {/* Left: live pipeline list with per-row launch/delete and status.
-              Selecting a row opens it read-only. */}
-          <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
-            <PanelHeader
-              title="Pipelines"
-              description={
-                query.trim() ? `${total} matching` : `${total} configured`
-              }
-              actions={
-                <Button
-                  size="sm"
-                  variant={selectedId === null ? "primary" : "secondary"}
-                  icon={<Plus size={12} />}
-                  onClick={handleCreateNew}
-                >
-                  New pipeline
-                </Button>
-              }
-            />
-            <PanelBody
-              padding="none"
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              <IngestionPipelineList
-                pipelines={pipelines}
-                selectedId={selectedId}
-                onSelect={(p) => setSelectedId(p.id)}
-                onLaunch={handleLaunch}
-                onDelete={setPendingDelete}
-                busyId={busyId}
-                loading={loading && pipelines.length === 0}
-                empty={
-                  query.trim()
-                    ? "No pipelines match this search."
-                    : "No pipelines yet."
+        <MasterDetail
+          master={
+            /* Left: live pipeline list with per-row launch/delete and status.
+               Selecting a row opens it read-only. */
+            <Panel className="flex min-h-0 flex-col">
+              <PanelHeader
+                title="Pipelines"
+                description={
+                  query.trim() ? `${total} matching` : `${total} configured`
                 }
-                header={
-                  <div className="border-b border-line p-2">
-                    <SearchInput
-                      value={query}
-                      onValueChange={setQuery}
-                      placeholder="Filter by name, status or dataset…"
-                      aria-label="Filter pipelines"
+                actions={
+                  <Button
+                    size="sm"
+                    variant={selectedId === null ? "primary" : "secondary"}
+                    icon={<Plus size={12} />}
+                    onClick={handleCreateNew}
+                  >
+                    New pipeline
+                  </Button>
+                }
+              />
+              <PanelBody
+                padding="none"
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
+                <IngestionPipelineList
+                  pipelines={pipelines}
+                  selectedId={selectedId}
+                  onSelect={(p) => setSelectedId(p.id)}
+                  onLaunch={handleLaunch}
+                  onDelete={setPendingDelete}
+                  busyId={busyId}
+                  loading={loading && pipelines.length === 0}
+                  empty={
+                    query.trim()
+                      ? "No pipelines match this search."
+                      : "No pipelines yet."
+                  }
+                  header={
+                    <div className="border-b border-line p-2">
+                      <SearchInput
+                        value={query}
+                        onValueChange={setQuery}
+                        placeholder="Filter by name, status or dataset…"
+                        aria-label="Filter pipelines"
+                      />
+                    </div>
+                  }
+                  footer={
+                    <Pagination
+                      total={total}
+                      limit={limit}
+                      offset={offset}
+                      onOffsetChange={setOffset}
+                      onLimitChange={setLimit}
+                      itemLabel="pipeline"
+                      loading={loading}
                     />
-                  </div>
+                  }
+                />
+              </PanelBody>
+            </Panel>
+          }
+          detail={
+            /* Right: a read-only view of the selected pipeline, or the create
+               form when "create new" is active. */
+            <Panel className="flex min-h-0 flex-col">
+              <PanelHeader
+                title={
+                  selectedPipeline ? selectedPipeline.name : "New pipeline"
                 }
-                footer={
-                  <Pagination
-                    total={total}
-                    limit={limit}
-                    offset={offset}
-                    onOffsetChange={setOffset}
-                    onLimitChange={setLimit}
-                    itemLabel="pipeline"
-                    loading={loading}
-                  />
+                description={
+                  selectedPipeline
+                    ? "Saved configuration for this pipeline. Launched pipelines are immutable."
+                    : "Compose a pipeline from datasets, providers and actor settings."
+                }
+                actions={
+                  selectedPipeline && (
+                    <StatusBadge status={selectedPipeline.status} />
+                  )
                 }
               />
-            </PanelBody>
-          </Panel>
-
-          {/* Right: a read-only view of the selected pipeline, or the create
-              form when "create new" is active. */}
-          <Panel className="flex min-h-0 flex-col">
-            <PanelHeader
-              title={selectedPipeline ? selectedPipeline.name : "New pipeline"}
-              description={
-                selectedPipeline
-                  ? "Saved configuration for this pipeline. Launched pipelines are immutable."
-                  : "Compose a pipeline from datasets, providers and actor settings."
-              }
-              actions={
-                selectedPipeline && (
-                  <StatusBadge status={selectedPipeline.status} />
-                )
-              }
-            />
-            <PanelBody className="min-h-0 flex-1 overflow-y-auto">
-              <IngestionPipelineForm
-                pipeline={selectedPipeline}
-                providers={providers}
-                datasets={datasets}
-                actorConfigs={actorConfigs}
-                onSubmit={handleSubmit}
-                submitting={submitting}
-                disabled={selectedPipeline !== null}
-              />
-            </PanelBody>
-          </Panel>
-        </div>
-      </div>
+              <PanelBody className="min-h-0 flex-1 overflow-y-auto">
+                <IngestionPipelineForm
+                  pipeline={selectedPipeline}
+                  providers={providers}
+                  datasets={datasets}
+                  actorConfigs={actorConfigs}
+                  onSubmit={handleSubmit}
+                  submitting={submitting}
+                  disabled={selectedPipeline !== null}
+                />
+              </PanelBody>
+            </Panel>
+          }
+        />
+      </WorkspaceStack>
 
       <ConfirmDialog
         open={pendingDelete !== null}

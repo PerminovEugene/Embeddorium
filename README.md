@@ -46,6 +46,12 @@ cp .env.docker .env
 docker compose up -d
 ```
 
+4. Run migration:
+
+```sh
+docker compose run --rm migrate
+```
+
 4. Open the UI at `http://localhost:5173/`.
 
 The [Quick start guide](docs/getting-started.md#quick-start) walks through a
@@ -54,7 +60,6 @@ model server is required.
 
 ## Documentation
 
-- [Installation](docs/getting-started.md#install)
 - [Quick start](docs/getting-started.md#quick-start)
 - [Ingestion pipelines](docs/ingestion.md#pipelines)
 - [Retrieval](docs/retrieval.md)

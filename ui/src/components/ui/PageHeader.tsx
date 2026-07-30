@@ -45,13 +45,11 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       <div className="min-w-0">
         {breadcrumb && <div className="mb-0.5">{breadcrumb}</div>}
         <div className="flex items-center gap-2">
-          <h1 className="truncate text-[15px] font-semibold text-ink">
-            {title}
-          </h1>
+          <h1 className="type-page-title truncate text-ink">{title}</h1>
           {badge}
         </div>
         {description && (
-          <p className="mt-0.5 max-w-2xl text-[11px] text-ink-muted">
+          <p className="type-meta mt-0.5 max-w-2xl text-ink-muted">
             {description}
           </p>
         )}

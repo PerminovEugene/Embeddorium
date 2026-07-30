@@ -16,7 +16,16 @@ interface ScoreTraceTableProps {
   stages: TraceStage[];
   highlighted: string | null;
   onHighlight: (chunkKey: string | null) => void;
+  // Stages that ran but passed their input through. Their column header must
+  // not keep claiming to explain a score the stage never computed.
+  degradedStages?: TraceStage[];
 }
+
+// What a degraded stage's column actually contains, replacing the description
+// of what it would have contained.
+const DEGRADED_DESCRIPTION =
+  "This stage did not run to completion — it passed the previous stage's " +
+  "ranking through unchanged, so these scores are the previous stage's.";
 
 // Scores across stages are not on one scale (cosine, BM25, RRF, cross-encoder),
 // so they are formatted to a fixed width for scanning rather than normalised —
@@ -28,7 +37,7 @@ const RankDelta: React.FC<{ delta: number | null }> = ({ delta }) => {
   if (delta === null) return null;
   if (delta === 0)
     return (
-      <span className="inline-flex items-center gap-0.5 text-[10px] text-ink-muted">
+      <span className="inline-flex items-center gap-0.5 text-2xs text-ink-muted">
         <Minus size={9} aria-hidden />0
       </span>
     );
@@ -37,7 +46,7 @@ const RankDelta: React.FC<{ delta: number | null }> = ({ delta }) => {
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-0.5 text-[10px] tabular-nums",
+        "inline-flex items-center gap-0.5 text-2xs tabular-nums",
         climbed ? "text-ok" : "text-warn",
       )}
       title={`${climbed ? "Climbed" : "Dropped"} ${Math.abs(delta)} place${
@@ -70,16 +79,16 @@ const StageCell: React.FC<{
   return (
     <td className="border-b border-line px-2 py-1.5 align-top">
       <div className="flex flex-col items-end gap-0.5">
-        <span className="font-mono text-[11px] tabular-nums text-ink">
+        <span className="font-mono text-xs tabular-nums text-ink">
           {formatScore(entry.score)}
         </span>
         <span className="flex items-center gap-1">
-          <span className="font-mono text-[10px] tabular-nums text-ink-dim">
+          <span className="font-mono text-2xs tabular-nums text-ink-dim">
             #{entry.rank + 1}
           </span>
           {entered ? (
             <span
-              className="text-[10px] text-secondary"
+              className="text-2xs text-secondary"
               title="Entered the ranking at this stage — it was not in the previous one"
             >
               new
@@ -107,41 +116,57 @@ const ScoreTraceTable: React.FC<ScoreTraceTableProps> = ({
   stages,
   highlighted,
   onHighlight,
+  degradedStages = [],
 }) => {
   const [expanded, setExpanded] = useState<string | null>(null);
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] border-collapse text-[12px]">
-        <thead>
+    // The table is the scroll region of its panel, in both axes: the stage
+    // columns run wider than a half-screen panel, and the candidate pool runs
+    // longer than any screen. A sticky header is what keeps a score in row 40
+    // attached to the stage that produced it.
+    <div className="h-full overflow-auto">
+      <table className="w-full min-w-[720px] border-collapse text-sm">
+        <thead className="sticky top-0 z-10">
           <tr className="bg-surface-raised">
-            <th className="border-b border-line px-2 py-1.5 text-left text-[11px] font-medium text-ink-dim">
+            <th className="border-b border-line bg-surface-raised px-2 py-1.5 text-left text-xs font-medium text-ink-dim">
               #
             </th>
-            <th className="border-b border-line px-2 py-1.5 text-left text-[11px] font-medium text-ink-dim">
+            <th className="border-b border-line bg-surface-raised px-2 py-1.5 text-left text-xs font-medium text-ink-dim">
               Chunk
             </th>
-            {stages.map((stage) => (
-              <th
-                key={stage}
-                className="border-b border-line px-2 py-1.5 text-right text-[11px] font-medium text-ink-dim whitespace-nowrap"
-              >
-                {/* Native title rather than the `Tooltip` component: these
-                    explanations run to a couple of sentences, and `Tooltip` is
-                    a nowrap bubble that would run off the panel. */}
-                <span
-                  title={TRACE_STAGE_DESCRIPTIONS[stage]}
-                  className={cx(
-                    "cursor-help border-b border-dotted border-line-strong",
-                    RELEVANCE_STAGES.includes(stage)
-                      ? "text-ink-dim"
-                      : "text-ink-muted",
-                  )}
+            {stages.map((stage) => {
+              const degraded = degradedStages.includes(stage);
+              return (
+                <th
+                  key={stage}
+                  className="border-b border-line bg-surface-raised px-2 py-1.5 text-right text-xs font-medium text-ink-dim whitespace-nowrap"
                 >
-                  {TRACE_STAGE_LABELS[stage]}
-                </span>
-              </th>
-            ))}
+                  {/* Native title rather than the `Tooltip` component: these
+                      explanations run to a couple of sentences, and `Tooltip` is
+                      a nowrap bubble that would run off the panel. */}
+                  <span
+                    title={
+                      degraded
+                        ? DEGRADED_DESCRIPTION
+                        : TRACE_STAGE_DESCRIPTIONS[stage]
+                    }
+                    className={cx(
+                      "cursor-help border-b border-dotted",
+                      degraded
+                        ? "border-warn/50 text-warn"
+                        : RELEVANCE_STAGES.includes(stage)
+                          ? "border-line-strong text-ink-dim"
+                          : "border-line-strong text-ink-muted",
+                    )}
+                  >
+                    {degraded
+                      ? `${TRACE_STAGE_LABELS[stage]} (no-op)`
+                      : TRACE_STAGE_LABELS[stage]}
+                  </span>
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -158,7 +183,7 @@ const ScoreTraceTable: React.FC<ScoreTraceTableProps> = ({
                   trace.finalRank === null && "opacity-60",
                 )}
               >
-                <td className="border-b border-line px-2 py-1.5 align-top font-mono text-[11px] tabular-nums whitespace-nowrap">
+                <td className="border-b border-line px-2 py-1.5 align-top font-mono text-xs tabular-nums whitespace-nowrap">
                   {trace.finalRank !== null ? (
                     <span className="text-ink">{trace.finalRank + 1}</span>
                   ) : (
@@ -176,13 +201,29 @@ const ScoreTraceTable: React.FC<ScoreTraceTableProps> = ({
                     onClick={() =>
                       setExpanded(isOpen ? null : trace.chunkKey)
                     }
-                    className={cx(
-                      "block w-full cursor-pointer text-left font-mono text-[11px] leading-5 break-words whitespace-pre-wrap text-ink/90",
-                      isOpen ? "max-h-[40vh] overflow-y-auto" : "line-clamp-2",
-                    )}
+                    className="block w-full cursor-pointer text-left"
                     title={isOpen ? "Click to collapse" : "Click to expand"}
                   >
-                    {trace.chunkText || trace.chunkId || "—"}
+                    {/* No `block` on the clamped branch, and the clamp on a
+                        span rather than on the button: `line-clamp-2` works by
+                        setting `display: -webkit-box`, and Tailwind emits
+                        `.block` after it — so a `block line-clamp-2` element
+                        silently loses its clamp, which is why every collapsed
+                        row here used to print its chunk in full.
+
+                        A rem cap when open, not a vh one: this cell lives
+                        inside a height-bounded panel, and a vh cap there fights
+                        the panel and grows a second scrollbar. */}
+                    <span
+                      className={cx(
+                        "font-mono text-xs leading-5 break-words whitespace-pre-wrap text-ink/90",
+                        isOpen
+                          ? "block max-h-[var(--scroll-sm)] overflow-y-auto"
+                          : "line-clamp-2",
+                      )}
+                    >
+                      {trace.chunkText || trace.chunkId || "—"}
+                    </span>
                   </button>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
                     {trace.foundByVector && (
@@ -192,7 +233,7 @@ const ScoreTraceTable: React.FC<ScoreTraceTableProps> = ({
                       <Badge tone="secondary">bm25</Badge>
                     )}
                     {trace.chunkIndex !== null && (
-                      <span className="text-[10px] text-ink-muted">
+                      <span className="text-2xs text-ink-muted">
                         chunk #{trace.chunkIndex}
                       </span>
                     )}

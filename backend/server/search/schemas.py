@@ -24,7 +24,9 @@ class TextItem(BaseModel):
       execution references it, so Search Comparison and Evaluation can line up
       executions by query *identity* rather than by string equality.
     * ``save_query`` true - create (or reuse) a saved Search Query for this text
-      inline, without making the user leave the search page.
+      inline, without making the user leave the search page. Like
+      ``VariableGroupRef.save_group``, this only happens when the run is being
+      persisted (``configuration.saveResults``).
     * neither - an ad-hoc search. The text is still recorded as an unsaved query
       row so history keeps working exactly as before, but it does not clutter
       the saved-query picker.
@@ -51,10 +53,18 @@ class VariableGroupRef(BaseModel):
     * ``values`` only - an ad-hoc group the user has not saved. It renders
       identically, but the execution records no group id, because there is no
       durable group to point at. ``rendered_text`` still captures what ran.
+    * ``values`` plus ``save_group`` - an ad-hoc group to add to the library as
+      part of saving this run, so the execution *can* be attributed to a durable
+      group. An existing group with identical values is reused rather than
+      duplicated, and ``name`` is optional: without one the group is named after
+      its values. Honoured only when the run itself is being saved
+      (``configuration.saveResults``) — a run nobody keeps leaves no trace.
     """
 
     id: uuid.UUID | None = None
     values: List[str] = Field(default_factory=list)
+    save_group: bool = Field(default=False, alias="saveGroup")
+    name: str | None = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -132,6 +142,13 @@ class SearchSummaryOut(_CamelModel):
     # Derived from the stored stage config, never read from a mirrored flat key.
     top_k: int | None = None
     search_method: str = ""
+    # The full stage-based configuration this execution ran with, in the same
+    # nested shape ``/search`` accepts. Present so a client can *adopt* a past
+    # search's settings verbatim — the Evaluation runs page starts a benchmark
+    # from a search already tuned in the Search Lab instead of asking the user
+    # to rebuild it from the two summary fields above, which cannot express
+    # fusion, reranking or per-retriever candidate limits.
+    search_config: dict = Field(default_factory=dict)
     result_count: int
     created_at: datetime | None = None
 

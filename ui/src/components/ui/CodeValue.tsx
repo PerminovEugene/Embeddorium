@@ -60,7 +60,7 @@ export const CodeValue: React.FC<CodeValueProps> = ({
     <span className={cx("inline-flex min-w-0 items-center gap-1", className)}>
       <code
         title={text}
-        className="truncate font-mono text-[11px] tabular-nums text-ink-dim"
+        className="truncate font-mono text-xs tabular-nums text-ink-dim"
       >
         {truncate ? middleTruncate(text) : text}
       </code>
@@ -110,7 +110,7 @@ export const JsonPreview: React.FC<JsonPreviewProps> = ({
       style={{ maxHeight }}
       className={cx(
         "overflow-auto rounded-sm border border-line bg-surface-input p-2",
-        "font-mono text-[11px] leading-relaxed text-ink-dim",
+        "font-mono text-xs leading-relaxed text-ink-dim",
         className
       )}
     >
@@ -139,8 +139,8 @@ export const KeyValueList: React.FC<{
   >
     {entries.map((entry) => (
       <React.Fragment key={entry.label}>
-        <dt className="truncate text-[11px] text-ink-muted">{entry.label}</dt>
-        <dd className="min-w-0 text-[11px] text-ink">
+        <dt className="truncate text-xs text-ink-muted">{entry.label}</dt>
+        <dd className="min-w-0 text-xs text-ink">
           {entry.mono && typeof entry.value !== "object" ? (
             <CodeValue value={String(entry.value)} />
           ) : (

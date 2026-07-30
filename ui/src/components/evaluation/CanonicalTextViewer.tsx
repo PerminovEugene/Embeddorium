@@ -1,6 +1,8 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Judgment, RelevanceGrade, GRADE_LABELS } from "../../api/evaluation";
 import { FileTextSurface } from "../common/FileTextViewer";
+import { Button, cx } from "../ui";
+import { GRADE_HIGHLIGHT, GRADE_ORDER, GRADE_SWATCH } from "./grades";
 
 /**
  * Renders canonical parsed document text and turns a browser text selection
@@ -61,12 +63,6 @@ interface Segment {
   text: string;
   judgment: Judgment | null;
 }
-
-const GRADE_STYLES: Record<RelevanceGrade, string> = {
-  3: "bg-ok/25 border-b-2 border-ok",
-  2: "bg-warn/25 border-b-2 border-warn",
-  1: "bg-sky-400/30 border-b-2 border-sky-400",
-};
 
 /**
  * Split the window into non-overlapping segments, marking judged ranges.
@@ -219,40 +215,54 @@ const CanonicalTextViewer: React.FC<Props> = ({
   };
 
   return (
-    <div className="relative">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* The grade picker appears exactly where the decision is made — over the
+          text, the moment a selection exists — rather than as a control the
+          user has to go and find after selecting. */}
       {pending && (
-        <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-accent/40 bg-surface-app/95 px-4 py-3 shadow-lg backdrop-blur">
-          <span className="text-sm text-ink-dim">
-            Mark as relevant
-            <span className="ml-2 text-xs text-ink-muted">
+        <div className="absolute top-2 right-2 left-2 z-10 flex flex-wrap items-center gap-2 rounded-md border border-secondary/40 bg-surface-raised/95 px-2.5 py-2 shadow-lg backdrop-blur">
+          <span className="type-meta min-w-0 flex-1 text-ink-dim">
+            Mark selection as{" "}
+            <span className="font-mono tabular-nums text-ink-muted">
               {pending.endOffset - pending.startOffset} chars @{" "}
               {pending.startOffset}–{pending.endOffset}
             </span>
           </span>
-          <div className="flex gap-2">
-            {([3, 2, 1] as RelevanceGrade[]).map((grade) => (
+          <div className="flex flex-wrap items-center gap-1">
+            {GRADE_ORDER.map((grade) => (
               <button
                 key={grade}
                 type="button"
                 onClick={() => confirm(grade)}
-                className="cursor-pointer rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/25"
+                className={cx(
+                  "flex h-6 cursor-pointer items-center gap-1.5 rounded-sm border px-2 text-xs",
+                  "border-secondary/40 text-ink transition-colors duration-150",
+                  "hover:border-secondary hover:bg-secondary/15",
+                )}
               >
+                <span
+                  aria-hidden
+                  className={cx(
+                    "h-2 w-2 shrink-0 rounded-xs",
+                    GRADE_SWATCH[grade],
+                  )}
+                />
                 {GRADE_LABELS[grade]}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => setPending(null)}
-              className="cursor-pointer rounded-lg px-3 py-1.5 text-xs text-ink-dim hover:text-ink"
-            >
+            <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       <FileTextSurface
         ref={rootRef}
+        // Inside the workspace column the pane above already bounds the height,
+        // so this fills it and scrolls internally rather than capping itself
+        // against the viewport (which would fight its parent).
+        className="min-h-0 flex-1"
         onMouseUp={handleMouseUp}
         // whitespace-pre-wrap preserves newlines and runs of spaces exactly as
         // the canonical text has them, while still wrapping long lines. Any
@@ -277,7 +287,10 @@ const CanonicalTextViewer: React.FC<Props> = ({
               data-start={segment.start}
               title={`${judgment.gradeLabel}${judgment.note ? ` — ${judgment.note}` : ""}`}
               onClick={() => onSelectJudgment?.(judgment)}
-              className={`cursor-pointer rounded-sm ${GRADE_STYLES[judgment.grade]}`}
+              className={cx(
+                "cursor-pointer rounded-xs",
+                GRADE_HIGHLIGHT[judgment.grade],
+              )}
             >
               {segment.text}
             </span>

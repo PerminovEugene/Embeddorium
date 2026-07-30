@@ -56,7 +56,7 @@ from backend.shared.models.template import (
     render_template,
     template_arity,
 )
-from backend.shared.models.variable_group import VariableGroup
+from backend.shared.models.variable_group import VariableGroup, default_group_name
 from backend.shared.models.evaluation import (
     GRADE_LABELS,
     CorpusState,
@@ -114,6 +114,7 @@ __all__ = [
     "TemplateError",
     "VariableGroup",
     "coerce_config",
+    "default_group_name",
     "is_template",
     "parse_config",
     "placeholder_indices",

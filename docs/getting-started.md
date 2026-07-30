@@ -3,101 +3,38 @@
 Install Embeddorium, run one dataset end to end, and set up a host development
 environment.
 
-## Prerequisites
+## What's next?
 
-- Git
-- Docker Engine or Docker Desktop with Compose v2 (`docker compose`)
-- Free host ports `5173`, `8000`, `6333`, `6334`, `5432`, `5672`, `15672`
-  (`5173` and `8000` are overridable via `UI_PORT` / `SERVER_PORT` in `.env`)
+When you executed all installation commands from `README.md` you should have fully working application.
 
-Python and Node are not needed for the Compose path — every service runs in a container.
-
-## Install
-
-### Clone and configure
-
-```sh
-git clone https://github.com/PerminovEugene/Embeddorium.git embeddorium
-cd embeddorium
-cat > .env <<'EOF'
-POSTGRES_USER=embeddorium_user
-POSTGRES_PASSWORD=embeddorium_pass
-POSTGRES_DB=embeddorium_db
-POSTGRES_PORT=5432
-RABBITMQ_USER=embeddorium_user2
-RABBITMQ_PASSWORD=embeddorium_pass2
-RABBITMQ_PORT=5672
-RABBITMQ_MANAGEMENT_PORT=15672
-RABBITMQ_VHOST=/
-SERVER_PORT=8000
-UI_PORT=5173
-EOF
-```
-
-Compose reads `.env` only for `${...}` interpolation — the variables above are the complete
-set it interpolates. Containers load `.env.docker`, whose hosts are Compose service names
-(`postgres`, `rabbitmq`, `qdrant`). **Do not copy `.env.docker` over `.env`**: those
-hostnames do not resolve outside the stack. See
-[Environment variables](reference.md#environment-variables) for the full list.
-
-### Start the stack
-
-```sh
-docker compose up -d --build
-scripts/migrate.sh          # first run, and after pulling a new migration
-docker compose ps
-```
-
-Migrations are an explicit step, not part of `docker compose up` — that keeps everyday
-restarts fast. Run `scripts/migrate.sh` (equivalently `docker compose run --rm migrate`)
-once during setup, and again whenever a change adds a file under
-`backend/shared/storage/sql/migrations/`. Open <http://localhost:5173> once `server` and
-`ui` are up.
-
-### Stop or remove
-
-```sh
-docker compose down       # stop
-docker compose down -v    # also delete PostgreSQL, Qdrant, and RabbitMQ volumes
-```
-
-If the stack does not come up, see [Troubleshooting](reference.md#troubleshooting).
+If you want to use real LLM capabilities for embeddings genration - you would need install [Ollama](https://ollama.com/download) or have [OpenAI](https://openai.com/) key.
+But you can play around with mock provider. Of course result will complete random, but you will be able to undersand project basics and if it's interesting - return back to using real LLMs.
 
 ## Quick start
 
-One complete flow: provider, dataset, preparation, pipeline, search. It uses the **mock**
-embedding provider, so no model server is required. Mock vectors are random — the goal is
-to validate the flow, not to judge relevance. Use keyword (BM25) search for meaningful
-results with a mock provider.
+Let's create our first workflow.
 
-Steps use the UI; every action has a REST equivalent in the [API reference](reference.md#http-api).
+### 1. Create a provider.
 
-### 1. Create a provider
+Provider is an abstraction around LLM, which is needed for fast reusing it across pipelines and searches. As said before you can use local LLM, launched on your computer, remote - currently only `openAi` or mock provider.
 
-**LLM Providers → Create new**:
+In navigation go to providers and create embedding provider and cross encoder if you have any.
 
-- Provider type: **Mock**
-- Model type: **Embedding**
-- Name: `mock-embed`
-- `mock_dim`: keep the default (`4096`)
+<img src="docs/assets/screenshots/create_provider.png" alt="create cross encoder">
+
+You can find more details about providers in the [providers concept](concepts/providers.md) page.
 
 ### 2. Create a dataset
 
-**Datasets → Create new**, choose **Web**, and enter one reachable seed URL. A dataset owns
-where content comes from and how it becomes canonical parsed documents — never chunking or
-embedding. See [Datasets and sources](ingestion.md#datasets-and-sources).
+Dataset is a collection of documents which should be processed for the next retreival. By default Embeddorium supports Web sources and local files which were preloaded to the `./sources` folder. For our example let's index wikipedia pages about RAG.
 
-For a bounded first run, open the dataset's preparation config and turn **follow child
-links** off.
+<img src="docs/assets/screenshots/create_dataset.png" alt="create wiki data set">
 
-### 3. Prepare the dataset
+You can find more details about providers in the [providers concept](concepts/datasets.md) page.
 
-Click **Prepare dataset**. Preparation fetches, filters, and parses every source into
-canonical documents. It creates **no** chunks, embeddings, or Qdrant collection.
+After creating it, you need to prepare it. On that phase web page will be crawled, parsed and child links will be processed in a similar way. Switch to `prepare` tab, fill out the form and press prepare.
 
-Watch the status badge move `not_prepared → preparing → prepared`. Per-source progress is
-on the same page (`GET /datasets/{id}/targets`). A dataset that finishes with some permanent
-failures becomes `prepared_with_errors` and is still indexable.
+<img src="docs/assets/screenshots/prepare_dataset.png" alt="prepare dataset">
 
 ### 4. Create and launch a pipeline
 
@@ -176,6 +113,15 @@ npm run dev
 ```
 
 `VITE_SERVER_URL` overrides the API base URL; it defaults to `http://localhost:8000`.
+
+### Stop or remove
+
+```sh
+docker compose down       # stop
+docker compose down -v    # also delete PostgreSQL, Qdrant, and RabbitMQ volumes
+```
+
+If the stack does not come up, see [Troubleshooting](reference.md#troubleshooting).
 
 ## Repository structure
 

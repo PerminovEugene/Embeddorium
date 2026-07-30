@@ -1,7 +1,8 @@
 import React from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { useFormContext } from "./FormContext";
+import { runIsSaved, useFormContext } from "./FormContext";
 import { useSearchQueries } from "../hooks/useSearchQueries";
+import { useSearchQueryLibrary } from "./SearchQueryLibrary";
 import {
   describeToken,
   malformedPlaceholders,
@@ -9,7 +10,7 @@ import {
   substituteVariables,
   templateArity,
 } from "../utils/helpers";
-import { Button, Checkbox, Field, IconButton, Select, Textarea, TextInput } from "./ui";
+import { Button, Field, IconButton, Select, Textarea, TextInput } from "./ui";
 import type { VariableGroup } from "./types";
 
 interface InputsSectionProps {
@@ -42,7 +43,7 @@ const TemplatePreview: React.FC<{ text: string; groups: VariableGroup[] }> = ({
   // placeholder but is not one is a defect in the query itself, and staying
   // silent about it is what makes it so hard to spot.
   const malformedWarning = malformed.length > 0 && (
-    <p className="text-[11px] text-danger">
+    <p className="text-xs text-danger">
       Not a placeholder:{" "}
       {malformed.map((token, i) => (
         <span key={i}>
@@ -63,7 +64,7 @@ const TemplatePreview: React.FC<{ text: string; groups: VariableGroup[] }> = ({
     return (
       <div className="flex flex-col gap-1">
         {malformedWarning}
-        <p className="text-[11px] text-warn">
+        <p className="text-xs text-warn">
           No placeholders — this runs {groups.length} identical time
           {groups.length === 1 ? "" : "s"}. Add {`{{0}}`} to vary it per group.
         </p>
@@ -74,7 +75,7 @@ const TemplatePreview: React.FC<{ text: string; groups: VariableGroup[] }> = ({
   return (
     <div className="flex flex-col gap-1">
       {malformedWarning}
-      <span className="text-[11px] text-ink-muted">
+      <span className="text-xs text-ink-muted">
         Runs as {groups.length} search{groups.length === 1 ? "" : "es"}
       </span>
       <ul className="flex flex-col gap-0.5">
@@ -83,7 +84,7 @@ const TemplatePreview: React.FC<{ text: string; groups: VariableGroup[] }> = ({
           return (
             <li
               key={group.id}
-              className="flex items-baseline gap-1.5 text-[11px]"
+              className="flex items-baseline gap-1.5 text-xs"
             >
               <span className="w-12 shrink-0 text-right text-ink-muted">
                 Group {index + 1}
@@ -116,13 +117,20 @@ const InputsSection: React.FC<InputsSectionProps> = ({
     removeInput,
     updateInput,
     selectSavedQuery,
-    setInputSaveQuery,
     setInputQueryLabel,
   } = useFormContext();
   const rows = state[`${type}Inputs`];
   const groups = state[`${type}VariableGroups`];
-  // Only fetch the saved-query library when a picker will actually be shown.
-  const { queries } = useSearchQueries(savedQueries);
+  // Saving a new query is not its own decision any more: it rides along with
+  // saving the run, so the label field only appears when the run is kept.
+  const willSave = runIsSaved(state);
+  // Prefer the page-level library: it is refreshed when the reader returns to
+  // the Search tab, so a query saved in the Queries tab shows up here. The own
+  // fetch is the fallback for rendering outside the Search page, and only runs
+  // when a picker will actually be shown.
+  const library = useSearchQueryLibrary();
+  const own = useSearchQueries(savedQueries && !library);
+  const queries = library?.queries ?? own.queries;
 
   // One consistent noun per side: "Query" for what you search with,
   // "Candidate" for what it is compared against.
@@ -144,7 +152,7 @@ const InputsSection: React.FC<InputsSectionProps> = ({
           >
             <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-ink-dim">
+                <span className="text-xs font-semibold text-ink-dim">
                   {noun} {index + 1}
                 </span>
                 {/* Which positions this template consumes, so the link to the
@@ -154,12 +162,12 @@ const InputsSection: React.FC<InputsSectionProps> = ({
                     {{1}}" reads as one off-by-one rather than a 1-based row
                     label next to 0-based positions. */}
                 {indices.length > 0 && (
-                  <span className="text-[11px] text-ink-muted">uses</span>
+                  <span className="text-xs text-ink-muted">uses</span>
                 )}
                 {indices.map((i) => (
                   <code
                     key={i}
-                    className="text-[11px] text-accent"
+                    className="text-xs text-accent"
                     title={`Filled by value ${i} of each group`}
                   >
                     {`{{${i}}}`}
@@ -218,29 +226,30 @@ const InputsSection: React.FC<InputsSectionProps> = ({
 
               <TemplatePreview text={row.text} groups={groups} />
 
-              {/* New (unbound) query: offer to save it as a reusable Search Query. */}
-              {savedQueries && !row.queryId && row.text.trim() !== "" && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Checkbox
-                    label="Save as a reusable query"
-                    checked={row.saveQuery ?? false}
-                    onChange={(e) =>
-                      setInputSaveQuery(type, row.id, e.target.checked)
-                    }
-                  />
-                  {row.saveQuery && (
+              {/* A new (unbound) query joins the library along with the run
+                  that used it, so there is nothing to opt into here — only an
+                  optional label to find it under later. Hidden when the run is
+                  not being saved, since then nothing is written at all. */}
+              {savedQueries &&
+                willSave &&
+                !row.queryId &&
+                row.text.trim() !== "" && (
+                  <Field
+                    label="Label"
+                    htmlFor={`query-label-${row.id}`}
+                    description="Optional. Saved to your query library with this run; unlabelled, it is listed by its text."
+                  >
                     <TextInput
+                      id={`query-label-${row.id}`}
                       className="max-w-xs"
-                      placeholder="Optional label"
-                      aria-label="Label for the saved query"
+                      placeholder="e.g. “pricing questions”"
                       value={row.queryLabel ?? ""}
                       onChange={(e) =>
                         setInputQueryLabel(type, row.id, e.target.value)
                       }
                     />
-                  )}
-                </div>
-              )}
+                  </Field>
+                )}
             </div>
           </div>
         );

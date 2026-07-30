@@ -12,13 +12,21 @@ The snapshot shape (mirrored to the wire and to the ``searches.stages`` column):
       "mode": "hybrid",
       "retrieval": {"vector": [...hits], "keyword": [...hits]},
       "fusion":    {"strategy": "rrf", "results": [...hits]},   # hybrid only
-      "reranking": {"enabled": true, "results": [...hits]},     # if enabled
+      "reranking": {"enabled": true, "degraded": false,
+                    "results": [...hits]},                      # if enabled
       "final":     [...hits],
       "meta":      {"latencyMs": {...}, "counts": {...}},
     }
 
 Inactive stages are omitted (no ``fusion`` for non-hybrid, no ``reranking`` when
 disabled) so the snapshot reflects the *effective* pipeline.
+
+``reranking.degraded`` records whether the cross-encoder actually scored the
+pool. Reranking falls back to its input ordering when the model is unreachable
+(see ``service/reranker.py``), which produces a snapshot identical to the stage
+before it — so without this flag a broken reranker is indistinguishable from one
+that simply agreed with fusion, and the Search Lab would plot a stage that never
+ran. When degraded, ``reranking.error`` carries the reason.
 """
 
 from __future__ import annotations
@@ -108,12 +116,16 @@ async def run_query_pipeline(
     result_limit = cfg.output.result_limit
     if reranker_selection is not None:
         started = time.perf_counter()
-        reranked = await rerank_results(
-            reranker_selection, query, pool, result_limit
-        )
+        outcome = await rerank_results(reranker_selection, query, pool, result_limit)
         latency["reranking"] = _ms_since(started)
-        stages["reranking"] = {"enabled": True, "results": reranked}
-        final = reranked
+        stages["reranking"] = {
+            "enabled": True,
+            "degraded": outcome.degraded,
+            "results": outcome.results,
+        }
+        if outcome.error:
+            stages["reranking"]["error"] = outcome.error
+        final = outcome.results
     else:
         # No reranker: the active pool ranking is truncated directly.
         final = pool[:result_limit]

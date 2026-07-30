@@ -51,26 +51,26 @@ export const MetricCard: React.FC<MetricCardProps> = ({
       className="min-w-0 rounded-sm border border-line bg-surface-panel px-2.5 py-2"
       title={hint}
     >
-      <p className="truncate font-mono text-[10px] tracking-wide text-ink-muted">
+      <p className="truncate font-mono text-2xs tracking-wide text-ink-muted">
         {label}
       </p>
       <p className="mt-1 flex items-baseline gap-1">
         <span
           className={cx(
-            "font-mono text-[16px] leading-none tabular-nums",
+            "font-mono text-xl leading-none tabular-nums",
             missing ? "text-ink-muted" : TONE_TEXT[tone]
           )}
         >
           {missing ? "—" : value}
         </span>
         {!missing && unit && (
-          <span className="font-mono text-[10px] text-ink-muted">{unit}</span>
+          <span className="font-mono text-2xs text-ink-muted">{unit}</span>
         )}
       </p>
       {delta != null && delta !== 0 && (
         <p
           className={cx(
-            "mt-1 font-mono text-[10px] tabular-nums",
+            "mt-1 font-mono text-2xs tabular-nums",
             improved ? "text-ok" : "text-danger"
           )}
         >

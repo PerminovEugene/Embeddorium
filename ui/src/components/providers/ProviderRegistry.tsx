@@ -199,14 +199,14 @@ export const ProviderRegistry: React.FC<ProviderRegistryProps> = ({
                         {config?.label ?? provider.providerType}
                       </Badge>
                       {config && (
-                        <span className="font-mono text-[10px] text-ink-muted">
+                        <span className="font-mono text-2xs text-ink-muted">
                           {config.type}
                         </span>
                       )}
                     </div>
                     {model && (
                       <p
-                        className="truncate font-mono text-[10px] text-ink-muted"
+                        className="truncate font-mono text-2xs text-ink-muted"
                         title={String(model)}
                       >
                         {String(model)}
@@ -242,7 +242,7 @@ const FilterChip: React.FC<{
     onClick={onClick}
     aria-pressed={active}
     className={cx(
-      "cursor-pointer rounded-xs border px-1.5 py-px text-[10px] transition-colors duration-150",
+      "cursor-pointer rounded-xs border px-1.5 py-px text-2xs transition-colors duration-150",
       active
         ? "border-accent/40 bg-accent/10 text-accent"
         : "border-line text-ink-muted hover:border-line-strong hover:text-ink-dim"

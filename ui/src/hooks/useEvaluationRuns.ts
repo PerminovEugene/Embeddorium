@@ -13,11 +13,11 @@ import {
   startRun,
 } from "../api/evaluation";
 import { PageQuery } from "../api/pagination";
+import { PipelineConfig, toWireConfig } from "../components/search-config/pipeline";
 import { usePagedResource } from "./usePagedResource";
 
-export interface RunFormValues {
-  searchMethod: string;
-  topK: number;
+/** The scoring policy — how a retrieved chunk is judged against ground truth. */
+export interface MatchPolicyValues {
   minCoverage: number;
 }
 
@@ -71,25 +71,36 @@ export function useEvaluationRuns(setId: string) {
     };
   }, [load]);
 
+  /**
+   * Launch a run.
+   *
+   * The pipeline config goes over the wire in the same staged shape the
+   * interactive `/search` endpoint takes, because the runner executes each
+   * query through that exact code path. Sending a reduced config here would
+   * mean the benchmark scored a retrieval setup the user cannot actually ship.
+   */
   const launch = useCallback(
-    async (pipelineIds: string[], values: RunFormValues) => {
+    async (
+      pipelineIds: string[],
+      pipeline: PipelineConfig,
+      policy: MatchPolicyValues,
+    ) => {
       setBusy(true);
       setError(null);
       try {
         const run = await startRun(setId, {
           pipelineIds,
-          searchConfig: {
-            topK: values.topK,
-            searchMethod: values.searchMethod,
-          },
-          minCoverage: values.minCoverage,
+          searchConfig: toWireConfig(pipeline),
+          minCoverage: policy.minCoverage,
         });
         setOpenRun(run);
         await load();
+        return run;
       } catch (err: unknown) {
         setError(
           err instanceof Error ? err.message : "The evaluation run failed",
         );
+        return null;
       } finally {
         setBusy(false);
       }
@@ -108,6 +119,8 @@ export function useEvaluationRuns(setId: string) {
       setBusy(false);
     }
   }, []);
+
+  const closeRun = useCallback(() => setOpenRun(null), []);
 
   const remove = useCallback(
     async (runId: string) => {
@@ -147,6 +160,7 @@ export function useEvaluationRuns(setId: string) {
     error: error ?? runsPage.error,
     launch,
     open,
+    closeRun,
     remove,
   };
 }

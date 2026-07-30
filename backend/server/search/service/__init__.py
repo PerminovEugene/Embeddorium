@@ -59,12 +59,18 @@ from backend.server.search.service.params import (
 )
 from backend.server.search.service.reranker import (
     RerankerSelection,
+    RerankOutcome,
     rerank_results,
     resolve_reranker_selection,
 )
 from backend.server.search.service.rrf import RRF_K, reciprocal_rank_fusion
 from backend.server.search.service.semantic import semantic_search
-from backend.shared.models import Search, SearchQuery
+from backend.shared.models import (
+    Search,
+    SearchQuery,
+    VariableGroup,
+    default_group_name,
+)
 from backend.shared.models.template import TemplateError, render_template
 from backend.shared.storage.sql.sql_store import SqlStore
 from backend.shared.storage.vector.vector_store import VectorStore
@@ -72,6 +78,7 @@ from backend.shared.storage.vector.vector_store import VectorStore
 __all__ = [
     "DEFAULT_TOP_K",
     "RRF_K",
+    "RerankOutcome",
     "SearchPipelineConfig",
     "fuse_candidates",
     "get_embeddings",
@@ -111,8 +118,37 @@ class _Execution:
     group_id: uuid.UUID | None
 
 
+def _save_group(store_sql: SqlStore, group) -> uuid.UUID | None:
+    """Add an ad-hoc group to the library; return the id to attribute it to.
+
+    Reuses an existing group with identical values instead of creating a
+    near-duplicate, exactly as ``_resolve_query`` does for query text: a user who
+    keeps re-running the same search should not end up with the same group ten
+    times over.
+
+    Best-effort, like every other piece of bookkeeping around a search: if the
+    group cannot be saved the search still runs, it is simply recorded without a
+    group reference.
+    """
+    values = list(group.values)
+    try:
+        existing = store_sql.variable_groups.find_by_values(values)
+        if existing is not None:
+            return existing.id
+        name = (getattr(group, "name", None) or "").strip() or default_group_name(
+            values
+        )
+        created = store_sql.variable_groups.create(
+            VariableGroup(name=name, values=values)
+        )
+        return created.id
+    except Exception:
+        logging.exception("Failed to save an ad-hoc variable group")
+        return None
+
+
 def _resolve_group_values(
-    store_sql: SqlStore, group
+    store_sql: SqlStore, group, *, save_groups: bool = False
 ) -> tuple[list[str], uuid.UUID | None]:
     """The values to substitute, and the group id to attribute them to.
 
@@ -122,9 +158,16 @@ def _resolve_group_values(
     back to the values the request carried (recording no id, because there is no
     longer a group to point at) rather than failing the user's search, matching
     how ``_resolve_query`` tolerates a deleted query.
+
+    An ad-hoc group flagged ``save_group`` is added to the library first — but
+    only when ``save_groups`` says this run is being kept, so an unsaved trial
+    run never writes to the library.
     """
     if group.id is None:
-        return list(group.values), None
+        values = list(group.values)
+        if save_groups and getattr(group, "save_group", False):
+            return values, _save_group(store_sql, group)
+        return values, None
 
     saved = store_sql.variable_groups.get(group.id)
     if saved is not None:
@@ -143,7 +186,9 @@ def _resolve_group_values(
     return list(group.values), None
 
 
-def _expand_queries(store_sql: SqlStore, source) -> list[_Execution]:
+def _expand_queries(
+    store_sql: SqlStore, source, *, save_groups: bool = False
+) -> list[_Execution]:
     """Expand N query templates × M variable groups into concrete executions.
 
     With no variable groups each input runs once, as written — the placeholder
@@ -152,6 +197,10 @@ def _expand_queries(store_sql: SqlStore, source) -> list[_Execution]:
     A template that asks for a position its group does not supply is a 400, not
     a query silently executed with a literal ``{{2}}`` still in it: that would
     search for the placeholder text and return confident, wrong results.
+
+    ``save_groups`` passes down whether this run is being persisted, which is
+    what licenses an ad-hoc group flagged ``saveGroup`` to be added to the
+    library.
     """
     groups = list(getattr(source, "variable_groups", []) or [])
     if not groups:
@@ -160,7 +209,10 @@ def _expand_queries(store_sql: SqlStore, source) -> list[_Execution]:
             for item in source.inputs
         ]
 
-    resolved = [_resolve_group_values(store_sql, group) for group in groups]
+    resolved = [
+        _resolve_group_values(store_sql, group, save_groups=save_groups)
+        for group in groups
+    ]
 
     executions: list[_Execution] = []
     for item in source.inputs:
@@ -213,9 +265,14 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
     pipeline_id = str(run.id)
     dataset_name = run.dataset.get("name", "")
 
+    # "Save run to Search Lab" — when off, the run is executed and returned but
+    # nothing is persisted: not the execution, not the queries it ran, not the
+    # ad-hoc variable groups that filled them. Defaults on (legacy behaviour).
+    save_results = request.configuration.get("saveResults", True)
+
     # Templates × variable groups, rendered server-side. From here on every
     # "query" is one concrete execution carrying its own final text.
-    queries = _expand_queries(store_sql, request.source)
+    queries = _expand_queries(store_sql, request.source, save_groups=save_results)
     if not queries:
         raise HTTPException(status_code=400, detail="No queries to run")
 
@@ -271,10 +328,6 @@ async def search_db(store_sql: SqlStore, qdrant: QdrantClient, request) -> dict:
             len(queries),
             cfg.output.result_limit,
         )
-
-    # "Save run to Search Lab" — when off, the run is executed and returned but
-    # not persisted to history/comparison. Defaults on (legacy behaviour).
-    save_results = request.configuration.get("saveResults", True)
 
     results: list[dict] = []
     stages_by_source: dict[str, dict] = {}

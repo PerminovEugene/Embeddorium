@@ -39,7 +39,7 @@ const MultiCheckboxSelect: React.FC<MultiCheckboxSelectProps> = ({
     );
 
   return (
-    <ul className="flex flex-col gap-1 max-h-52 overflow-y-auto">
+    <ul className="flex flex-col gap-1 max-h-[var(--scroll-sm)] overflow-y-auto">
       {options.map((opt) => {
         // An option is locked either by the component-level `disabled` or by
         // its own `disabled` flag.

@@ -15,14 +15,14 @@ import {
   Select,
   SkeletonRows,
 } from "../ui";
-import RankFlow from "./RankFlow";
+import ScoreTracePanel from "./ScoreTracePanel";
 import ScoreTraceTable from "./ScoreTraceTable";
-import StagePipelineStrip from "./StagePipelineStrip";
 import VectorSpacePanel from "./VectorSpacePanel";
 import {
+  TraceStage,
   activeStages,
   buildTraces,
-  hasStageSnapshot,
+  rerankError,
   stageSummaries,
 } from "./trace";
 
@@ -41,9 +41,9 @@ interface InspectTabProps {
  * This is the counterpart to Compare, which puts several searches side by side
  * at one stage. Here it is the opposite pivot: a single execution seen through
  * every stage it passed, plus the geometry its retrieval actually happened in.
- * Both panels share a highlight, so hovering a row in the trace lights up the
- * same chunk in the plot and vice versa — that link is what turns two views
- * into one explanation.
+ * The two charts share the top section equally: rank movement on the left and
+ * vector space on the right. The candidate chunks form a separate full-width
+ * section below. All three views share a highlight.
  */
 const InspectTab: React.FC<InspectTabProps> = ({
   summaries,
@@ -72,6 +72,14 @@ const InspectTab: React.FC<InspectTabProps> = ({
     () => (detail ? stageSummaries(detail) : []),
     [detail],
   );
+  // A reranker that fell back left a stage whose ranking is a copy of the one
+  // before it. Every view below has to say so, or the flat lines read as "the
+  // cross-encoder agreed" instead of "the cross-encoder never answered".
+  const rerankFailure = detail ? rerankError(detail) : null;
+  const degradedStages = useMemo<TraceStage[]>(
+    () => (rerankFailure ? ["rerank"] : []),
+    [rerankFailure],
+  );
 
   const returned = traces.filter((t) => t.finalRank !== null).length;
   const dropped = traces.length - returned;
@@ -97,17 +105,15 @@ const InspectTab: React.FC<InspectTabProps> = ({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
       {error && <ErrorBanner message={error} />}
       {detailError && <ErrorBanner message={detailError} />}
 
-      <Panel>
-        <PanelHeader
-          title="Search execution"
-          description="Pick one saved search to trace end to end."
-        />
+      {/* The picker is one row and stays one row: it is how the reader gets to
+          the two panes, not something to be read alongside them. */}
+      <Panel className="shrink-0">
         <PanelBody>
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Field label="Search" className="w-full max-w-xl">
               <Select
                 value={searchId ?? ""}
@@ -120,7 +126,7 @@ const InspectTab: React.FC<InspectTabProps> = ({
               />
             </Field>
             {detail && (
-              <div className="flex flex-wrap items-center gap-1.5 pb-1">
+              <div className="flex flex-wrap items-center gap-1.5 pt-4">
                 <Badge tone="accent">{detail.searchMethod || "search"}</Badge>
                 <Badge>{detail.datasetName || "unknown dataset"}</Badge>
                 <Badge mono>{returned} returned</Badge>
@@ -145,31 +151,42 @@ const InspectTab: React.FC<InspectTabProps> = ({
         </Panel>
       ) : !detail ? null : (
         <>
-          <Panel>
-            <PanelHeader
-              title="Score trace"
-              description={
-                hasStageSnapshot(detail)
-                  ? "Every candidate, and what each stage scored and ranked it. Scores are not comparable between stages — each column is its own scale."
-                  : "This search was saved before per-stage snapshots existed, so only its final results are recorded."
-              }
-            />
-            <PanelBody>
-              <StagePipelineStrip summaries={summariesForStrip} />
-            </PanelBody>
-
-            {hasStageSnapshot(detail) && (
-              <div className="border-t border-line px-3 py-2">
-                <RankFlow
+          {/* One chart section, split by a vertical rule into equal halves.
+              On narrow screens the same halves stack instead of becoming
+              unreadably thin. */}
+          <Panel className="shrink-0">
+            <div className="grid min-w-0 grid-cols-1 divide-y divide-line lg:h-[38rem] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
+              <div className="h-[34rem] min-w-0 lg:h-full">
+                <ScoreTracePanel
+                  detail={detail}
                   traces={traces}
                   stages={stages}
+                  stageSummaries={summariesForStrip}
+                  degradedStages={degradedStages}
+                  rerankFailure={rerankFailure}
                   highlighted={highlighted}
                   onHighlight={setHighlighted}
+                  embedded
                 />
               </div>
-            )}
 
-            <div className="border-t border-line">
+              <div className="h-[34rem] min-w-0 lg:h-full">
+                <VectorSpacePanel
+                  detail={detail}
+                  highlighted={highlighted}
+                  onHighlight={setHighlighted}
+                  embedded
+                />
+              </div>
+            </div>
+          </Panel>
+
+          <Panel className="flex h-[30rem] shrink-0 flex-col">
+            <PanelHeader
+              title="Chunks"
+              description="Every candidate with its score, rank and movement at each recorded stage."
+            />
+            <div className="min-h-0 flex-1">
               {traces.length === 0 ? (
                 <EmptyState
                   title="This search returned nothing"
@@ -181,16 +198,11 @@ const InspectTab: React.FC<InspectTabProps> = ({
                   stages={stages}
                   highlighted={highlighted}
                   onHighlight={setHighlighted}
+                  degradedStages={degradedStages}
                 />
               )}
             </div>
           </Panel>
-
-          <VectorSpacePanel
-            detail={detail}
-            highlighted={highlighted}
-            onHighlight={setHighlighted}
-          />
         </>
       )}
     </div>

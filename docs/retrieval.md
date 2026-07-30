@@ -307,38 +307,105 @@ did not include. Increasing candidate limits can improve reranker recall but can
 latency.
 
 The backend expects an HTTP service with a Jina/Cohere-style rerank contract: the request
-carries `model`, `query`, and `documents`; each result carries `index` and either
-`relevance_score` or `score`.
+carries `model`, `query`, `documents`, and `top_n`; each result carries `index` and either
+`relevance_score` or `score`. Every candidate must come back scored — a response covering only
+some of them is rejected rather than silently zero-filled.
+
+### Ollama cannot rerank
+
+**Ollama serves no rerank route on any path** — `/api/rerank`, `/v1/rerank` and `/rerank` all
+answer `404`, verified against Ollama 0.32. This holds even when the reranker *model* is an
+Ollama-published tag such as `qllama/bge-reranker-v2-m3`: Ollama can pull and store the GGUF,
+but exposes only `/api/generate`, `/api/chat` and `/api/embed`, none of which produce a
+cross-encoder relevance score. `/api/embed` on a reranker is not a substitute — a cross-encoder
+has no meaningful single-sequence embedding, so the vectors it returns are noise.
+
+Because of this, `cross-encoder` is served by its own `rerank_server` provider type rather than
+by `ollama`. A reranker can no longer inherit Ollama's `:11434` defaults, which is what used to
+make every search 404 and fall back to the un-reranked ordering.
+
+### Running a reranker locally
+
+Use **llama.cpp**. It is a single binary, needs no Python or torch, runs on CPU or Apple
+Silicon, and serves the exact Jina/Cohere contract this backend speaks. Best of all it reads
+the same GGUF Ollama already pulled, so there is nothing new to download.
+
+```sh
+brew install llama.cpp            # or: https://github.com/ggml-org/llama.cpp/releases
+ollama pull qllama/bge-reranker-v2-m3
+```
+
+Resolve the GGUF blob out of Ollama's store and start the server:
+
+```sh
+BLOB=$(python3 -c "
+import json, pathlib
+m = pathlib.Path.home() / '.ollama/models/manifests/registry.ollama.ai/qllama/bge-reranker-v2-m3/latest'
+d = json.loads(m.read_text())
+print(next(l['digest'].replace(':', '-') for l in d['layers']
+           if l['mediaType'].endswith('.image.model')))
+")
+llama-server -m ~/.ollama/models/blobs/$BLOB \
+  --reranking --host 0.0.0.0 --port 8012 -c 2048
+```
+
+`--reranking` puts the model in rank-pooling mode; without it the server loads but has no
+rerank route. `--host 0.0.0.0` matters under Compose — bound to the default `127.0.0.1` the
+server is unreachable from the containers. Port `8012` avoids `8080`, which this stack gives
+to the MCP server.
+
+Verify the contract directly:
+
+```sh
+curl -sS -X POST http://localhost:8012/v1/rerank \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"bge-reranker-v2-m3","query":"capital of France",
+       "documents":["Paris is the capital of France.","Bananas are a fruit."],"top_n":2}'
+```
+
+A working server answers `{"results":[{"index":0,"relevance_score":7.78}, …]}`. Scores are raw
+logits, not probabilities: they are unbounded and often negative, and only their *order* is
+meaningful. A negative top score is normal and is not a failure signal.
+
+Other servers speaking the same contract, if you outgrow llama.cpp:
+
+| Server | Rerank path | Notes |
+| --- | --- | --- |
+| llama.cpp | `v1/rerank` | GGUF, CPU/Metal, no Python; the local default |
+| Infinity | `rerank` | Python, batching; set `rerank_path` to `rerank` |
+| TEI | `rerank` | Rust, GPU-oriented |
+| vLLM | `v1/rerank` | GPU; highest throughput |
+| Jina / Cohere | `v1/rerank` | Hosted; set `api_key` on the provider |
 
 ### 1. Create a cross-encoder provider
-
-The built-in `cross-encoder` capability is registered under the `ollama` provider type,
-although the URL may point at vLLM, Infinity, TEI, or any compatible rerank server.
-
-The provider type is a naming artifact, not an endorsement: **a plain Ollama server cannot
-serve this capability**, because Ollama exposes no rerank route. Pointing the provider at one
-answers `404 Not Found`, which — per the degradation rule below — leaves the search successful
-but not reranked. Point it at a server that implements the rerank contract, even when the
-reranker model itself is an Ollama-published tag.
 
 ```sh
 curl -sS -X POST http://localhost:8000/providers \
   -H 'Content-Type: application/json' \
   -d '{
     "name": "local-reranker",
-    "providerType": "ollama",
+    "providerType": "rerank_server",
     "modelType": "cross-encoder",
     "config": {
       "url": "http://host.docker.internal",
-      "port": 8001,
-      "model_name": "<served-model-name>",
+      "port": 8012,
+      "model_name": "BAAI/bge-reranker-v2-m3",
       "rerank_path": "v1/rerank"
     }
   }'
 ```
 
-Defaults are `model_name` `qllama/bge-reranker-v2-m3:latest` and `rerank_path` `v1/rerank`;
-use `rerank` instead when that is the route your server exposes.
+Use `http://host.docker.internal` (not `localhost`) when the server runs in Compose and the
+reranker on the host — each container has its own loopback. Form defaults come from
+`RERANKER_URL` / `RERANKER_PORT` / `RERANKER_PATH`; defaults are `model_name`
+`BAAI/bge-reranker-v2-m3` and `rerank_path` `v1/rerank`, so set `rerank` instead when that is
+the route your server exposes. `model_name` is passed through to the server, which llama.cpp
+ignores (it serves whatever `-m` loaded) but Infinity and vLLM validate.
+
+A misconfigured endpoint is not fatal: the stage falls back to the ordering it was given and
+marks itself degraded, which the Search Lab's Inspect tab shows as a `Rerank (no-op)` column
+with the reason. A 404 reports `No rerank route at <url>`, which means either the server does
+not speak the rerank contract or `rerank_path` is wrong for it.
 
 ### 2. Enable it
 

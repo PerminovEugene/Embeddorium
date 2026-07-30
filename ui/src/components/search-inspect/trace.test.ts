@@ -6,6 +6,8 @@ import {
   hasStageSnapshot,
   previousStage,
   rankDelta,
+  rerankDegraded,
+  rerankError,
   stageSummaries,
 } from "./trace";
 
@@ -176,5 +178,72 @@ describe("stageSummaries", () => {
     expect(summaries[0].latencyMs).toBe(12.5);
     expect(summaries[1].latencyMs).toBe(12.5);
     expect(summaries.find((s) => s.stage === "rerank")?.latencyMs).toBe(210);
+  });
+
+  it("marks a degraded rerank stage and leaves the others alone", () => {
+    const summaries = stageSummaries(degradedRerank);
+    const rerank = summaries.find((s) => s.stage === "rerank");
+    expect(rerank?.degraded).toBe(true);
+    expect(rerank?.error).toContain("404");
+    expect(summaries.filter((s) => s.degraded)).toHaveLength(1);
+  });
+});
+
+// A reranker that could not be reached: the stage ran, took time, and returned
+// the fusion ordering verbatim. The snapshot is indistinguishable from a
+// successful rerank apart from this flag — which is the whole point of it.
+const degradedRerank = detail({
+  stages: {
+    mode: "hybrid",
+    retrieval: { vector: [hit("a", 0.91), hit("b", 0.72)], keyword: [hit("b", -5.1)] },
+    fusion: { strategy: "rrf", results: [hit("b", 0.032), hit("a", 0.016)] },
+    reranking: {
+      enabled: true,
+      degraded: true,
+      error: "Cross-encoder request to http://ollama:11434/v1/rerank failed: 404",
+      results: [hit("b", 0.032), hit("a", 0.016)],
+    },
+    final: [hit("b", 0.032), hit("a", 0.016)],
+    meta: { latencyMs: { reranking: 3 }, counts: {} },
+  },
+  results: [hit("b", 0.032), hit("a", 0.016)],
+});
+
+describe("rerankDegraded / rerankError", () => {
+  it("reports a rerank that fell back to its input ordering", () => {
+    expect(rerankDegraded(degradedRerank)).toBe(true);
+    expect(rerankError(degradedRerank)).toContain("404");
+  });
+
+  it("reports a healthy rerank as healthy", () => {
+    expect(rerankDegraded(hybrid)).toBe(false);
+    expect(rerankError(hybrid)).toBeNull();
+  });
+
+  it("treats a row saved before the flag existed as healthy rather than guessing", () => {
+    // "Identical to fusion" is a legitimate cross-encoder verdict, so a missing
+    // flag cannot be inferred from the data after the fact.
+    const legacy = detail({
+      stages: {
+        mode: "hybrid",
+        reranking: { enabled: true, results: [hit("a", 0.5)] },
+        final: [hit("a", 0.5)],
+      },
+      results: [hit("a", 0.5)],
+    });
+    expect(rerankDegraded(legacy)).toBe(false);
+    expect(rerankError(legacy)).toBeNull();
+  });
+
+  it("falls back to a generic reason when the flag is set without a message", () => {
+    const noMessage = detail({
+      stages: {
+        mode: "hybrid",
+        reranking: { enabled: true, degraded: true, results: [hit("a", 0.5)] },
+        final: [hit("a", 0.5)],
+      },
+      results: [hit("a", 0.5)],
+    });
+    expect(rerankError(noMessage)).toMatch(/did not score/);
   });
 });

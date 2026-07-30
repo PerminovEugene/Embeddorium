@@ -1,7 +1,7 @@
 import React from "react";
-import { useFormContext } from "../FormContext";
+import { usePipelineForm } from "./PipelineFormContext";
 import { Field, NumberInput, Select } from "../ui";
-import StageSection from "./StageSection";
+import StageSection, { StageIndexProps } from "./StageSection";
 import {
   FUSION_STRATEGIES,
   FusionStrategyId,
@@ -14,12 +14,12 @@ const NORMALIZATIONS: { value: NormalizationId; label: string }[] = [
   { value: "zscore", label: "Z-score" },
 ];
 
-// Stage 2. Only shown for Hybrid retrieval. Chooses how the two rankings are
+// Only shown for Hybrid retrieval. Chooses how the two rankings are
 // combined (a pluggable strategy, not baked-in RRF) and how large the fused
 // pool passed downstream is. Strategy-specific parameters render dynamically.
-const FusionStage: React.FC = () => {
-  const { state, updatePipeline } = useFormContext();
-  const { fusion } = state.pipeline;
+const FusionStage: React.FC<StageIndexProps> = ({ index }) => {
+  const { pipeline, updatePipeline } = usePipelineForm();
+  const { fusion } = pipeline;
   const meta = FUSION_STRATEGIES.find((s) => s.id === fusion.strategy);
 
   const patchFusion = (patch: Partial<typeof fusion>) =>
@@ -27,7 +27,7 @@ const FusionStage: React.FC = () => {
 
   return (
     <StageSection
-      index={2}
+      index={index}
       title="Fusion"
       description="How the vector and keyword rankings are combined."
     >
@@ -131,7 +131,7 @@ const FusionStage: React.FC = () => {
         )}
 
         {fusion.strategy === "dbsf" && (
-          <p className="text-[11px] text-ink-muted">
+          <p className="text-xs text-ink-muted">
             Distribution-Based Score Fusion standardises each retriever's score
             distribution (z-score) and sums them. No parameters to configure — the
             normalisation is the method.
@@ -139,7 +139,7 @@ const FusionStage: React.FC = () => {
         )}
 
         {fusion.strategy === "union" && (
-          <p className="text-[11px] text-ink-muted">
+          <p className="text-xs text-ink-muted">
             Union Only merges and deduplicates candidates without a fusion ranking
             algorithm. The merged order is not a meaningful cross-retriever
             relevance order, so this mode is intended for pipelines where a
@@ -162,7 +162,7 @@ const WeightNotice: React.FC<{ vector: string; keyword: string }> = ({
     keywordWeight: keyword,
   });
   return (
-    <p className="text-[11px] text-ink-muted">
+    <p className="text-xs text-ink-muted">
       Weights are normalised to sum to 1 before use:{" "}
       <span className="font-mono text-ink">
         vector {norm.vector.toFixed(2)} · keyword {norm.keyword.toFixed(2)}

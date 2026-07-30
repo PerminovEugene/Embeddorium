@@ -34,6 +34,10 @@ def list_algorithms():
             available=reducer.availability() is None,
             unavailable_reason=reducer.availability(),
             min_points=reducer.min_points,
+            max_points=reducer.max_points,
+            axis_prefix=reducer.axis_prefix,
+            metric_axes=reducer.metric_axes,
+            auto_run=reducer.auto_run,
             params=[
                 AlgorithmParamOut(
                     name=param.name,

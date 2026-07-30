@@ -9,9 +9,11 @@ import {
   ConfirmDialog,
   ErrorBanner,
   ErrorState,
+  MasterDetail,
   Page,
   Panel,
   PanelHeader,
+  WorkspaceStack,
 } from "../components/ui";
 
 /**
@@ -52,7 +54,7 @@ const ProvidersPage = () => {
 
   const selectedProvider = useMemo(
     () => providers.find((p) => p.id === selectedId) ?? null,
-    [providers, selectedId]
+    [providers, selectedId],
   );
 
   // Drop a stale ?provider= id (deleted row, or a bad link) once loading is
@@ -90,7 +92,7 @@ const ProvidersPage = () => {
       }
       layout="workspace"
     >
-      <div className="flex h-full min-h-0 flex-col gap-3">
+      <WorkspaceStack>
         {actionError && (
           <ErrorBanner message={actionError} onDismiss={clearActionError} />
         )}
@@ -104,53 +106,58 @@ const ProvidersPage = () => {
             />
           </Panel>
         ) : (
-          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[18rem_1fr] xl:grid-cols-[20rem_1fr]">
-            <Panel className="flex min-h-0 flex-col max-lg:max-h-80">
-              <ProviderRegistry
-                providers={providers}
-                providerConfigs={providerConfigs}
-                selectedId={selectedId}
-                onSelect={(p) => select(p.id)}
-                onCreateNew={() => select(null)}
-                creating={selectedId === null}
-                loading={loading}
-                total={total}
-                query={query}
-                onQueryChange={setQuery}
-                modelType={modelType}
-                onModelTypeChange={setModelType}
-                runtime={runtime}
-                onRuntimeChange={setRuntime}
-                limit={limit}
-                onLimitChange={setLimit}
-                offset={offset}
-                onOffsetChange={setOffset}
-              />
-            </Panel>
-
-            <Panel className="flex min-h-0 flex-col">
-              <PanelHeader
-                title={selectedProvider ? selectedProvider.name : "New provider"}
-                description={
-                  selectedProvider
-                    ? "Edit this provider's connection and model configuration."
-                    : "Configure a new provider from the available adapters."
-                }
-              />
-              <ProviderDetail
-                // Remount on selection change so the form re-seeds cleanly.
-                key={selectedProvider?.id ?? "new"}
-                provider={selectedProvider}
-                providerConfigs={providerConfigs}
-                onSubmit={handleSubmit}
-                onDelete={() => setConfirmingDelete(true)}
-                onCancel={() => select(null)}
-                submitting={submitting}
-              />
-            </Panel>
-          </div>
+          <MasterDetail
+            master={
+              <Panel className="flex min-h-0 flex-col">
+                <ProviderRegistry
+                  providers={providers}
+                  providerConfigs={providerConfigs}
+                  selectedId={selectedId}
+                  onSelect={(p) => select(p.id)}
+                  onCreateNew={() => select(null)}
+                  creating={selectedId === null}
+                  loading={loading}
+                  total={total}
+                  query={query}
+                  onQueryChange={setQuery}
+                  modelType={modelType}
+                  onModelTypeChange={setModelType}
+                  runtime={runtime}
+                  onRuntimeChange={setRuntime}
+                  limit={limit}
+                  onLimitChange={setLimit}
+                  offset={offset}
+                  onOffsetChange={setOffset}
+                />
+              </Panel>
+            }
+            detail={
+              <Panel className="flex min-h-0 flex-col">
+                <PanelHeader
+                  title={
+                    selectedProvider ? selectedProvider.name : "New provider"
+                  }
+                  description={
+                    selectedProvider
+                      ? "Edit this provider's connection and model configuration."
+                      : "Configure a new provider from the available adapters."
+                  }
+                />
+                <ProviderDetail
+                  // Remount on selection change so the form re-seeds cleanly.
+                  key={selectedProvider?.id ?? "new"}
+                  provider={selectedProvider}
+                  providerConfigs={providerConfigs}
+                  onSubmit={handleSubmit}
+                  onDelete={() => setConfirmingDelete(true)}
+                  onCancel={() => select(null)}
+                  submitting={submitting}
+                />
+              </Panel>
+            }
+          />
         )}
-      </div>
+      </WorkspaceStack>
 
       <ConfirmDialog
         open={confirmingDelete}
@@ -158,11 +165,9 @@ const ProvidersPage = () => {
         message={
           <>
             Delete{" "}
-            <span className="font-mono text-ink">
-              {selectedProvider?.name}
-            </span>
-            ? Pipelines and searches referencing it will no longer resolve.
-            This cannot be undone.
+            <span className="font-mono text-ink">{selectedProvider?.name}</span>
+            ? Pipelines and searches referencing it will no longer resolve. This
+            cannot be undone.
           </>
         }
         confirmLabel="Delete provider"

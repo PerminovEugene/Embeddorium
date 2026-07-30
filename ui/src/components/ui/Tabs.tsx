@@ -78,7 +78,7 @@ export const Tabs: React.FC<TabsProps> = ({
             onKeyDown={(e) => onKeyDown(e, index)}
             className={cx(
               "-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-1.5",
-              "text-[12px] transition-colors duration-150",
+              "text-sm transition-colors duration-150",
               "cursor-pointer disabled:cursor-not-allowed disabled:text-ink-muted/50",
               active
                 ? "border-accent text-ink"
@@ -89,7 +89,7 @@ export const Tabs: React.FC<TabsProps> = ({
             {tab.count !== undefined && (
               <span
                 className={cx(
-                  "rounded-xs px-1 font-mono text-[10px] tabular-nums",
+                  "rounded-xs px-1 font-mono text-2xs tabular-nums",
                   active
                     ? "bg-accent/15 text-accent"
                     : "bg-surface-raised text-ink-muted"

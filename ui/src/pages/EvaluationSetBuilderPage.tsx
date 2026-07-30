@@ -1,37 +1,38 @@
-import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { RelevanceGrade } from "../api/evaluation";
+import { Play } from "lucide-react";
 import { useEvaluationBuilder } from "../hooks/useEvaluationBuilder";
-import Card from "../components/common/Card";
 import {
   Button,
   ErrorBanner,
   ErrorState,
   LoadingState,
   Page,
+  WarningBanner,
+  WorkspaceStack,
+  cx,
 } from "../components/ui";
 import CorpusStateBadge from "../components/evaluation/CorpusStateBadge";
-import CanonicalTextViewer from "../components/evaluation/CanonicalTextViewer";
 import QueryPane from "../components/evaluation/QueryPane";
-import DocumentPane from "../components/evaluation/DocumentPane";
-import CandidatePane from "../components/evaluation/CandidatePane";
-import JudgmentList from "../components/evaluation/JudgmentList";
+import PassageFinder from "../components/evaluation/PassageFinder";
+import AnnotationPane from "../components/evaluation/AnnotationPane";
 
-// The Evaluation Set Builder: a stacked annotation workspace.
-//
-//   search queries
-//   dataset documents
-//   canonical parsed document + text selection
-//
-// The user picks a query once, then browses the corpus marking passages. The
-// Dataset is fixed by the set, so it is never asked for again.
+/**
+ * The Evaluation Set Builder: a three-column annotation workspace.
+ *
+ *   queries  |  find passages  |  read & mark
+ *
+ * One column per question the annotator is answering — which information need,
+ * where to look for it, and what in the text actually answers it. They were
+ * previously five cards stacked down one scrolling page, which meant the query
+ * being annotated and the text being annotated could not be on screen at the
+ * same time; the work is a loop between those three things, so all three stay
+ * visible and each column scrolls on its own.
+ *
+ * The Dataset is fixed by the set, so it is never asked for again here.
+ */
 const EvaluationSetBuilderPage = () => {
   const { setId = "" } = useParams();
   const builder = useEvaluationBuilder(setId);
-
-  // Which pipelines to ask for candidate suggestions — a local UI concern, not
-  // part of the set (ground truth must not depend on the suggesting pipeline).
-  const [candidatePipelineIds, setCandidatePipelineIds] = useState<string[]>([]);
 
   const {
     evaluationSet,
@@ -56,19 +57,18 @@ const EvaluationSetBuilderPage = () => {
     notice,
   } = builder;
 
+  const backToRegistry = (
+    <Link
+      to="/evaluation"
+      className="text-xs text-ink-muted transition-colors duration-150 hover:text-accent"
+    >
+      ← Evaluation
+    </Link>
+  );
+
   if (!evaluationSet) {
     return (
-      <Page
-        title="Evaluation set"
-        breadcrumb={
-          <Link
-            to="/evaluation"
-            className="text-[11px] text-ink-muted transition-colors duration-150 hover:text-accent"
-          >
-            ← Evaluation
-          </Link>
-        }
-      >
+      <Page title="Evaluation set" breadcrumb={backToRegistry}>
         {error ? <ErrorState message={error} /> : <LoadingState />}
       </Page>
     );
@@ -78,157 +78,106 @@ const EvaluationSetBuilderPage = () => {
     <Page
       title={evaluationSet.name}
       description={`${evaluationSet.datasetName} · preparation generation ${evaluationSet.corpusGeneration} · ${documentTotal} parsed documents`}
-      breadcrumb={
-        <Link
-          to="/evaluation"
-          className="text-[11px] text-ink-muted transition-colors duration-150 hover:text-accent"
-        >
-          ← Evaluation
-        </Link>
-      }
+      breadcrumb={backToRegistry}
       badge={<CorpusStateBadge state={evaluationSet.corpusState} />}
       actions={
         <Link to={`/evaluation/${setId}/runs`}>
-          <Button variant="primary">Run evaluation</Button>
+          <Button variant="primary" icon={<Play size={12} />}>
+            Run evaluation
+          </Button>
         </Link>
       }
+      layout="workspace"
     >
-      {/* Stale ground truth must be impossible to miss and impossible to run. */}
-      {staleness && !staleness.isRunnable && (
-        <div className="mb-3 rounded-sm border border-warn/40 bg-warn/10 px-3 py-2">
-          <p className="text-[12px] font-semibold text-warn">
-            {staleness.staleJudgments.length} of {staleness.totalJudgments}{" "}
-            judgments no longer match the dataset text
+      <WorkspaceStack>
+        {/* Stale ground truth must be impossible to miss and impossible to
+            run: scoring against text nobody annotated produces confident,
+            wrong numbers, and nothing about the output would look suspicious. */}
+        {staleness && !staleness.isRunnable && (
+          <WarningBanner
+            title={`${staleness.staleJudgments.length} of ${staleness.totalJudgments} marked passages no longer match the dataset text`}
+            message="The dataset was prepared again and its canonical text changed, so these spans may now point at different content. Delete and re-mark the affected passages, then re-pin the corpus."
+            action={
+              <Button size="sm" loading={busy} onClick={() => void builder.repin()}>
+                I have reviewed these — re-pin
+              </Button>
+            }
+            details={staleness.staleJudgments
+              .slice(0, 5)
+              .map((stale) => stale.reason)}
+          />
+        )}
+
+        {error && <ErrorBanner message={error} />}
+        {notice && (
+          <p className="type-meta rounded-sm border border-ok/30 bg-ok/10 px-2.5 py-1.5 text-ok">
+            {notice}
           </p>
-          <p className="mt-1 text-[11px] text-warn/80">
-            The Dataset was prepared again and the canonical text changed, so
-            these passages may now point at different content. Evaluation runs
-            are blocked until they are reviewed. Delete and re-mark the affected
-            passages, then re-pin the corpus.
-          </p>
-          <ul className="mt-2 space-y-0.5 text-[11px] text-warn/70">
-            {staleness.staleJudgments.slice(0, 5).map((stale) => (
-              <li key={stale.judgmentId}>• {stale.reason}</li>
-            ))}
-          </ul>
-          <Button
-            size="sm"
-            onClick={() => void builder.repin()}
-            loading={busy}
-            className="mt-2 border-warn/40 text-warn hover:bg-warn/20"
-          >
-            I have reviewed these — re-pin to the current corpus
-          </Button>
-        </div>
-      )}
+        )}
 
-      {error && (
-        <div className="mb-3">
-          <ErrorBanner message={error} />
-        </div>
-      )}
-      {notice && (
-        <p className="mb-3 rounded-sm border border-ok/30 bg-ok/10 px-2.5 py-2 text-[11px] text-ok">
-          {notice}
-        </p>
-      )}
-
-      <div className="flex flex-col gap-3">
-        <QueryPane
-          cases={cases}
-          selectedCaseId={selectedCaseId}
-          onSelect={setSelectedCaseId}
-          onAdd={builder.addQuery}
-          onDelete={builder.removeCase}
-          onToggleNoAnswer={builder.toggleNoAnswer}
-          busy={busy}
-        />
-
-        <DocumentPane
-          documents={documents}
-          total={documentTotal}
-          filter={documentFilter}
-          onFilterChange={setDocumentFilter}
-          selectedDocumentId={selectedDocumentId}
-          onSelect={openDocument}
-          judgedDocumentIds={judgedDocumentIds}
-        />
-
-        <Card
-          title={
-            selectedCase
-              ? `Marking passages for: "${selectedCase.queryText}"`
-              : "Select a query to start annotating"
-          }
-        >
-          {!selectedCase ? (
-            <p className="text-sm text-ink-muted">
-              Add or select a search query in the section above first.
-            </p>
-          ) : !selectedDocumentId ? (
-            <p className="text-sm text-ink-muted">
-              Choose a parsed document to read and select text in.
-            </p>
-          ) : !documentWindow ? (
-            <p className="text-sm text-ink-muted">Loading document…</p>
-          ) : (
-            <>
-              {documentWindow.truncated && (
-                <p className="mb-3 rounded-lg border border-line/25 bg-surface-app/5 px-3 py-2 text-xs text-ink/70">
-                  Showing the first{" "}
-                  {documentWindow.content.length.toLocaleString()} of{" "}
-                  {documentWindow.length.toLocaleString()} characters. The
-                  offsets shown are absolute canonical positions.
-                </p>
-              )}
-              <p className="mb-3 text-xs text-ink-muted">
-                Select any text below, then choose a relevance grade. Offsets
-                are computed for you from the canonical parsed text.
-              </p>
-              <CanonicalTextViewer
-                content={documentWindow.content}
-                windowStart={documentWindow.start}
-                judgments={visibleJudgments}
-                onMarkPassage={builder.markPassage}
-                disabled={busy}
-              />
-            </>
+        {/* Three panes on a wide screen. Below `xl` the finder joins the
+            reader's column, and below `lg` everything stacks — at which point
+            the two list panes are capped so the reader keeps usable height. */}
+        <div
+          className={cx(
+            "grid min-h-0 flex-1 grid-cols-1 gap-3",
+            "lg:grid-cols-[17rem_minmax(0,1fr)]",
+            "xl:grid-cols-[18rem_19rem_minmax(0,1fr)]",
           )}
-        </Card>
+        >
+          <div className="grid min-h-0 max-lg:max-h-[var(--scroll-md)]">
+            <QueryPane
+              cases={cases}
+              selectedCaseId={selectedCaseId}
+              onSelect={setSelectedCaseId}
+              onAdd={builder.addQuery}
+              onDelete={builder.removeCase}
+              onToggleNoAnswer={builder.toggleNoAnswer}
+              busy={busy}
+            />
+          </div>
 
-        {selectedCase && (
-          <JudgmentList
-            judgments={selectedCase.judgments}
-            onChangeGrade={(judgment, grade: RelevanceGrade) =>
-              void builder.changeJudgment(judgment, { grade })
-            }
-            onChangeNote={(judgment, note) =>
-              void builder.changeJudgment(judgment, { note })
-            }
-            onRemove={(judgment) => void builder.removeJudgment(judgment)}
-            busy={busy}
-          />
-        )}
+          <div className="grid min-h-0 min-w-0 max-xl:max-h-[var(--scroll-md)] xl:max-h-none">
+            <PassageFinder
+              documents={documents}
+              documentTotal={documentTotal}
+              documentFilter={documentFilter}
+              onDocumentFilterChange={setDocumentFilter}
+              selectedDocumentId={selectedDocumentId}
+              onOpenDocument={openDocument}
+              judgedDocumentIds={judgedDocumentIds}
+              pipelines={pipelines}
+              candidates={candidates}
+              onSuggest={(ids) => void builder.suggestCandidates(ids)}
+              onAccept={builder.acceptCandidate}
+              judgments={selectedCase?.judgments ?? []}
+              hasSelectedCase={selectedCase !== null}
+              busy={busy}
+            />
+          </div>
 
-        {selectedCase && (
-          <CandidatePane
-            pipelines={pipelines}
-            selectedPipelineIds={candidatePipelineIds}
-            onTogglePipeline={(id) =>
-              setCandidatePipelineIds((prev) =>
-                prev.includes(id)
-                  ? prev.filter((p) => p !== id)
-                  : [...prev, id],
-              )
-            }
-            candidates={candidates}
-            onSuggest={() => void builder.suggestCandidates(candidatePipelineIds)}
-            onAccept={builder.acceptCandidate}
-            onOpenDocument={openDocument}
-            busy={busy}
-          />
-        )}
-      </div>
+          <div className="grid min-h-0 min-w-0">
+            <AnnotationPane
+              selectedCase={selectedCase}
+              selectedDocumentId={selectedDocumentId}
+              documentWindow={documentWindow}
+              visibleJudgments={visibleJudgments}
+              onMarkPassage={builder.markPassage}
+              onChangeGrade={(judgment, grade) =>
+                void builder.changeJudgment(judgment, { grade })
+              }
+              onChangeNote={(judgment, note) =>
+                void builder.changeJudgment(judgment, { note })
+              }
+              onRemoveJudgment={(judgment) =>
+                void builder.removeJudgment(judgment)
+              }
+              onOpenDocument={openDocument}
+              busy={busy}
+            />
+          </div>
+        </div>
+      </WorkspaceStack>
     </Page>
   );
 };

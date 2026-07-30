@@ -7,7 +7,7 @@ import {
   Sparkles,
   Workflow,
 } from "lucide-react";
-import { useFormContext } from "../FormContext";
+import { usePipelineForm } from "./PipelineFormContext";
 import { ExecutionPlanRow, executionPlan } from "./pipeline";
 
 const STAGE_META: Record<
@@ -41,22 +41,22 @@ const STAGE_META: Record<
 // the search will actually do — both as a labelled breakdown and as a one-line
 // compact form (e.g. "50 vector + 50 keyword → RRF 30 → top 5").
 const ExecutionPlan: React.FC = () => {
-  const { state } = useFormContext();
-  const plan = executionPlan(state.pipeline);
+  const { pipeline } = usePipelineForm();
+  const plan = executionPlan(pipeline);
 
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-surface-app">
       <div className="flex items-center gap-2 border-b border-line bg-surface-raised/25 px-3 py-2.5">
         <Workflow aria-hidden size={14} className="text-accent" />
-        <h3 className="text-[12px] font-semibold text-ink">Execution plan</h3>
+        <h3 className="type-panel-title text-ink">Execution plan</h3>
       </div>
 
       <div className="border-b border-line px-3 py-2.5">
-        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+        <span className="mb-1 block text-2xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
           Pipeline summary
         </span>
         <span
-          className="block font-mono text-[11px] leading-relaxed text-ink-dim"
+          className="block font-mono text-xs leading-relaxed text-ink-dim"
           title={plan.compact}
         >
           {plan.compact}
@@ -80,14 +80,14 @@ const ExecutionPlan: React.FC = () => {
             </span>
             <span className="min-w-0 flex-1 pt-0.5">
               <span className="flex min-w-0 items-baseline justify-between gap-2">
-                <span className="truncate text-[12px] font-medium text-ink">
+                <span className="truncate text-sm font-medium text-ink">
                   {row.label}
                 </span>
-                <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-dim">
+                <span className="shrink-0 font-mono text-2xs tabular-nums text-ink-dim">
                   {row.count} {row.unit}
                 </span>
               </span>
-              <span className="mt-0.5 block text-[10px] leading-relaxed text-ink-muted">
+              <span className="mt-0.5 block text-2xs leading-relaxed text-ink-muted">
                 {STAGE_META[row.kind].description}
               </span>
             </span>
@@ -95,8 +95,8 @@ const ExecutionPlan: React.FC = () => {
         ))}
       </ol>
 
-      {!state.pipeline.reranking.enabled && (
-        <p className="border-t border-line bg-surface-panel/40 px-3 py-2.5 text-[10px] leading-relaxed text-ink-muted">
+      {!pipeline.reranking.enabled && (
+        <p className="border-t border-line bg-surface-panel/40 px-3 py-2.5 text-2xs leading-relaxed text-ink-muted">
           Reranking is disabled. Final results are taken directly from the
           retrieval or fused ranking.
         </p>

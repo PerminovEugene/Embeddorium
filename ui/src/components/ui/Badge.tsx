@@ -49,7 +49,7 @@ export const Badge: React.FC<BadgeProps> = ({
     title={title}
     className={cx(
       "inline-flex max-w-full items-center gap-1 rounded-xs border px-1.5",
-      "py-px text-[10px] leading-[16px] whitespace-nowrap",
+      "py-px text-2xs leading-[16px] whitespace-nowrap",
       mono && "font-mono",
       TONES[tone],
       className

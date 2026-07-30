@@ -14,12 +14,11 @@ Two calls per scan, because Ollama splits the catalogue from the metadata:
 
 The per-model call is what makes a model's capability trustworthy, so it is
 worth the N extra round-trips; they are local metadata reads and run on a small
-thread pool. Ollama has no flag for "this is a reranker" — it calls
-``qllama/bge-reranker-v2-m3`` a plain ``completion`` model — so a model without
-the ``embedding`` capability is returned claiming nothing rather than guessed at
-from its name. That is why the provider declares ``detectable_model_types =
-("embedding",)``: the absence of a claim rules a model out as an embedder, but
-says nothing about it as a cross-encoder.
+thread pool. ``embedding`` is the only capability this provider serves — Ollama
+exposes no rerank route, so cross-encoders live under the ``rerank_server``
+provider instead — which is what makes the provider's ``detectable_model_types =
+("embedding",)`` a complete answer: a model that does not claim ``embedding`` is
+ruled out for everything Ollama can be configured to do.
 """
 
 from __future__ import annotations

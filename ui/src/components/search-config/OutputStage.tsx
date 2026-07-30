@@ -1,22 +1,22 @@
 import React from "react";
-import { useFormContext } from "../FormContext";
+import { usePipelineForm } from "./PipelineFormContext";
 import { Field, NumberInput } from "../ui";
-import StageSection from "./StageSection";
+import StageSection, { StageIndexProps } from "./StageSection";
 import { finalStageInputLimit, toPositiveInt } from "./pipeline";
 
-// Stage 4. The single control for how many results the *whole* search operation
+// The single control for how many results the *whole* search operation
 // returns — available whether or not reranking is on. When reranking is
 // disabled the retrieval/fusion ranking is truncated to this count directly;
 // when enabled, the reranker cuts its pool to it.
-const OutputStage: React.FC = () => {
-  const { state, updatePipeline } = useFormContext();
-  const { output, reranking } = state.pipeline;
-  const cap = finalStageInputLimit(state.pipeline);
+const OutputStage: React.FC<StageIndexProps> = ({ index }) => {
+  const { pipeline, updatePipeline } = usePipelineForm();
+  const { output, reranking } = pipeline;
+  const cap = finalStageInputLimit(pipeline);
   const resultCount = toPositiveInt(output.resultLimit) ?? 0;
 
   return (
     <StageSection
-      index={4}
+      index={index}
       title="Output"
       description="How many results the search returns."
     >

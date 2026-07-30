@@ -1,6 +1,6 @@
-import React, { useState } from "react";
-import { Check, Plus, Trash2, X } from "lucide-react";
-import { useFormContext } from "./FormContext";
+import React from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { runIsSaved, useFormContext } from "./FormContext";
 import { Badge, Button, IconButton, TextInput } from "./ui";
 
 interface VariableGroupProps {
@@ -10,9 +10,6 @@ interface VariableGroupProps {
   groupNumber: number;
   // Name of the library group this was loaded from and still matches, if any.
   savedName?: string | null;
-  // Persist this group's current values under the given name. Absent = the
-  // group cannot be saved (no library available).
-  onSave?: (name: string) => Promise<void> | void;
 }
 
 /**
@@ -28,7 +25,6 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
   type,
   groupNumber,
   savedName,
-  onSave,
 }) => {
   const {
     state,
@@ -36,30 +32,23 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
     removeVariable,
     updateVariable,
     removeVariableGroup,
+    setVariableGroupName,
   } = useFormContext();
   const group = state[`${type}VariableGroups`].find((g) => g.id === groupId);
-  // null = not saving; a string = the name being typed in the inline form.
-  const [name, setName] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const willSave = runIsSaved(state);
 
   if (!group) return null;
 
-  const handleSave = async () => {
-    if (name === null || !name.trim() || !onSave) return;
-    setSaving(true);
-    try {
-      await onSave(name.trim());
-      setName(null);
-    } finally {
-      setSaving(false);
-    }
-  };
+  // A group that is not already in the library joins it when the run is saved,
+  // so there is no "Save" action here — only the optional name it will be
+  // listed under. Without one it is named after its values server-side.
+  const nameable = willSave && !group.savedGroupId;
 
   return (
     <div className="rounded-sm border border-line bg-surface-raised">
       <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-ink-dim">
+          <span className="text-xs font-semibold text-ink-dim">
             Group {groupNumber}
           </span>
           {/* Only shown while the values still match the library group, so the
@@ -72,41 +61,18 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {onSave &&
-            (name !== null ? (
-              <>
-                <TextInput
-                  autoFocus
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleSave();
-                    if (e.key === "Escape") setName(null);
-                  }}
-                  placeholder="Group name"
-                  className="h-6 w-36"
-                  aria-label="Name for the saved group"
-                />
-                <IconButton
-                  label="Save group to library"
-                  variant="primary"
-                  size="sm"
-                  icon={<Check size={12} />}
-                  disabled={saving || !name.trim()}
-                  onClick={handleSave}
-                />
-                <IconButton
-                  label="Cancel saving"
-                  size="sm"
-                  icon={<X size={12} />}
-                  onClick={() => setName(null)}
-                />
-              </>
-            ) : (
-              <Button size="sm" onClick={() => setName("")}>
-                Save
-              </Button>
-            ))}
+          {nameable && (
+            <TextInput
+              value={group.name ?? ""}
+              onChange={(e) =>
+                setVariableGroupName(type, groupId, e.target.value)
+              }
+              placeholder="Optional name"
+              className="h-6 w-36"
+              aria-label={`Name for group ${groupNumber} in the library`}
+              title="Saved to your variable-group library with this run. Without a name it is listed by its values."
+            />
+          )}
           <IconButton
             label={`Remove group ${groupNumber}`}
             variant="danger"
@@ -121,7 +87,7 @@ const VariableGroup: React.FC<VariableGroupProps> = ({
         {group.variables.map((variable, index) => (
           <div key={variable.id} className="flex items-center gap-1.5">
             <code
-              className="w-12 shrink-0 text-center text-[11px] text-ink-muted"
+              className="w-12 shrink-0 text-center text-xs text-ink-muted"
               title={`Fills {{${index}}} in every query`}
             >
               {`{{${index}}}`}

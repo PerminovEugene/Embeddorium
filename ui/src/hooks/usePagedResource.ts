@@ -66,7 +66,13 @@ export interface PagedResource<T> {
   setLimit: (next: number) => void;
   offset: number;
   setOffset: (next: number) => void;
-  reload: () => void;
+  /**
+   * Re-runs the current query. `silent` keeps the rows on screen while the
+   * request is in flight, for refreshes the reader did not ask for (e.g.
+   * re-entering a tab) — replacing a populated table with a skeleton there
+   * reads as data loss rather than as an update.
+   */
+  reload: (options?: { silent?: boolean }) => void;
 }
 
 export function usePagedResource<T>({
@@ -122,7 +128,14 @@ export function usePagedResource<T>({
     setOffset(0);
   }, []);
 
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  // Consumed by the next fetch, then cleared: only the reload that set it is
+  // silent, never a page or filter change that happens to follow.
+  const silentRef = useRef(false);
+
+  const reload = useCallback((options?: { silent?: boolean }) => {
+    if (options?.silent) silentRef.current = true;
+    setNonce((n) => n + 1);
+  }, []);
 
   // Tracks the most recent request so a stale response can be discarded even if
   // its abort lost the race.
@@ -137,7 +150,9 @@ export function usePagedResource<T>({
     }
     const requestId = ++latest.current;
     const controller = new AbortController();
-    setLoading(true);
+    const silent = silentRef.current;
+    silentRef.current = false;
+    if (!silent) setLoading(true);
 
     fetchPage({ limit, offset, q: debouncedQuery, sort, dir }, controller.signal)
       .then((page) => {

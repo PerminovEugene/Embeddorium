@@ -318,7 +318,7 @@ def _cross_encoder_provider() -> Provider:
     return Provider(
         id=_RERANKER_ID,
         name="reranker",
-        provider_type="ollama",
+        provider_type="rerank_server",
         model_type="cross-encoder",
         config={},
     )
@@ -354,6 +354,11 @@ def test_hybrid_reranking_applies_and_records_marker(monkeypatch):
     assert config["reranking"]["enabled"] is True
     assert config["reranking"]["providerId"] == str(_RERANKER_ID)
     assert config["output"]["resultLimit"] == 1
+    # The stage snapshot records that the cross-encoder really ran, so the
+    # Search Lab can tell a rerank apart from a rerank that fell back.
+    reranking = result["stages"]["q1"]["reranking"]
+    assert reranking["degraded"] is False
+    assert "error" not in reranking
 
 
 def test_hybrid_reranking_degrades_on_client_failure(monkeypatch):
@@ -380,6 +385,44 @@ def test_hybrid_reranking_degrades_on_client_failure(monkeypatch):
     assert result["status"] == "success"
     [hit] = result["results"]
     assert hit["score"] == pytest.approx(2 / 61)  # original RRF score preserved
+
+
+def test_degraded_reranking_is_marked_in_the_stage_snapshot(monkeypatch):
+    """A fallback must be *visible*, not just harmless.
+
+    Degrading silently is the failure mode this flag exists for: the results are
+    identical to the stage before, so without the marker a permanently broken
+    reranker renders exactly like a working one.
+    """
+    store = _make_store()
+    store.providers.get.return_value = _cross_encoder_provider()
+    _patch_common(
+        monkeypatch,
+        dense_hits=[
+            {
+                "score": 0.9,
+                "chunk_id": str(_CHUNK_ID),
+                "document_id": str(_DOC_ID),
+                "chunk_index": 3,
+            }
+        ],
+    )
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("404 Not Found")
+
+    monkeypatch.setattr(_http_rerank_client, "HttpRerankClient", _boom)
+
+    result = asyncio.run(search_db(store, MagicMock(), _rerank_request()))
+
+    reranking = result["stages"]["q1"]["reranking"]
+    assert reranking["enabled"] is True
+    assert reranking["degraded"] is True
+    assert "404 Not Found" in reranking["error"]
+    # The marker is persisted too — Inspect reads the saved row, not the
+    # response, so a flag that only existed on the wire would help nobody.
+    saved = store.searches.create.call_args.args[0]
+    assert saved.stages["reranking"]["degraded"] is True
 
 
 def test_hybrid_reranking_requires_provider_id(monkeypatch):

@@ -248,7 +248,7 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
       {/* A pipeline indexes a prepared corpus; launching against an unprepared
           dataset is rejected server-side, so surface it while configuring. */}
       {!disabled && unpreparedNames.length > 0 && (
-        <p className="text-[11px] text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
+        <p className="text-xs text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
           Not prepared yet: {unpreparedNames.join(", ")}. Prepare
           {unpreparedNames.length > 1 ? " these datasets" : " this dataset"} on
           the Datasets page before launching — indexing reads the parsed
@@ -259,7 +259,7 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
       {/* Indexing actors. Source fetching and parsing are configured on the
           dataset itself, so they are not part of this chain. */}
       <div className="flex flex-col gap-3">
-        <h4 className="text-ink font-semibold text-sm uppercase tracking-wide">
+        <h4 className="type-section-label text-ink-dim">
           Indexing actors
         </h4>
         {resolvedChain.map((actor) => (

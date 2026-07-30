@@ -142,6 +142,46 @@ describe("usePagedResource", () => {
     await waitFor(() => expect(result.current.offset).toBe(50));
   });
 
+  it("keeps the rows on screen during a silent reload", async () => {
+    const resolvers: Array<(value: Page<Row>) => void> = [];
+    const fetchPage = vi.fn(
+      (query: PageQuery) =>
+        new Promise<Page<Row>>((resolve) => {
+          resolvers.push(resolve);
+          void query;
+        }),
+    );
+    const { result } = renderHook(() => usePagedResource<Row>({ fetchPage }));
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+    await act(async () => {
+      resolvers[0]({ items: [{ id: "old" }], total: 1, limit: 50, offset: 0 });
+    });
+
+    act(() => result.current.reload({ silent: true }));
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+
+    // Mid-flight: no skeleton, and the previous rows are still rendered.
+    expect(result.current.loading).toBe(false);
+    expect(result.current.items).toEqual([{ id: "old" }]);
+
+    await act(async () => {
+      resolvers[1]({ items: [{ id: "new" }], total: 1, limit: 50, offset: 0 });
+    });
+    expect(result.current.items).toEqual([{ id: "new" }]);
+  });
+
+  it("does not silence the request that follows a silent reload", async () => {
+    const { fetchPage } = recorder();
+    const { result } = renderHook(() => usePagedResource<Row>({ fetchPage }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.reload({ silent: true }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setOffset(50));
+    expect(result.current.loading).toBe(true);
+  });
+
   it("does not fetch while disabled", async () => {
     const { fetchPage } = recorder();
     const { result } = renderHook(() =>

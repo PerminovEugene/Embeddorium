@@ -43,18 +43,18 @@ def test_provider_input_rejects_unsupported_capability() -> None:
         provider_in_to_domain(payload)
 
 
-def test_provider_input_accepts_cross_encoder_under_ollama() -> None:
-    # cross-encoder is a model type offered under the ollama provider now.
+def test_provider_input_accepts_cross_encoder_under_rerank_server() -> None:
+    # cross-encoder is served by the rerank_server provider, not by ollama.
     payload = ProviderIn(
         name="reranker",
-        providerType="ollama",
+        providerType="rerank_server",
         modelType="cross-encoder",
         config={"model_name": "BAAI/bge-reranker-v2-m3"},
     )
 
     domain = provider_in_to_domain(payload)
 
-    assert domain.provider_type == "ollama"
+    assert domain.provider_type == "rerank_server"
     assert domain.model_type == "cross-encoder"
     assert domain.config["model_name"] == "BAAI/bge-reranker-v2-m3"
     assert domain.config["rerank_path"] == "v1/rerank"

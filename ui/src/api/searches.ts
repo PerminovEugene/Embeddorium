@@ -32,6 +32,11 @@ export interface SearchSummary {
   variableGroupName: string | null;
   topK: number | null;
   searchMethod: string;
+  // The full staged configuration this search ran with, in the shape /search
+  // accepts. Lets a client adopt a tuned search's settings verbatim — the
+  // Evaluation runs page starts a benchmark from one instead of asking the
+  // user to rebuild fusion, reranking and candidate limits by hand.
+  searchConfig: Record<string, unknown>;
   resultCount: number;
   createdAt: string | null;
 }
@@ -65,6 +70,12 @@ export interface SearchStages {
   };
   reranking?: {
     enabled?: boolean;
+    // True when the cross-encoder never scored the pool and the stage fell back
+    // to its input ordering — a reranked-looking snapshot that was not actually
+    // reranked. Absent on rows saved before the backend recorded it.
+    degraded?: boolean;
+    // Why it degraded, when it did. Safe to show to the user.
+    error?: string | null;
     results?: SearchResultHit[];
   };
   final?: SearchResultHit[];

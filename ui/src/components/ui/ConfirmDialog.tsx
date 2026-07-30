@@ -95,13 +95,13 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       >
         <h2
           id="confirm-title"
-          className="border-b border-line px-3 py-2 text-[13px] font-semibold text-ink"
+          className="type-panel-title border-b border-line px-3 py-2 text-ink"
         >
           {title}
         </h2>
         <div
           id="confirm-message"
-          className="flex flex-col gap-2 px-3 py-3 text-[12px] text-ink-dim"
+          className="flex flex-col gap-2 px-3 py-3 text-sm text-ink-dim"
         >
           {message}
           {error && <ErrorBanner message={error} />}

@@ -137,6 +137,9 @@ def _summarize(
         rendered_text=search.rendered_text,
         top_k=cfg.top_k,
         search_method=cfg.search_method,
+        # Serialized under its wire aliases so the value round-trips straight
+        # back into a /search or evaluation-run request without translation.
+        search_config=cfg.model_dump(by_alias=True),
         result_count=len(_results_list(search)),
         created_at=search.created_at,
     )

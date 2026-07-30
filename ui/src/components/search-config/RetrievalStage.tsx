@@ -1,8 +1,8 @@
 import React from "react";
 import { ChevronRight } from "lucide-react";
-import { useFormContext } from "../FormContext";
+import { usePipelineForm } from "./PipelineFormContext";
 import { Field, NumberInput, Select } from "../ui";
-import StageSection from "./StageSection";
+import StageSection, { StageIndexProps } from "./StageSection";
 import { RetrievalMode } from "./pipeline";
 
 const MODES: { value: RetrievalMode; label: string }[] = [
@@ -11,12 +11,13 @@ const MODES: { value: RetrievalMode; label: string }[] = [
   { value: "hybrid", label: "Hybrid" },
 ];
 
-// Stage 1. How candidates are retrieved. The mode drives which candidate-count
+// How candidates are retrieved. The stage number is supplied by the form,
+// which knows which stages are actually shown. The mode drives which candidate-count
 // fields appear; each count is how many candidates that retriever contributes
 // *before* fusion — never the final result count, so it is never called "Top K".
-const RetrievalStage: React.FC = () => {
-  const { state, updatePipeline } = useFormContext();
-  const { retrieval } = state.pipeline;
+const RetrievalStage: React.FC<StageIndexProps> = ({ index }) => {
+  const { pipeline, updatePipeline } = usePipelineForm();
+  const { retrieval } = pipeline;
   const showVector = retrieval.mode === "vector" || retrieval.mode === "hybrid";
   const showKeyword = retrieval.mode === "keyword" || retrieval.mode === "hybrid";
 
@@ -25,7 +26,7 @@ const RetrievalStage: React.FC = () => {
 
   return (
     <StageSection
-      index={1}
+      index={index}
       title="Retrieval"
       description="How candidates are fetched from the collection."
     >
@@ -93,7 +94,7 @@ const RetrievalStage: React.FC = () => {
           )}
         </div>
 
-        <details className="group overflow-hidden rounded-md border border-line bg-surface-input text-[12px]">
+        <details className="group overflow-hidden rounded-md border border-line bg-surface-input text-sm">
           <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 font-medium text-ink-dim transition-colors hover:bg-surface-raised/50 hover:text-ink">
             <ChevronRight
               aria-hidden
@@ -102,7 +103,7 @@ const RetrievalStage: React.FC = () => {
             />
             <span>Advanced retrieval settings</span>
           </summary>
-          <p className="border-t border-line px-3 py-2.5 text-[11px] text-ink-muted">
+          <p className="border-t border-line px-3 py-2.5 text-xs text-ink-muted">
             No retriever-specific parameters for this collection yet. The distance
             metric and embedding model are fixed by the selected pipeline run.
           </p>

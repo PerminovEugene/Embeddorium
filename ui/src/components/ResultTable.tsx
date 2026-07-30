@@ -135,7 +135,7 @@ const ResultTable: React.FC = () => {
       <div className="flex justify-center">
         <div className="mb-6 border border-line rounded-md bg-surface-panel shadow-sm inline-block ml-auto">
           <div className="flex flex-row">
-            <label className="flex p-4 items-center justify-end gap-2 text-lg flex text-ink cursor-pointer">
+            <label className="flex cursor-pointer items-center justify-end gap-2 px-3 py-2 text-sm text-ink">
               <input
                 type="checkbox"
                 checked={showInputIndex}
@@ -144,7 +144,7 @@ const ResultTable: React.FC = () => {
               />
               <span>Show input numbers</span>
             </label>
-            <label className="flex p-4 items-center justify-end gap-2 text-lg flex text-ink cursor-pointer">
+            <label className="flex cursor-pointer items-center justify-end gap-2 px-3 py-2 text-sm text-ink">
               <input
                 type="checkbox"
                 checked={useColoring}

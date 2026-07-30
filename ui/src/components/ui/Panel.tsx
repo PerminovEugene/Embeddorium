@@ -56,11 +56,9 @@ export const PanelHeader: React.FC<PanelHeaderProps> = ({
     )}
   >
     <div className="min-w-0">
-      <h3 className="truncate text-[12px] font-semibold tracking-wide text-ink">
-        {title}
-      </h3>
+      <h3 className="type-panel-title truncate text-ink">{title}</h3>
       {description && (
-        <p className="mt-0.5 truncate text-[11px] text-ink-muted">
+        <p className="type-meta mt-0.5 truncate text-ink-muted">
           {description}
         </p>
       )}
@@ -152,11 +150,9 @@ const SectionTitle: React.FC<{ title: string; description?: string }> = ({
   description,
 }) => (
   <span className="block min-w-0">
-    <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-dim">
-      {title}
-    </span>
+    <span className="type-section-label block text-ink-dim">{title}</span>
     {description && (
-      <span className="mt-0.5 block text-[11px] text-ink-muted">
+      <span className="type-meta mt-0.5 block text-ink-muted">
         {description}
       </span>
     )}

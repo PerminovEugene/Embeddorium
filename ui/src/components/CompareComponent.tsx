@@ -8,6 +8,7 @@ import SourceModeSelector from "./SourceModeSelector";
 import RunSelector from "./RunSelector";
 import PipelineContextSummary from "./search-config/PipelineContextSummary";
 import SearchPipelineForm from "./search-config/SearchPipelineForm";
+import { PipelineFormProvider } from "./search-config/PipelineFormContext";
 import { useFormContext } from "./FormContext";
 import { LoadingState, Panel, PanelBody, PanelHeader, Section } from "./ui";
 
@@ -16,8 +17,8 @@ import { LoadingState, Panel, PanelBody, PanelHeader, Section } from "./ui";
  *
  * Collapsed by default until groups exist, so the feature stays discoverable
  * without occupying the top of the form for the majority of searches that never
- * use it. Opens automatically when the form is restored with groups already in
- * it, since hiding populated state would misrepresent what will run.
+ * use it. Opens automatically when groups already exist, since hiding populated
+ * state would misrepresent what will run.
  */
 const VariableGroupsSection: React.FC<{ type: "source" | "candidate" }> = ({
   type,
@@ -72,7 +73,7 @@ const QueriesPanel: React.FC = () => (
  * queries run against.
  */
 const CompareComponent = () => {
-  const { state, loading } = useFormContext();
+  const { state, loading, updatePipeline } = useFormContext();
   const isDb = state.sourceType === "db";
   const hasResults = isDb
     ? state.dbMatches.length > 0
@@ -107,7 +108,14 @@ const CompareComponent = () => {
             <div className="flex flex-col gap-4">
               <RunSelector />
               <PipelineContextSummary />
-              <SearchPipelineForm />
+              {/* The staged config form is shared with the Evaluation runs
+                  page, so it reads the pipeline through its own narrow context
+                  rather than reaching into this page's form state. */}
+              <PipelineFormProvider
+                value={{ pipeline: state.pipeline, updatePipeline }}
+              >
+                <SearchPipelineForm />
+              </PipelineFormProvider>
             </div>
           </PanelBody>
         </Panel>

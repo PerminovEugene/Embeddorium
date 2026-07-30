@@ -1,21 +1,42 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { useForm } from "react-hook-form";
-import { RunFormValues, useEvaluationRuns } from "../hooks/useEvaluationRuns";
-import Card from "../components/common/Card";
+import { useCallback, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ListChecks } from "lucide-react";
+import { useEvaluationRuns } from "../hooks/useEvaluationRuns";
+import {
+  PipelineConfig,
+  defaultPipeline,
+} from "../components/search-config/pipeline";
 import {
   Button,
   ConfirmDialog,
   ErrorBanner,
   Page,
-  Pagination,
+  Tabs,
+  WarningBanner,
 } from "../components/ui";
 import CorpusStateBadge from "../components/evaluation/CorpusStateBadge";
+import RunConfigForm from "../components/evaluation/RunConfigForm";
+import RunHistoryList from "../components/evaluation/RunHistoryList";
 import RunResultsView from "../components/evaluation/RunResultsView";
 
-// Launch and inspect Evaluation Runs for one set.
+type TabId = "configure" | "runs";
+
+/**
+ * Launch and inspect Evaluation Runs for one set.
+ *
+ * Two tabs rather than two columns. Configuring a run is now the full staged
+ * search pipeline — the same form the Search Lab uses, because a benchmark that
+ * scored a *reduced* configuration would be measuring something the user cannot
+ * ship. That form needs the page's width, and so does a results table comparing
+ * several pipelines across every query; neither fits in a 20rem sidebar.
+ *
+ * The active tab lives in `?tab=` so a results view stays linkable.
+ */
 const EvaluationRunsPage = () => {
   const { setId = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const active: TabId = params.get("tab") === "runs" ? "runs" : "configure";
+
   const {
     evaluationSet,
     staleness,
@@ -35,40 +56,57 @@ const EvaluationRunsPage = () => {
     remove,
   } = useEvaluationRuns(setId);
 
-  // Pipeline selection is a multi-select of checkboxes rather than a form
-  // field, so it is kept beside the form rather than inside it.
-  const [selectedPipelineIds, setSelectedPipelineIds] = useState<string[]>([]);
+  // The configuration being edited. Local to the page: unlike the Search Lab's
+  // form it is not persisted, because the meaningful starting point for the next
+  // run is an *earlier run's* config, which the "Start from" menu offers
+  // explicitly rather than restoring silently.
+  const [pipelineConfig, setPipelineConfig] =
+    useState<PipelineConfig>(defaultPipeline());
+
   // Id of the run awaiting a delete confirmation, if any.
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
-  const { register, handleSubmit, watch } = useForm<RunFormValues>({
-    defaultValues: { searchMethod: "semantic", topK: 10, minCoverage: 0.5 },
-  });
-  const minCoverage = watch("minCoverage");
+  const goToTab = useCallback(
+    (id: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          // "configure" is the default view, so it stays out of the URL.
+          if (id === "configure") next.delete("tab");
+          else next.set("tab", id);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
 
-  const canRun =
-    selectedPipelineIds.length > 0 && (staleness?.isRunnable ?? false) && !busy;
+  // A finished run is the answer to the question the Configure tab asked, so
+  // launching moves the user to it rather than leaving the scores a tab away.
+  const onLaunch: typeof launch = async (ids, pipeline, policy) => {
+    const run = await launch(ids, pipeline, policy);
+    if (run) goToTab("runs");
+    return run;
+  };
 
-  const onSubmit = (values: RunFormValues) =>
-    void launch(selectedPipelineIds, {
-      ...values,
-      // Number inputs and range inputs both register as strings.
-      topK: Number(values.topK),
-      minCoverage: Number(values.minCoverage),
-    });
+  const onOpenRun = (runId: string) => {
+    void open(runId);
+    goToTab("runs");
+  };
 
   return (
     <Page
       title={evaluationSet?.name ?? "Evaluation runs"}
       description={
         evaluationSet
-          ? `${evaluationSet.annotatedCaseCount} annotated queries · ${evaluationSet.judgmentCount} ground-truth passages · dataset ${evaluationSet.datasetName}`
+          ? `${evaluationSet.annotatedCaseCount} of ${evaluationSet.caseCount} queries annotated · ${evaluationSet.judgmentCount} marked passages · ${evaluationSet.datasetName}`
           : undefined
       }
       breadcrumb={
         <Link
           to="/evaluation"
-          className="text-[11px] text-ink-muted transition-colors duration-150 hover:text-accent"
+          className="text-xs text-ink-muted transition-colors duration-150 hover:text-accent"
         >
           ← Evaluation
         </Link>
@@ -78,198 +116,70 @@ const EvaluationRunsPage = () => {
       }
       actions={
         <Link to={`/evaluation/${setId}`}>
-          <Button>Back to annotation</Button>
+          <Button icon={<ListChecks size={12} />}>Annotate</Button>
         </Link>
       }
+      tabs={
+        <Tabs
+          tabs={[
+            { id: "configure", label: "Configure" },
+            { id: "runs", label: "Runs", count: runsTotal || undefined },
+          ]}
+          activeId={active}
+          onChange={goToTab}
+          className="border-b-0"
+        />
+      }
     >
-      {error && (
-        <div className="mb-3">
-          <ErrorBanner message={error} />
-        </div>
-      )}
+      <div className="flex flex-col gap-3">
+        {error && <ErrorBanner message={error} />}
 
-      {staleness && !staleness.isRunnable && (
-        <p className="mb-3 rounded-sm border border-warn/40 bg-warn/10 px-2.5 py-2 text-[11px] text-warn">
-          {staleness.staleJudgments.length} judgment(s) no longer match the
-          dataset text. Runs are blocked until they are reviewed — otherwise the
-          results would look valid while scoring against text nobody annotated.
-        </p>
-      )}
+        {staleness && !staleness.isRunnable && (
+          <WarningBanner
+            title={`${staleness.staleJudgments.length} marked ${
+              staleness.staleJudgments.length === 1 ? "passage" : "passages"
+            } no longer match the dataset text`}
+            message="Runs are blocked until they are reviewed on the annotation page — otherwise the scores would look valid while measuring against text nobody annotated."
+          />
+        )}
 
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]">
-        <Card title="New run">
-          <form
-            onSubmit={handleSubmit(onSubmit)}
-            className="flex flex-col gap-4 text-sm"
-          >
-            <div>
-              <p className="mb-2 font-medium text-ink/80">Pipelines</p>
-              {pipelines.length === 0 ? (
-                <p className="text-xs text-ink-muted">
-                  No pipelines built from this set's Dataset. Only pipelines over
-                  the same prepared corpus can be compared.
-                </p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {pipelines.map((pipeline) => (
-                    <li key={pipeline.id}>
-                      <label
-                        className={`flex items-center gap-2 ${
-                          pipeline.selectable
-                            ? "cursor-pointer"
-                            : "cursor-not-allowed opacity-50"
-                        }`}
-                        title={
-                          pipeline.selectable
-                            ? undefined
-                            : `Pipeline is ${pipeline.status}, not completed`
-                        }
-                      >
-                        <input
-                          type="checkbox"
-                          disabled={!pipeline.selectable}
-                          checked={selectedPipelineIds.includes(pipeline.id)}
-                          onChange={() =>
-                            setSelectedPipelineIds((prev) =>
-                              prev.includes(pipeline.id)
-                                ? prev.filter((p) => p !== pipeline.id)
-                                : [...prev, pipeline.id],
-                            )
-                          }
-                        />
-                        <span className="text-ink">{pipeline.name}</span>
-                        <span className="text-xs text-ink-muted/80">
-                          {pipeline.status}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="font-medium text-ink/80">
-                Retrieval method
-              </span>
-              <select
-                {...register("searchMethod")}
-                className="rounded-lg border border-line/25 bg-surface-input px-3 py-2 text-ink outline-none focus:border-accent"
-              >
-                <option value="semantic">Semantic</option>
-                <option value="keyword">Keyword (BM25)</option>
-                <option value="hybrid">Hybrid (RRF)</option>
-              </select>
-              <span className="text-xs text-ink-muted">
-                Executed through the same search path as interactive search.
-              </span>
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="font-medium text-ink/80">Top K</span>
-              <input
-                type="number"
-                min={1}
-                {...register("topK", { valueAsNumber: true, min: 1 })}
-                className="rounded-lg border border-line/25 bg-surface-input px-3 py-2 text-ink outline-none focus:border-accent"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="font-medium text-ink/80">
-                Match threshold ({Math.round(Number(minCoverage) * 100)}%)
-              </span>
-              <input
-                type="range"
-                min={0.05}
-                max={1}
-                step={0.05}
-                {...register("minCoverage", { valueAsNumber: true })}
-              />
-              <span className="text-xs text-ink-muted">
-                How much of an expected passage a retrieved chunk must cover to
-                count as a hit. The default (50%) rejects trivial one-character
-                overlaps without demanding exact chunk boundaries.
-              </span>
-            </label>
-
-            <button
-              type="submit"
-              disabled={!canRun}
-              className="cursor-pointer rounded-xl border border-accent/40 bg-accent/15 px-4 py-2.5 font-semibold text-accent shadow-md transition-all hover:bg-accent/25 hover:shadow-lg active:scale-[0.98] disabled:opacity-50"
-            >
-              {busy ? "Running…" : "Run evaluation"}
-            </button>
-          </form>
-        </Card>
-
-        <div className="flex min-w-0 flex-col gap-6">
-          <Card title="Previous runs" padding="tight">
-            {runsLoading && runs.length === 0 ? (
-              <p className="p-4 text-sm text-ink-muted">Loading runs…</p>
-            ) : runs.length === 0 ? (
-              <p className="p-4 text-sm text-ink-muted">No runs yet.</p>
-            ) : (
-              <ul className="divide-y divide-line/15">
-                {runs.map((run) => (
-                  <li
-                    key={run.id}
-                    className="flex flex-wrap items-center justify-between gap-3 p-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm text-ink">
-                        {(run.config.pipelines ?? [])
-                          .map((p) => p.name)
-                          .join(" vs ") || "—"}
-                      </p>
-                      <p className="text-xs text-ink-muted">
-                        {run.status} · {run.config.caseCount ?? 0} queries ·{" "}
-                        {run.createdAt
-                          ? new Date(run.createdAt).toLocaleString()
-                          : ""}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void open(run.id)}
-                        className="cursor-pointer rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/25 disabled:opacity-50"
-                      >
-                        View results
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setPendingDeleteId(run.id)}
-                        className="cursor-pointer rounded-lg border border-danger/40 px-3 py-1.5 text-xs text-danger hover:bg-danger/10 disabled:opacity-50"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Pagination
+        {active === "configure" ? (
+          <RunConfigForm
+            evaluationSet={evaluationSet}
+            pipelines={pipelines}
+            runs={runs}
+            runnable={staleness?.isRunnable ?? false}
+            busy={busy}
+            onLaunch={(ids, pipeline, policy) =>
+              void onLaunch(ids, pipeline, policy)
+            }
+            pipelineConfig={pipelineConfig}
+            onPipelineChange={setPipelineConfig}
+          />
+        ) : (
+          <>
+            <RunHistoryList
+              runs={runs}
+              loading={runsLoading}
+              openRunId={openRun?.id ?? null}
+              onOpen={onOpenRun}
+              onDelete={setPendingDeleteId}
+              busy={busy}
               total={runsTotal}
               limit={runsLimit}
               offset={runsOffset}
-              onOffsetChange={setRunsOffset}
               onLimitChange={setRunsLimit}
-              itemLabel="run"
-              loading={runsLoading}
+              onOffsetChange={setRunsOffset}
             />
-          </Card>
-
-          {openRun && <RunResultsView run={openRun} />}
-        </div>
+            {openRun && <RunResultsView run={openRun} />}
+          </>
+        )}
       </div>
 
       <ConfirmDialog
         open={pendingDeleteId !== null}
         title="Delete evaluation run"
-        message="Delete this evaluation run and its results? This cannot be undone."
+        message="Delete this run and its scores? This cannot be undone."
         confirmLabel="Delete"
         busy={busy}
         onConfirm={() => {

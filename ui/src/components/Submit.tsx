@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { substituteVariables } from "../utils/helpers";
-import { useFormContext } from "./FormContext";
+import { runIsSaved, useFormContext } from "./FormContext";
 import { Match, DbMatch, Input, VariableGroup } from "./types";
 import { SERVER_URL } from "./consts";
 import { toWireConfig } from "./search-config/pipeline";
 import { validatePipeline } from "./search-config/validation";
-import { createSearchQuery } from "../api/evaluation";
+import { useSearchQueryLibrary } from "./SearchQueryLibrary";
+import { useVariableGroupLibrary } from "./VariableGroupLibrary";
 import { Button, Panel, PanelBody, PanelHeader, Toggle } from "./ui";
 
 // Joins an input id to a variable-group id when /compare expands a templated
@@ -54,8 +55,13 @@ const SubmitButton = () => {
     setMatches,
     setDbMatches,
     setSaveResults,
-    saveFormToStorage,
   } = useFormContext();
+
+  // The run writes to both libraries, so both pickers are refreshed once it
+  // returns — otherwise the query just saved is missing from the picker
+  // directly above until the user leaves the tab and comes back.
+  const queryLibrary = useSearchQueryLibrary();
+  const groupLibrary = useVariableGroupLibrary();
 
   const isDb = state.sourceType === "db";
   // In DB-search mode, disable the run action when the pipeline config is
@@ -70,6 +76,12 @@ const SubmitButton = () => {
     return errors.length === 0;
   };
 
+  // Saving the run is the only save decision: the new queries and variable
+  // groups it ran with join their libraries with it. Read through the same
+  // helper the form's label fields use, so what was offered and what is sent
+  // cannot drift apart. The server enforces the rule again on its side.
+  const saveInputs = runIsSaved(state);
+
   // DB search sends *templates*, never rendered text: the server substitutes
   // the variable groups itself, so each execution it records knows the template
   // it came from and the group that filled it. Query identity therefore travels
@@ -78,22 +90,25 @@ const SubmitButton = () => {
     state.sourceInputs.map((input) => ({
       id: input.id,
       text: input.text,
-      // Bind the execution to an existing saved query, or ask the server to
-      // save this new query — DB-search mode only.
+      // Bind the execution to an existing saved query, or — for a new one —
+      // ask the server to add it to the library alongside the saved run.
       ...(input.queryId ? { queryId: input.queryId } : {}),
-      ...(input.saveQuery
-        ? { saveQuery: true, queryLabel: input.queryLabel ?? null }
+      ...(!input.queryId && saveInputs && input.text.trim() !== ""
+        ? { saveQuery: true, queryLabel: input.queryLabel?.trim() || null }
         : {}),
     }));
 
   // A group loaded unedited from the library is sent by id, so the server reads
   // its values from the database and can attribute executions to it. An edited
-  // or hand-built group is sent by value: it renders identically, but there is
-  // no saved group for history to point at.
+  // or hand-built group is sent by value, flagged to be saved with the run so
+  // history has a durable group to point at.
   const buildVariableGroups = () =>
     state.sourceVariableGroups.map((group) => ({
       ...(group.savedGroupId ? { id: group.savedGroupId } : {}),
       values: group.variables.map((variable) => variable.input),
+      ...(!group.savedGroupId && saveInputs
+        ? { saveGroup: true, name: group.name?.trim() || null }
+        : {}),
     }));
 
   const handleSearch = async () => {
@@ -127,7 +142,6 @@ const SubmitButton = () => {
       if (!res.ok) throw new Error(await readErrorDetail(res));
 
       const result = await res.json();
-      saveFormToStorage();
       // The server reports what each execution actually ran, keyed by the same
       // id its hits carry — so the rendered text is read off the response
       // instead of being re-derived from a delimiter-joined id.
@@ -144,6 +158,11 @@ const SubmitButton = () => {
         queryText: renderedById.get(hit.source_id) ?? hit.queryText,
       }));
       setDbMatches(dbMatches);
+      // Whatever the run added to the libraries is now pickable.
+      if (saveInputs) {
+        queryLibrary?.reload();
+        groupLibrary.reload();
+      }
     } catch (error) {
       console.error("Error searching collection:", error);
       setDbMatches([]);
@@ -151,22 +170,6 @@ const SubmitButton = () => {
     } finally {
       setLoading(false);
     }
-  };
-
-  // Manual compare persists nothing server-side, so rows flagged "save as a
-  // reusable query" are written to the Search Query library from here. The
-  // template is saved, not its expansions: the reusable thing is what the user
-  // typed. POST /search-queries returns the existing row for identical text, so
-  // re-running the same form does not duplicate it.
-  const saveFlaggedQueries = async () => {
-    const pending = state.sourceInputs.filter(
-      (input) => input.saveQuery && !input.queryId && input.text.trim() !== "",
-    );
-    await Promise.all(
-      pending.map((input) =>
-        createSearchQuery(input.text, input.queryLabel ?? null),
-      ),
-    );
   };
 
   const handleCompare = async () => {
@@ -209,7 +212,6 @@ const SubmitButton = () => {
       if (!res.ok) throw new Error(await readErrorDetail(res));
 
       const result = await res.json();
-      saveFormToStorage();
       const enrichedMatches = result.matches.map((match: Match) => {
         const sourceText = processedSourceInputs.find(
           (input) => input.id === match.source_id,
@@ -220,18 +222,6 @@ const SubmitButton = () => {
         return { ...match, sourceText, candidateText };
       });
       setMatches(enrichedMatches);
-      // Saving the query library is a side errand of a successful compare —
-      // reported if it fails, but never at the cost of the results just shown.
-      try {
-        await saveFlaggedQueries();
-      } catch (error) {
-        console.error("Error saving queries:", error);
-        setServerError(
-          error instanceof Error
-            ? `Compared, but saving the query failed: ${error.message}`
-            : "Compared, but saving the query failed",
-        );
-      }
     } catch (error) {
       console.error("Error sending data to server:", error);
       setMatches([]);
@@ -246,7 +236,7 @@ const SubmitButton = () => {
   return (
     <div className="flex flex-col gap-3">
       {(errors.length > 0 || serverError) && (
-        <section className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-[12px] text-danger">
+        <section className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-sm text-danger">
           {errors.map((error, index) => (
             <div key={error + index}>{error}</div>
           ))}
@@ -255,19 +245,10 @@ const SubmitButton = () => {
       )}
 
       {/* "Save run to Search Lab" lives with the run action, not in the
-          retrieval grid, so persistence reads as a property of the launch. */}
+          retrieval grid, so persistence reads as a property of the launch. It
+          is the one save decision on this page: the new queries and variable
+          groups the run used are kept with it. */}
       {isDb && (
-        //   <section className="rounded-md border border-success/40 bg-success/10 p-2.5 text-[12px] text-success">
-        //     <div className="max-w-2xl">
-        //       <Toggle
-        //         checked={state.saveResults}
-        //         onCheckedChange={setSaveResults}
-        //         label="Save run to Search Lab"
-        //         description="Saves the query, effective configuration, per-retriever rankings, fused ranking, reranked ranking, final results, and stage latency/metadata — so this run can be compared stage-by-stage in the Search Lab."
-        //       />
-        //     </div>
-        //   </section>
-        // )}
         <Panel>
           <PanelHeader title="Result storage configuration" />
           <PanelBody>
@@ -275,13 +256,15 @@ const SubmitButton = () => {
               checked={state.saveResults}
               onCheckedChange={setSaveResults}
               label="Save run to Search Lab"
-              description="Saves the query, effective configuration, per-retriever rankings, fused ranking, reranked ranking, final results, and stage latency/metadata — so this run can be compared stage-by-stage in the Search Lab."
+              description="Saves the query, effective configuration, per-retriever rankings, fused ranking, reranked ranking, final results, and stage latency/metadata — so this run can be compared stage-by-stage in the Search Lab. Queries and variable groups used here that are not saved yet are added to their libraries."
             />
           </PanelBody>
         </Panel>
       )}
 
-      <div className="flex items-center space-between gap-3">
+      {/* Centred: the run action belongs to the whole form above it, not to the
+          last panel, and nothing sits beside it to anchor it left. */}
+      <div className="flex flex-col items-center gap-1.5">
         <Button
           variant="primary"
           size="lg"
@@ -297,7 +280,7 @@ const SubmitButton = () => {
           {loading ? "Searching…" : "Search"}
         </Button>
         {pipelineInvalid && (
-          <span className="text-[11px] text-ink-muted">
+          <span className="text-xs text-ink-muted">
             Fix the configuration above to run the search.
           </span>
         )}

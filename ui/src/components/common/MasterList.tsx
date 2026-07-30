@@ -145,7 +145,7 @@ export const MasterListItem: React.FC<MasterListItemProps> = ({
     <div className="flex items-center justify-between gap-2">
       <span
         className={cx(
-          "truncate text-[13px] font-medium",
+          "truncate text-base font-medium",
           selected ? "text-ink" : "text-ink-dim"
         )}
       >
@@ -154,7 +154,7 @@ export const MasterListItem: React.FC<MasterListItemProps> = ({
       {badge && <span className="shrink-0">{badge}</span>}
     </div>
     {subtitle && (
-      <span className="truncate text-[11px] text-ink-muted">{subtitle}</span>
+      <span className="truncate text-xs text-ink-muted">{subtitle}</span>
     )}
     {meta}
     {actions && (

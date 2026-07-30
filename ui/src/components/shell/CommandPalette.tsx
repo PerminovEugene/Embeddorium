@@ -180,16 +180,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             onKeyDown={onKeyDown}
             placeholder="Go to page, dataset, provider or pipeline…"
             aria-label="Search commands"
-            className="h-9 flex-1 bg-transparent text-[12px] text-ink placeholder:text-ink-muted focus:outline-none"
+            className="h-9 flex-1 bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none"
           />
-          <kbd className="shrink-0 rounded-xs border border-line px-1 text-[10px] text-ink-muted">
+          <kbd className="shrink-0 rounded-xs border border-line px-1 text-2xs text-ink-muted">
             esc
           </kbd>
         </div>
 
-        <ul role="listbox" className="max-h-80 overflow-y-auto py-1">
+        <ul role="listbox" className="max-h-[var(--scroll-md)] overflow-y-auto py-1">
           {results.length === 0 && (
-            <li className="px-3 py-6 text-center text-[12px] text-ink-muted">
+            <li className="px-3 py-6 text-center text-sm text-ink-muted">
               No matches for “{query}”.
             </li>
           )}
@@ -201,7 +201,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 {heading && (
                   <li
                     aria-hidden
-                    className="px-3 pt-2 pb-1 text-[10px] font-semibold tracking-[0.08em] text-ink-muted uppercase"
+                    className="px-3 pt-2 pb-1 text-2xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
                   >
                     {heading}
                   </li>
@@ -217,11 +217,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       index === active ? "bg-accent/10" : "hover:bg-surface-raised"
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                    <span className="min-w-0 flex-1 truncate text-sm text-ink">
                       {command.label}
                     </span>
                     {command.hint && (
-                      <span className="hidden truncate font-mono text-[10px] text-ink-muted sm:block">
+                      <span className="hidden truncate font-mono text-2xs text-ink-muted sm:block">
                         {command.hint}
                       </span>
                     )}

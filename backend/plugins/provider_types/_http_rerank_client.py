@@ -87,14 +87,38 @@ class HttpRerankClient:
         return results sorted by score, so they are re-ordered back onto the
         input positions via each result's ``index``). Higher is more relevant.
         An empty ``texts`` yields an empty list without a network round-trip.
+
+        ``top_n`` is sent explicitly at the full candidate count because several
+        servers in this family (Infinity, Cohere) default to returning only
+        their best few results. Truncating there would fail the completeness
+        check below and degrade the whole rerank to a no-op — the caller needs a
+        score for *every* candidate, and decides the cut-off itself.
         """
         if not texts:
             return []
 
         response = self._client.post(
             self.path,
-            json={"model": self.model, "query": query, "documents": texts},
+            json={
+                "model": self.model,
+                "query": query,
+                "documents": texts,
+                "top_n": len(texts),
+            },
         )
+        # A 404 means the route does not exist, which is a *configuration*
+        # answer, not a transport one — overwhelmingly either an Ollama URL
+        # (Ollama serves no rerank route at all) or the wrong ``rerank_path``
+        # for this server family. httpx's own message says only "404 Not Found"
+        # for the URL, which sends people looking for a network fault; this says
+        # what to change. The reason reaches the UI badge via ``RerankOutcome``.
+        if response.status_code == 404:
+            raise ValueError(
+                f"No rerank route at {self.base_url}/{self.path}. Check the "
+                "server speaks the Jina/Cohere rerank contract and that the "
+                "path matches it (llama.cpp and vLLM: 'v1/rerank', Infinity: "
+                "'rerank'). Ollama serves no rerank route on any path."
+            )
         response.raise_for_status()
         results = response.json().get("results", [])
 
