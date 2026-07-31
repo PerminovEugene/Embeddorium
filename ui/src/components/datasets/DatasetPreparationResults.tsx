@@ -5,6 +5,7 @@ import {
   useDatasetArtifacts,
 } from "../../hooks/useDatasetArtifacts";
 import { useRefreshOn } from "../../hooks/usePolling";
+import { humanizeKey } from "../../utils/helpers";
 import {
   Badge,
   Button,
@@ -90,7 +91,10 @@ const DatasetPreparationResults: React.FC<{
         key: "detail",
         header: "Detail",
         sortKey: "detail",
-        render: (item) => item.detail ?? item.status.replace(/_/g, " "),
+        // Falls back to the raw crawl status when the server recorded no
+        // detail — humanized, since it is read as a sentence here, not as the
+        // identifier it is in the database.
+        render: (item) => item.detail ?? humanizeKey(item.status),
       },
       {
         key: "raw",

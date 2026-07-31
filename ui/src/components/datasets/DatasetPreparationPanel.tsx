@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DatasetTarget,
-  fetchDatasetTargets,
   fetchPrepConfig,
   prepareDataset,
   updatePrepConfig,
 } from "../../api/datasets";
+import {
+  DatasetArtifactOutcome,
+  fetchDatasetSourceArtifacts,
+} from "../../api/datasetArtifacts";
 import { useRefreshOn } from "../../hooks/usePolling";
-import ActorSection from "../actor-settings/ActorSection";
+import ActorChain from "../actor-settings/ActorChain";
 import {
   ActorConfigMap,
   ActorDef,
@@ -17,10 +19,10 @@ import {
 import PreparationBadge from "./PreparationBadge";
 import { prepActorChain, prepActorFields } from "./prepActors";
 import { Dataset, PrepConfig } from "./types";
-import { Button, ConfirmDialog, FormLayout } from "../ui";
-import { Play, Save } from "lucide-react";
+import { Badge, Button, ConfirmDialog, FormLayout } from "../ui";
+import { ArrowRight, Play, Save } from "lucide-react";
 
-const TARGET_PAGE_SIZE = 50;
+type OutcomeCounts = Record<DatasetArtifactOutcome, number>;
 
 interface DatasetPreparationPanelProps {
   dataset: Dataset;
@@ -30,6 +32,8 @@ interface DatasetPreparationPanelProps {
   // Called with the updated dataset whenever preparation state changes, so the
   // page can refresh its list.
   onDatasetChange: (dataset: Dataset) => void;
+  // Opens the Preparation results tab, where the per-source detail lives.
+  onViewResults?: () => void;
   // Changes on each tick of the page's poll timer while this dataset is
   // preparing, and once when the run settles. The dataset itself is refreshed
   // by that same poll, so this panel only re-reads its per-source progress.
@@ -45,11 +49,11 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
   dataset,
   actorConfigs,
   onDatasetChange,
+  onViewResults,
   refreshToken = null,
 }) => {
   const [config, setConfig] = useState<PrepConfig | null>(null);
-  const [targets, setTargets] = useState<DatasetTarget[]>([]);
-  const [targetTotal, setTargetTotal] = useState(0);
+  const [counts, setCounts] = useState<OutcomeCounts | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,26 +87,27 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
     };
   }, [dataset.id]);
 
-  const loadTargets = useCallback(async () => {
+  // Only the tally is wanted here — the per-source rows are the Preparation
+  // results tab's job, so ask for the smallest page that still carries
+  // `outcomeCounts`. The counts are computed server-side over every source, so
+  // they stay true for a dataset holding tens of thousands of them.
+  const loadCounts = useCallback(async () => {
     try {
-      const page = await fetchDatasetTargets(dataset.id, {
-        limit: TARGET_PAGE_SIZE,
-      });
-      setTargets(page.items);
-      setTargetTotal(page.total);
+      const page = await fetchDatasetSourceArtifacts(dataset.id, { limit: 1 });
+      setCounts(page.outcomeCounts ?? null);
     } catch (err) {
       console.error("Failed to load preparation progress:", err);
     }
   }, [dataset.id]);
 
   useEffect(() => {
-    void loadTargets();
-  }, [loadTargets]);
+    void loadCounts();
+  }, [loadCounts]);
 
-  // Sources move through fetch/filter/parse one at a time, so the progress table
-  // is only true at the moment it was fetched — re-read it on every poll while
-  // the run is in flight, and once when it settles.
-  useRefreshOn(refreshToken, () => void loadTargets());
+  // Sources move through fetch/filter/parse one at a time, so the tally is only
+  // true at the moment it was fetched — re-read it on every poll while the run
+  // is in flight, and once when it settles.
+  useRefreshOn(refreshToken, () => void loadCounts());
 
   const sourceType = dataset.sourceType;
 
@@ -200,7 +205,7 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
       }
       const updated = await prepareDataset(dataset.id, force);
       onDatasetChange(updated);
-      await loadTargets();
+      await loadCounts();
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to start preparation";
@@ -256,16 +261,16 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
           </>
         }
       >
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <PreparationBadge status={dataset.preparationStatus} />
             {dataset.preparedAt && (
-              <span className="text-xs text-ink-muted">
+              <span className="type-meta text-ink-muted">
                 Last prepared {new Date(dataset.preparedAt).toLocaleString()}
               </span>
             )}
             {dataset.preparationGeneration > 0 && (
-              <span className="text-xs text-ink-muted">
+              <span className="type-meta text-ink-muted">
                 Generation {dataset.preparationGeneration}
               </span>
             )}
@@ -289,27 +294,31 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
           ) : (
             <>
               <div className="flex flex-col gap-3">
-                <h4 className="type-section-label text-ink-dim">
-                  Preparation actors
-                </h4>
-                <p className="text-xs text-ink-muted">
-                  How this dataset's sources are fetched and parsed into canonical
-                  documents. Changing anything here invalidates the prepared corpus.
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h4 className="type-section-label text-ink-dim">
+                    Preparation chain
+                  </h4>
+                  <span className="type-meta text-ink-muted">
+                    {chain.length} stages ·{" "}
+                    {sourceType === "web" ? "web crawl" : "local files"}
+                  </span>
+                </div>
+                <p className="type-meta max-w-2xl text-ink-muted">
+                  Sources run through these stages in order to become the
+                  canonical documents pipelines index. Changing any setting marks
+                  the prepared corpus stale.
                 </p>
-                {chain.map((actor) => (
-                  <ActorSection
-                    key={actor.key}
-                    actor={actor}
-                    disabled={isPreparing}
-                    getSetting={(field) => getSetting(actor.key, field)}
-                    setSetting={(field, value) =>
-                      setSetting(actor.key, field.key, value)
-                    }
-                  />
-                ))}
+                <ActorChain
+                  actors={chain}
+                  disabled={isPreparing}
+                  getSetting={getSetting}
+                  setSetting={(actorKey, field, value) =>
+                    setSetting(actorKey, field.key, value)
+                  }
+                />
               </div>
 
-              <PreparationProgress targets={targets} total={targetTotal} />
+              <PreparationTally counts={counts} onViewResults={onViewResults} />
             </>
           )}
         </div>
@@ -335,73 +344,65 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
   );
 };
 
-// Per-source progress through preparation. Empty until a run has been started.
-const PreparationProgress: React.FC<{
-  targets: DatasetTarget[];
-  total: number;
-}> = ({ targets, total }) => {
+const count = (n: number) => n.toLocaleString();
+
+/**
+ * What the last run made of this dataset's sources.
+ *
+ * A tally rather than the truncated table this used to be: the per-source rows
+ * already have a tab of their own with search, filtering and paging, and a
+ * fifty-row slice of a corpus that routinely holds tens of thousands could
+ * neither be read nor trusted. The outcome vocabulary is the same one the
+ * results tab uses, so the two views can't describe the same run differently.
+ */
+const PreparationTally: React.FC<{
+  counts: OutcomeCounts | null;
+  onViewResults?: () => void;
+}> = ({ counts, onViewResults }) => {
+  if (!counts) return null;
+  const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
   if (total === 0) return null;
 
   return (
     <div className="flex flex-col gap-2">
-      <h4 className="type-section-label text-ink-dim">
-        Sources ({total})
-      </h4>
-      <div className="overflow-x-auto rounded-md border border-line">
-        <table className="min-w-full text-sm">
-          <thead className="bg-surface-raised text-left text-xs uppercase tracking-wide text-ink-muted">
-            <tr>
-              <th className="px-3 py-2 font-semibold">Source</th>
-              <th className="px-3 py-2 font-semibold">Status</th>
-              <th className="px-3 py-2 font-semibold">Detail</th>
-            </tr>
-          </thead>
-          <tbody>
-            {targets.map((t) => (
-              <tr key={t.id} className="border-t border-line">
-                <td
-                  className="px-3 py-2 max-w-md truncate font-mono text-xs"
-                  title={t.url}
-                >
-                  {t.url}
-                </td>
-                <td className="px-3 py-2">
-                  <TargetStatus status={t.status} />
-                </td>
-                <td className="px-3 py-2 text-xs text-ink-muted">
-                  {t.error ?? t.skipReason ?? "—"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h4 className="type-section-label text-ink-dim">Sources</h4>
+        {onViewResults && (
+          <button
+            type="button"
+            onClick={onViewResults}
+            className="type-meta flex cursor-pointer items-center gap-1 text-accent hover:text-accent-bright"
+          >
+            Open preparation results
+            <ArrowRight size={11} aria-hidden />
+          </button>
+        )}
       </div>
-      {targets.length < total && (
-        <p className="text-xs text-ink-muted">
-          Showing the first {targets.length} of {total} sources.
-        </p>
-      )}
+      {/* Outcomes that are zero are left off: an amber "0 filtered out" reads
+          as a problem at a glance and there is nothing behind it. `prepared`
+          always shows, because zero prepared sources is the thing a reader most
+          needs to see. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone="neutral">
+          {count(total)} source{total === 1 ? "" : "s"}
+        </Badge>
+        <Badge tone="ok">{count(counts.prepared)} prepared</Badge>
+        {counts.filtered_out > 0 && (
+          <Badge tone="warn">{count(counts.filtered_out)} filtered out</Badge>
+        )}
+        {counts.skipped > 0 && (
+          <Badge tone="neutral">{count(counts.skipped)} skipped</Badge>
+        )}
+        {counts.failed > 0 && (
+          <Badge tone="danger">{count(counts.failed)} failed</Badge>
+        )}
+        {counts.in_progress > 0 && (
+          <Badge tone="accent" dot>
+            {count(counts.in_progress)} in progress
+          </Badge>
+        )}
+      </div>
     </div>
-  );
-};
-
-// Crawl-target statuses are a richer set than the dataset's own lifecycle, so
-// they are grouped by prefix rather than enumerated.
-const TargetStatus: React.FC<{ status: string }> = ({ status }) => {
-  let pill = "bg-accent/10 text-accent border-accent/30";
-  if (status === "parsed" || status === "processed") {
-    pill = "bg-ok/10 text-ok border-ok/30";
-  } else if (status.startsWith("failed")) {
-    pill = "bg-danger/10 text-danger border-danger/30";
-  } else if (status.startsWith("skipped")) {
-    pill = "bg-warn/10 text-warn border-warn/30";
-  }
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${pill}`}
-    >
-      {status}
-    </span>
   );
 };
 

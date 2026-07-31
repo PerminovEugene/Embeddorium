@@ -17,41 +17,41 @@ import { DatasetSourceType } from "./types";
 
 const validateSource: ActorDef = {
   key: "validate_source",
-  name: "validate_source",
+  name: "Validate source",
   description:
-    "Dedup + origin gate; normalizes the source, creates a crawl target, enqueues fetch. Discovered links loop back here.",
+    "Normalizes each source, drops ones already seen, and checks it is in scope. Discovered links re-enter the chain here.",
   settings: [],
 };
 
 const fetchSource: ActorDef = {
   key: "fetch_source",
-  name: "fetch_source",
+  name: "Fetch source",
   description:
-    "Fetches the source (URL over TLS or local file), classifies failures, rejects unsupported content types, stores the raw fetch + provenance.",
+    "Downloads the source over TLS or reads it from disk, rejects unsupported content types, and stores the raw response with its provenance.",
   settings: [],
 };
 
 const filterDocuments: ActorDef = {
   key: "filter_documents",
-  name: "filter_documents",
+  name: "Filter documents",
   description:
-    "Classifies each document with include/exclude keyword lists; non-matching (or excluded) documents are skipped.",
+    "Keeps or drops each document by include and exclude keyword lists. Dropped documents are recorded as filtered out.",
   settings: [],
 };
 
 const parseSource: ActorDef = {
   key: "parse_source",
-  name: "parse_source",
+  name: "Parse source",
   description:
-    "Picks a parser by content type, extracts normalized text, saves the canonical Document with metadata/hashes.",
+    "Picks a parser from the content type, extracts normalized text, and saves the canonical document with its metadata and hashes.",
   settings: [],
 };
 
 const scheduleDiscoveredLinks: ActorDef = {
   key: "schedule_discovered_links",
-  name: "schedule_discovered_links",
+  name: "Schedule discovered links",
   description:
-    "Schedules persisted links back to the frontier, then marks the target processed.",
+    "Queues the links found in a parsed document back into the chain, then marks the source processed.",
   settings: [],
 };
 

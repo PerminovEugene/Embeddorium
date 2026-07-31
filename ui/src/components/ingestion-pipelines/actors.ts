@@ -34,16 +34,16 @@ const similaritySelectOptions: SelectOption[] = SIMILARITY_OPTIONS.map((o) => ({
 // settings; the form replaces them for this actor key.
 const chunkDocument: ActorDef = {
   key: "chunk_document",
-  name: "chunk_document",
+  name: "Chunk document",
   description:
-    "Splits a prepared document's canonical text into chunks (via the selected chunker plugin).",
+    "Splits a prepared document's canonical text into chunks, using the selected chunker.",
   settings: [],
 };
 
 const scheduleEmbeddings: ActorDef = {
   key: "schedule_embeddings",
-  name: "schedule_embeddings",
-  description: "Emits one embed job per chunk batch.",
+  name: "Schedule embeddings",
+  description: "Emits one embedding job per batch of chunks.",
   settings: [
     { key: "batch_size", label: "Batch size", type: "number", default: 32, min: 1 },
   ],
@@ -55,8 +55,9 @@ const scheduleEmbeddings: ActorDef = {
 // is appended there — it is a vector_store concern, not an embed plugin field.
 const embedChunks: ActorDef = {
   key: "embed_chunks",
-  name: "embed_chunks",
-  description: "Embeds chunks and upserts vectors into Qdrant (point id = chunk id).",
+  name: "Embed chunks",
+  description:
+    "Embeds each chunk and writes the vector to Qdrant, keyed by the chunk id.",
   settings: [],
 };
 

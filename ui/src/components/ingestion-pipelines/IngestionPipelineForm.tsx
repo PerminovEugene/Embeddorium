@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Save, Trash2 } from "lucide-react";
 import MultiSelectDropdown from "../common/MultiSelectDropdown";
 import { Button, Field, FormLayout, TextInput } from "../ui";
-import ActorSection from "../actor-settings/ActorSection";
+import ActorChain from "../actor-settings/ActorChain";
 import { providerOptions } from "../actor-settings/SettingControl";
 import {
   ActorConfigMap,
@@ -289,21 +289,21 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
         {/* Indexing actors. Source fetching and parsing are configured on the
             dataset itself, so they are not part of this chain. */}
         <div className="flex flex-col gap-3">
-          <h4 className="type-section-label text-ink-dim">
-            Indexing actors
-          </h4>
-          {resolvedChain.map((actor) => (
-            <ActorSection
-              key={actor.key}
-              actor={actor}
-              providers={providers}
-              disabled={disabled}
-              getSetting={(field) => getSetting(actor.key, field)}
-              setSetting={(field, value) =>
-                setSetting(actor.key, field.key, value)
-              }
-            />
-          ))}
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <h4 className="type-section-label text-ink-dim">Indexing chain</h4>
+            <span className="type-meta text-ink-muted">
+              {resolvedChain.length} stages
+            </span>
+          </div>
+          <ActorChain
+            actors={resolvedChain}
+            providers={providers}
+            disabled={disabled}
+            getSetting={getSetting}
+            setSetting={(actorKey, field, value) =>
+              setSetting(actorKey, field.key, value)
+            }
+          />
         </div>
       </div>
     </FormLayout>

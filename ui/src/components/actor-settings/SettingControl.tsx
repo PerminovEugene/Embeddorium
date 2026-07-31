@@ -1,8 +1,5 @@
 import React from "react";
-import Field from "../common/Field";
-import TextInput from "../common/TextInput";
-import Select from "../common/Select";
-import Checkbox from "../common/Checkbox";
+import { Checkbox, Field, Select, TextInput } from "../ui";
 import { Provider } from "../providers/types";
 import { SettingField, SettingValue } from "./types";
 
@@ -16,6 +13,23 @@ export function providerOptions(providers: Provider[]) {
       label: `${p.name} (${p.providerType})`,
     }));
 }
+
+/*
+ * A control is only as wide as the value it holds.
+ *
+ * Settings render inside a full-width panel, so without these caps a numeric
+ * timeout gets the same 1200px input as a comma-separated content-type list,
+ * which makes every field look equally significant and none of them readable.
+ *
+ * Where the cap goes differs by control. A `Select` positions its chevron
+ * against a wrapper element, so narrowing the `<select>` alone would leave the
+ * chevron stranded at the far edge — that cap belongs on the Field. Inputs are
+ * capped on the control itself, so a 112px number field keeps a full-width
+ * label instead of wrapping "Read timeout (seconds)" onto three lines.
+ */
+const SELECT_WIDTH = "max-w-md";
+const NUMBER_WIDTH = "max-w-28";
+const TEXT_WIDTH = "max-w-2xl";
 
 interface SettingControlProps {
   field: SettingField;
@@ -47,9 +61,7 @@ const SettingControl: React.FC<SettingControlProps> = ({
           onChange={(e) => onChange(e.target.checked)}
         />
         {field.description && (
-          <span className="text-xs text-ink-muted">
-            {field.description}
-          </span>
+          <span className="text-xs text-ink-muted">{field.description}</span>
         )}
       </div>
     );
@@ -59,7 +71,12 @@ const SettingControl: React.FC<SettingControlProps> = ({
     // Options are resolved at render time from the live providers list.
     const opts = providerOptions(providers);
     return (
-      <Field label={field.label} htmlFor={id} description={field.description}>
+      <Field
+        label={field.label}
+        htmlFor={id}
+        description={field.description}
+        className={SELECT_WIDTH}
+      >
         <Select
           id={id}
           options={
@@ -85,7 +102,12 @@ const SettingControl: React.FC<SettingControlProps> = ({
 
   if (field.type === "select") {
     return (
-      <Field label={field.label} htmlFor={id} description={field.description}>
+      <Field
+        label={field.label}
+        htmlFor={id}
+        description={field.description}
+        className={SELECT_WIDTH}
+      >
         <Select
           id={id}
           options={field.options}
@@ -102,6 +124,7 @@ const SettingControl: React.FC<SettingControlProps> = ({
       <Field label={field.label} htmlFor={id} description={field.description}>
         <TextInput
           id={id}
+          className={NUMBER_WIDTH}
           type="number"
           min={field.min}
           value={Number(value)}
@@ -116,6 +139,7 @@ const SettingControl: React.FC<SettingControlProps> = ({
     <Field label={field.label} htmlFor={id} description={field.description}>
       <TextInput
         id={id}
+        className={TEXT_WIDTH}
         placeholder={field.placeholder}
         value={String(value)}
         disabled={disabled}

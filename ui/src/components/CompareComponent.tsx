@@ -83,7 +83,7 @@ const CompareComponent = () => {
     <div className="flex flex-col gap-3">
       <Panel>
         <PanelHeader
-          title="Source"
+          title="Select source type"
           description={
             isDb
               ? "Whether to query an indexed collection or compare hand-written inputs."
@@ -94,6 +94,7 @@ const CompareComponent = () => {
           <div className="flex flex-col gap-3">
             <SourceModeSelector />
             {!isDb && <ProviderSelector />}
+            {!!isDb && <RunSelector />}
           </div>
         </PanelBody>
       </Panel>
@@ -101,12 +102,11 @@ const CompareComponent = () => {
       {isDb && (
         <Panel>
           <PanelHeader
-            title="Pipeline run configuration"
+            title="Seach configuration"
             description="Configure how candidates are retrieved, combined, reranked, and returned."
           />
           <PanelBody>
             <div className="flex flex-col gap-4">
-              <RunSelector />
               <PipelineContextSummary />
               {/* The staged config form is shared with the Evaluation runs
                   page, so it reads the pipeline through its own narrow context

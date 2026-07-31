@@ -3,8 +3,8 @@ import { useFormContext } from "./FormContext";
 import { SourceType } from "./types";
 
 const modes: { id: SourceType; label: string }[] = [
-  { id: "manual", label: "Manual input" },
-  { id: "db", label: "Select pipeline results" },
+  { id: "db", label: "In indexed dataset" },
+  { id: "manual", label: "In manual inputs" },
 ];
 
 const SourceModeSelector: React.FC = () => {
@@ -13,7 +13,7 @@ const SourceModeSelector: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-2 mr-5">
-      <span>Source</span>
+      <span>Where to search?</span>
       <div className="flex flex-row gap-4">
         {modes.map(({ id, label }) => (
           <label

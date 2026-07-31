@@ -1,3 +1,16 @@
+/**
+ * Render a snake_case backend identifier as human copy: `validate_source`
+ * becomes "Validate source", `failed_permanent` becomes "Failed permanent".
+ *
+ * Sentence case rather than Title Case, because these read as phrases in a
+ * sentence, not as proper names — and because that is the register the rest of
+ * the interface copy is written in.
+ */
+export const humanizeKey = (key: string): string => {
+  const words = key.replace(/[_-]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : words;
+};
+
 export const validatePort = (port: string): boolean => {
   if (!port.trim()) return false;
   return !isNaN(parseInt(port));

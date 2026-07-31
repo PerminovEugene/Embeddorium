@@ -321,6 +321,7 @@ const DatasetsPage = () => {
                   dataset={selectedDataset}
                   actorConfigs={actorConfigs}
                   onDatasetChange={handleDatasetChange}
+                  onViewResults={() => setActiveTab("results")}
                   refreshToken={refreshToken}
                 />
               ) : effectiveTab === "results" && selectedDataset ? (

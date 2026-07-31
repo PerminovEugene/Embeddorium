@@ -39,6 +39,10 @@ export type SettingField =
 // One configurable actor: its identity, human-facing copy, and its fields.
 // `note` is an optional extra hint shown under the description (used to surface
 // the selected chunker's restrictions on the chunk_document actor).
+//
+// `key` is the backend identifier — the settings block it is stored under, and
+// what appears in logs and in /actor-configs — so it is shown verbatim. `name`
+// is what the reader sees as the heading: sentence case, no underscores.
 export interface ActorDef {
   key: string;
   name: string;
