@@ -55,6 +55,15 @@ const INDEXABLE: ReadonlySet<PreparationStatus> = new Set<PreparationStatus>([
 export const isIndexable = (dataset: Dataset): boolean =>
   INDEXABLE.has(dataset.preparationStatus);
 
+// A preparation run is driven by a background worker, so the only state the UI
+// can still see change on its own is "preparing" — everything else is terminal
+// until the user acts. This is what gates the datasets page's polling.
+export const isPreparing = (dataset: Dataset): boolean =>
+  dataset.preparationStatus === "preparing";
+
+// How often a preparing dataset's progress is re-fetched.
+export const PREP_POLL_INTERVAL_MS = 5_000;
+
 // Human-facing copy for each preparation state.
 export const PREPARATION_LABELS: Record<PreparationStatus, string> = {
   not_prepared: "Not prepared",

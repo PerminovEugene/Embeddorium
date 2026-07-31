@@ -1,9 +1,15 @@
 import React, { useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
-import Field from "../common/Field";
-import TextInput from "../common/TextInput";
-import Select, { SelectOption } from "../common/Select";
+import { Save, Trash2 } from "lucide-react";
 import MultiPathSelect from "../common/MultiPathSelect";
+import {
+  Button,
+  Field,
+  FormLayout,
+  Select,
+  SelectOption,
+  TextInput,
+} from "../ui";
 import { Dataset, DatasetFormValues, DatasetSourceType } from "./types";
 
 interface DatasetFormProps {
@@ -71,8 +77,35 @@ const DatasetForm: React.FC<DatasetFormProps> = ({
   const isReadOnly = dataset !== null;
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-      <fieldset disabled={isReadOnly} className="flex flex-col gap-4">
+    <FormLayout
+      onSubmit={handleSubmit(onSubmit)}
+      leading={
+        dataset &&
+        onDelete && (
+          <Button
+            variant="danger"
+            icon={<Trash2 size={12} />}
+            onClick={onDelete}
+            disabled={submitting}
+          >
+            Delete
+          </Button>
+        )
+      }
+      actions={
+        !isReadOnly && (
+          <Button
+            type="submit"
+            variant="primary"
+            icon={<Save size={12} />}
+            loading={submitting}
+          >
+            Create dataset
+          </Button>
+        )
+      }
+    >
+      <fieldset disabled={isReadOnly} className="flex flex-col gap-3">
         <Field label="Name" htmlFor="name" error={errors.name?.message}>
           <TextInput
             id="name"
@@ -113,30 +146,7 @@ const DatasetForm: React.FC<DatasetFormProps> = ({
           </Field>
         )}
       </fieldset>
-
-      <div className="flex items-center gap-3">
-        {!isReadOnly && (
-          <button
-            type="submit"
-            disabled={submitting}
-            className="px-4 py-2 rounded-md border border-accent/40 bg-accent/15 text-accent font-semibold hover:bg-accent/25 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Create dataset
-          </button>
-        )}
-
-        {dataset && onDelete && (
-          <button
-            type="button"
-            onClick={onDelete}
-            disabled={submitting}
-            className="px-4 py-2 rounded-md border border-danger text-danger font-semibold hover:bg-danger/10 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Delete
-          </button>
-        )}
-      </div>
-    </form>
+    </FormLayout>
   );
 };
 

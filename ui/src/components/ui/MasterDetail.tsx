@@ -23,12 +23,17 @@ interface MasterDetailProps {
  * widths, the gap, and the height behaviour cannot drift apart again. Three of
  * those pages previously hand-rolled this grid at three different widths.
  *
- * Height contract: both columns are bounded by the page, never by their
- * content, so each panel scrolls internally and the page itself never scrolls.
- * That only holds inside `<Page layout="workspace">` — in a `document` page
- * there is no bounded height to divide up. Pass each side a
- * `<Panel className="flex min-h-0 flex-col">`; the panel's own body is what
- * scrolls.
+ * Height contract: neither column can outgrow the page, so each panel scrolls
+ * internally and the page itself never scrolls. That only holds inside
+ * `<Page layout="workspace">` — in a `document` page there is no bounded height
+ * to divide up.
+ *
+ * The registry fills the column: it is a list that grows, and its pagination
+ * belongs at the bottom of the page. The detail panel instead ends where its
+ * content ends, capped at the full height — a short form left several hundred
+ * pixels of empty panel below its action bar. Pass the registry a
+ * `<Panel className="flex min-h-0 flex-col">` and the detail the same plus
+ * `max-h-full`; the panel's own body is what scrolls.
  *
  * Below `lg` the columns stack and the registry gives up its stretch — a
  * full-height list above the detail would push the detail off-screen entirely.
@@ -42,13 +47,17 @@ export const MasterDetail: React.FC<MasterDetailProps> = ({
     className={cx(
       "grid min-h-0 flex-1 grid-cols-1 gap-3",
       "lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]",
+      // Pins the row to the page's height. Without it the row is auto-sized,
+      // so a detail panel that has stopped stretching (see below) grows the row
+      // past the viewport instead of scrolling inside it.
+      "lg:grid-rows-[minmax(0,1fr)]",
       className,
     )}
   >
     <div className="grid min-h-0 max-lg:max-h-[var(--scroll-md)]">
       {master}
     </div>
-    <div className="grid min-h-0 min-w-0">{detail}</div>
+    <div className="grid min-h-0 min-w-0 items-start">{detail}</div>
   </div>
 );
 

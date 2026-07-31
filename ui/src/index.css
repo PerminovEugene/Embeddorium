@@ -234,7 +234,7 @@
   }
 }
 
-/* Fill animation for the poll-countdown bar on the indexing-runs page. */
+/* Fill animation for the poll-countdown bar on self-refreshing views. */
 @keyframes emd-poll-progress {
   from {
     width: 0%;

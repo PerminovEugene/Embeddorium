@@ -23,6 +23,7 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  PollCountdown,
   SearchInput,
   Select,
   SelectOption,
@@ -279,24 +280,14 @@ const IndexingRunsTab = ({
 
   return (
     <>
-      {/* Poll-countdown bar: fills over one poll interval, restarting on each
-          poll (keyed by pollCycle), so the user can see when the next data
-          refresh will happen. Hidden when the pipeline isn't in progress. */}
+      {/* Hidden unless the selected run is still in progress. */}
       {isPolling && (
-        <div
-          className="mb-3 h-0.5 overflow-hidden rounded-full bg-surface-raised"
-          role="progressbar"
-          aria-label="Time until next data refresh"
+        <PollCountdown
+          cycle={pollCycle}
+          intervalMs={POLL_INTERVAL_MS}
+          className="mb-3"
           title="Live run — the bar shows when the data refreshes next"
-        >
-          <div
-            key={pollCycle}
-            className="h-full rounded-full bg-accent/60"
-            style={{
-              animation: `emd-poll-progress ${POLL_INTERVAL_MS}ms linear forwards`,
-            }}
-          />
-        </div>
+        />
       )}
 
       {error && (

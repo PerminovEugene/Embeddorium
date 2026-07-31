@@ -3,47 +3,72 @@
 Install Embeddorium, run one dataset end to end, and set up a host development
 environment.
 
-## What's next?
+## Before you start
 
-When you executed all installation commands from `README.md` you should have fully working application.
+Once you have run every installation command from the [README](../README.md#quick-start),
+you should have a fully working application.
 
-If you want to use real LLM capabilities for embeddings genration - you would need install [Ollama](https://ollama.com/download) or have [OpenAI](https://openai.com/) key.
-But you can play around with mock provider. Of course result will complete random, but you will be able to undersand project basics and if it's interesting - return back to using real LLMs.
+To generate real embeddings you need either a local [Ollama](https://ollama.com/download)
+install or an [OpenAI](https://openai.com/) API key. You can also start with the mock
+provider: its results are random, but they are enough to learn the basics of the project
+before you switch to a real model.
 
 ## Quick start
 
-Let's create our first workflow.
+Let's build our first workflow.
 
-### 1. Create a provider.
+### 1. Create a provider
 
-Provider is an abstraction around LLM, which is needed for fast reusing it across pipelines and searches. As said before you can use local LLM, launched on your computer, remote - currently only `openAi` or mock provider.
+A provider is an abstraction around a model, so the same configuration can be reused across
+pipelines and searches. As mentioned above, you can use a local model, a remote one
+(currently only OpenAI), or the mock provider.
 
-In navigation go to providers and create embedding provider and cross encoder if you have any.
+In the navigation, go to **Providers** and create an embedding provider — plus a cross
+encoder, if you have one available.
 
-<img src="docs/assets/screenshots/create_provider.png" alt="create cross encoder">
+<img src="assets/screenshots/create_provider.png" alt="Create a provider">
 
-You can find more details about providers in the [providers concept](concepts/providers.md) page.
+You can find more details on the [providers concept](concepts/providers.md) page.
 
 ### 2. Create a dataset
 
-Dataset is a collection of documents which should be processed for the next retreival. By default Embeddorium supports Web sources and local files which were preloaded to the `./sources` folder. For our example let's index wikipedia pages about RAG.
+A dataset is a collection of documents to process for later retrieval. Embeddorium supports
+web sources out of the box, as well as local files placed in the `./sources` folder. For this
+example, let's index Wikipedia pages about RAG.
 
-<img src="docs/assets/screenshots/create_dataset.png" alt="create wiki data set">
+<img src="assets/screenshots/create_dataset.png" alt="Create a dataset from a Wikipedia source">
 
-You can find more details about providers in the [providers concept](concepts/datasets.md) page.
+You can find more details on the
+[datasets and sources concept](concepts/datasets-and-sources.md) page.
 
-After creating it, you need to prepare it. On that phase web page will be crawled, parsed and child links will be processed in a similar way. Switch to `prepare` tab, fill out the form and press prepare.
+### 3. Prepare the dataset
 
-<img src="docs/assets/screenshots/prepare_dataset.png" alt="prepare dataset">
+Before a dataset can be indexed, it has to be prepared. In this phase each web page is
+crawled and parsed, and child links are processed the same way. Switch to the **Preparation**
+tab, fill out the form, and press **Prepare dataset**.
+
+<img src="assets/screenshots/prepare_dataset.png" alt="Prepare the dataset">
 
 ### 4. Create and launch a pipeline
 
-**Pipelines → Create new**, select the prepared dataset and the `mock-embed` provider, and
-create it. This saves a `pending` run with a full configuration snapshot; it does not start
-work.
+A pipeline is the recipe that turns a prepared dataset into vectors: which chunker splits the
+canonical documents, how many chunks go into one embedding batch, and which provider
+generates the embeddings. Creating one only saves a `pending` run with a full configuration
+snapshot — no work starts yet.
 
-Select the new pipeline and launch it. The run becomes `running`. Launching is **refused
-with HTTP 409** unless the dataset is `prepared` or `prepared_with_errors`.
+Go to **Indexing → Pipelines**, press **New pipeline**, give it a name, select the `Wiki rag`
+dataset and the embedding provider from step 1. The chunking defaults are a reasonable
+starting point, so leave them as they are and press **Create pipeline**.
+
+<img src="assets/screenshots/create_pipeline.png" alt="Create an indexing pipeline">
+
+Then select the new pipeline in the list and press **Launch**. The run becomes `running`.
+Launching is **refused with HTTP 409** unless the dataset is `prepared` or
+`prepared_with_errors` — a pipeline only indexes an existing corpus, it never fetches or
+parses, so step 3 has to finish first.
+
+You can find more details on the
+[ingestion pipelines concept](concepts/ingestion-pipelines.md) page.
 
 ### 5. Watch indexing
 
@@ -62,38 +87,6 @@ hybrid work mechanically with mock vectors, but their dense ranking is random.
 
 Each query is persisted with its ordered results. Continue with
 [Retrieval](retrieval.md) to configure independent candidate limits, fusion, and reranking.
-
-## Local development setup
-
-For a container-only runtime, use [Install](#install) above.
-
-### Python
-
-Python 3.11 or newer.
-
-```sh
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -e '.[dev,server,web,embed]'
-```
-
-Optional extras exist for `mcp` (see [MCP server](mcp-server.md)) and `agent` (a
-prototype).
-
-Write a `.env` in the repository root with at least the five required variables
-(`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `RABBITMQ_USER`,
-`RABBITMQ_PASSWORD`). Every host defaults to `localhost`, so that is enough for a host run.
-
-### Infrastructure
-
-The backend requires the Postgres and RabbitMQ variables at import time.
-
-```sh
-docker compose up -d --build postgres rabbitmq qdrant
-python -m backend.shared.storage.sql.migrate
-```
-
-The custom Postgres image is required for BM25: it builds and preloads `pg_textsearch`.
 
 ### Run the API
 

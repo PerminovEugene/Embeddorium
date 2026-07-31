@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import Field from "../common/Field";
-import TextInput from "../common/TextInput";
+import { Save, Trash2 } from "lucide-react";
 import MultiSelectDropdown from "../common/MultiSelectDropdown";
+import { Button, Field, FormLayout, TextInput } from "../ui";
 import ActorSection from "../actor-settings/ActorSection";
 import { providerOptions } from "../actor-settings/SettingControl";
 import {
@@ -212,94 +212,101 @@ const IngestionPipelineForm: React.FC<IngestionPipelineFormProps> = ({
   }));
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <Field label="Name" htmlFor="name" error={nameError ?? undefined}>
-        <TextInput
-          id="name"
-          placeholder="Pipeline name"
-          value={values.name}
-          disabled={disabled}
-          onChange={(e) => {
-            setValues((prev) => ({ ...prev, name: e.target.value }));
-            if (nameError) setNameError(null);
-          }}
-        />
-      </Field>
-
-      <Field label="Datasets">
-        <MultiSelectDropdown
-          options={datasetOptions}
-          value={values.datasetIds}
-          onChange={(datasetIds) =>
-            setValues((prev) => ({ ...prev, datasetIds }))
-          }
-          placeholder="Select datasets…"
-          emptyMessage="No datasets yet — create one first."
-          disabled={disabled}
-        />
-        {lockedSourceType && (
-          <p className="text-xs text-ink-muted mt-1">
-            Web and file datasets can't be mixed in one pipeline. Clear the
-            selection to switch source type.
-          </p>
-        )}
-      </Field>
-
-      {/* A pipeline indexes a prepared corpus; launching against an unprepared
-          dataset is rejected server-side, so surface it while configuring. */}
-      {!disabled && unpreparedNames.length > 0 && (
-        <p className="text-xs text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
-          Not prepared yet: {unpreparedNames.join(", ")}. Prepare
-          {unpreparedNames.length > 1 ? " these datasets" : " this dataset"} on
-          the Datasets page before launching — indexing reads the parsed
-          documents preparation produces.
-        </p>
-      )}
-
-      {/* Indexing actors. Source fetching and parsing are configured on the
-          dataset itself, so they are not part of this chain. */}
-      <div className="flex flex-col gap-3">
-        <h4 className="type-section-label text-ink-dim">
-          Indexing actors
-        </h4>
-        {resolvedChain.map((actor) => (
-          <ActorSection
-            key={actor.key}
-            actor={actor}
-            providers={providers}
-            disabled={disabled}
-            getSetting={(field) => getSetting(actor.key, field)}
-            setSetting={(field, value) =>
-              setSetting(actor.key, field.key, value)
-            }
-          />
-        ))}
-      </div>
-
-      {/* Existing pipelines are read-only, so the action row is create-only. */}
-      {!disabled && (
-        <div className="flex items-center gap-3">
-          <button
-            type="submit"
+    <FormLayout
+      onSubmit={handleSubmit}
+      /* Existing pipelines are read-only, so they get no action bar at all. */
+      leading={
+        !disabled &&
+        pipeline &&
+        onDelete && (
+          <Button
+            variant="danger"
+            icon={<Trash2 size={12} />}
+            onClick={onDelete}
             disabled={submitting}
-            className="px-4 py-2 rounded-md border border-accent/40 bg-accent/15 text-accent font-semibold hover:bg-accent/25 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Delete
+          </Button>
+        )
+      }
+      actions={
+        !disabled && (
+          <Button
+            type="submit"
+            variant="primary"
+            icon={<Save size={12} />}
+            loading={submitting}
           >
             {pipeline ? "Save changes" : "Create pipeline"}
-          </button>
+          </Button>
+        )
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Field label="Name" htmlFor="name" error={nameError ?? undefined}>
+          <TextInput
+            id="name"
+            placeholder="Pipeline name"
+            value={values.name}
+            disabled={disabled}
+            onChange={(e) => {
+              setValues((prev) => ({ ...prev, name: e.target.value }));
+              if (nameError) setNameError(null);
+            }}
+          />
+        </Field>
 
-          {pipeline && onDelete && (
-            <button
-              type="button"
-              onClick={onDelete}
-              disabled={submitting}
-              className="px-4 py-2 rounded-md border border-danger text-danger font-semibold hover:bg-danger/10 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Delete
-            </button>
+        <Field label="Datasets">
+          <MultiSelectDropdown
+            options={datasetOptions}
+            value={values.datasetIds}
+            onChange={(datasetIds) =>
+              setValues((prev) => ({ ...prev, datasetIds }))
+            }
+            placeholder="Select datasets…"
+            emptyMessage="No datasets yet — create one first."
+            disabled={disabled}
+          />
+          {lockedSourceType && (
+            <p className="text-xs text-ink-muted mt-1">
+              Web and file datasets can't be mixed in one pipeline. Clear the
+              selection to switch source type.
+            </p>
           )}
+        </Field>
+
+        {/* A pipeline indexes a prepared corpus; launching against an unprepared
+            dataset is rejected server-side, so surface it while configuring. */}
+        {!disabled && unpreparedNames.length > 0 && (
+          <p className="text-xs text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
+            Not prepared yet: {unpreparedNames.join(", ")}. Prepare
+            {unpreparedNames.length > 1 ? " these datasets" : " this dataset"} on
+            the Datasets page before launching — indexing reads the parsed
+            documents preparation produces.
+          </p>
+        )}
+
+        {/* Indexing actors. Source fetching and parsing are configured on the
+            dataset itself, so they are not part of this chain. */}
+        <div className="flex flex-col gap-3">
+          <h4 className="type-section-label text-ink-dim">
+            Indexing actors
+          </h4>
+          {resolvedChain.map((actor) => (
+            <ActorSection
+              key={actor.key}
+              actor={actor}
+              providers={providers}
+              disabled={disabled}
+              getSetting={(field) => getSetting(actor.key, field)}
+              setSetting={(field, value) =>
+                setSetting(actor.key, field.key, value)
+              }
+            />
+          ))}
         </div>
-      )}
-    </form>
+      </div>
+    </FormLayout>
   );
 };
 

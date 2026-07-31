@@ -8,8 +8,14 @@ import DatasetForm from "../components/datasets/DatasetForm";
 import DatasetPreparationPanel from "../components/datasets/DatasetPreparationPanel";
 import DatasetPreparationResults from "../components/datasets/DatasetPreparationResults";
 import DatasetArtifactViewer from "../components/datasets/DatasetArtifactViewer";
-import { Dataset, DatasetFormValues } from "../components/datasets/types";
+import {
+  Dataset,
+  DatasetFormValues,
+  isPreparing,
+  PREP_POLL_INTERVAL_MS,
+} from "../components/datasets/types";
 import { ActorConfigMap } from "../components/actor-settings/types";
+import { usePolling } from "../hooks/usePolling";
 import { Plus } from "lucide-react";
 import {
   Badge,
@@ -22,6 +28,7 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
+  PollCountdown,
   SearchInput,
   Tabs,
   WorkspaceStack,
@@ -97,6 +104,32 @@ const DatasetsPage = () => {
     [datasets, selectedId],
   );
 
+  // Preparation runs in a background worker, so nothing on this page changes on
+  // its own except while one is in flight. One timer for the whole page drives
+  // the registry, the progress table and the results table together — polled
+  // separately they would each re-fetch on their own schedule and the countdown
+  // bar could only ever describe one of them.
+  const live = useMemo(() => datasets.some(isPreparing), [datasets]);
+
+  const pollCycle = usePolling({
+    active: live,
+    intervalMs: PREP_POLL_INTERVAL_MS,
+    // Silent: the rows stay on screen while the request is in flight. Swapping
+    // a populated registry for a skeleton every 5 s reads as data loss.
+    onTick: () => reload({ silent: true }),
+  });
+
+  // What the open tab re-reads on. It changes on every poll while the selected
+  // dataset is preparing, and once more when the run ends — the last tick can
+  // race the worker's final source, so without that the table would sit one row
+  // short until the reader hit Refresh. Null for a dataset with nothing to
+  // watch, which leaves its tabs alone.
+  const refreshToken = selectedDataset
+    ? isPreparing(selectedDataset)
+      ? `poll:${pollCycle}`
+      : `settled:${selectedDataset.preparationStatus}:${selectedDataset.preparationGeneration}`
+    : null;
+
   const handleCreateNew = () => {
     setSelectedId(null);
     // Preparation only applies to an existing dataset, so fall back to config.
@@ -148,15 +181,31 @@ const DatasetsPage = () => {
       title="Datasets"
       description="Sources, documents and preparation configuration for the corpora you index."
       badge={
-        !loading && (
-          <Badge tone="neutral" mono>
-            {total}
+        live ? (
+          <Badge tone="accent" dot>
+            live
           </Badge>
+        ) : (
+          !loading && (
+            <Badge tone="neutral" mono>
+              {total}
+            </Badge>
+          )
         )
       }
       layout="workspace"
     >
       <WorkspaceStack>
+        {/* Shown only while a dataset is preparing — it is the one time this
+            page refreshes itself. */}
+        {live && (
+          <PollCountdown
+            cycle={pollCycle}
+            intervalMs={PREP_POLL_INTERVAL_MS}
+            title="A dataset is preparing — the bar shows when the data refreshes next"
+          />
+        )}
+
         {error && (
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
         )}
@@ -222,7 +271,7 @@ const DatasetsPage = () => {
           detail={
             /* Right: configuration and preparation split into tabs.
                Preparation is only reachable once a dataset exists to prepare. */
-            <Panel className="flex min-h-0 flex-col">
+            <Panel className="flex max-h-full min-h-0 flex-col">
               <PanelHeader
                 title={selectedDataset ? selectedDataset.name : "New dataset"}
                 description={
@@ -260,36 +309,43 @@ const DatasetsPage = () => {
                   },
                 ]}
               />
-              <PanelBody className="min-h-0 flex-1 overflow-y-auto">
-                {effectiveTab === "preparation" && selectedDataset ? (
-                  <DatasetPreparationPanel
-                    // Remount on selection change so the panel reloads its
-                    // config instead of briefly showing the previous dataset's
-                    // settings.
-                    key={selectedDataset.id}
-                    dataset={selectedDataset}
-                    actorConfigs={actorConfigs}
-                    onDatasetChange={handleDatasetChange}
-                  />
-                ) : effectiveTab === "results" && selectedDataset ? (
+              {/* The two form tabs render their own scroll region so their
+                  action bar can sit at the bottom of the panel; the two
+                  read-only tabs are plain scrolling bodies. */}
+              {effectiveTab === "preparation" && selectedDataset ? (
+                <DatasetPreparationPanel
+                  // Remount on selection change so the panel reloads its
+                  // config instead of briefly showing the previous dataset's
+                  // settings.
+                  key={selectedDataset.id}
+                  dataset={selectedDataset}
+                  actorConfigs={actorConfigs}
+                  onDatasetChange={handleDatasetChange}
+                  refreshToken={refreshToken}
+                />
+              ) : effectiveTab === "results" && selectedDataset ? (
+                <PanelBody className="min-h-0 flex-1 overflow-y-auto">
                   <DatasetPreparationResults
                     key={selectedDataset.id}
                     datasetId={selectedDataset.id}
+                    refreshToken={refreshToken}
                   />
-                ) : effectiveTab === "artifacts" && selectedDataset ? (
+                </PanelBody>
+              ) : effectiveTab === "artifacts" && selectedDataset ? (
+                <PanelBody className="min-h-0 flex-1 overflow-y-auto">
                   <DatasetArtifactViewer
                     key={selectedDataset.id}
                     datasetId={selectedDataset.id}
                   />
-                ) : (
-                  <DatasetForm
-                    dataset={selectedDataset}
-                    onSubmit={handleSubmit}
-                    onDelete={() => setConfirmingDelete(true)}
-                    submitting={submitting}
-                  />
-                )}
-              </PanelBody>
+                </PanelBody>
+              ) : (
+                <DatasetForm
+                  dataset={selectedDataset}
+                  onSubmit={handleSubmit}
+                  onDelete={() => setConfirmingDelete(true)}
+                  submitting={submitting}
+                />
+              )}
             </Panel>
           }
         />

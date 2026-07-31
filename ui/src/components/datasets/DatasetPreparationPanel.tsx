@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DatasetTarget,
-  fetchDataset,
   fetchDatasetTargets,
   fetchPrepConfig,
   prepareDataset,
   updatePrepConfig,
 } from "../../api/datasets";
+import { useRefreshOn } from "../../hooks/usePolling";
 import ActorSection from "../actor-settings/ActorSection";
 import {
   ActorConfigMap,
@@ -17,10 +17,9 @@ import {
 import PreparationBadge from "./PreparationBadge";
 import { prepActorChain, prepActorFields } from "./prepActors";
 import { Dataset, PrepConfig } from "./types";
-import { ConfirmDialog } from "../ui";
+import { Button, ConfirmDialog, FormLayout } from "../ui";
+import { Play, Save } from "lucide-react";
 
-// How often to re-poll while a preparation run is in flight.
-const POLL_INTERVAL_MS = 5000;
 const TARGET_PAGE_SIZE = 50;
 
 interface DatasetPreparationPanelProps {
@@ -31,6 +30,10 @@ interface DatasetPreparationPanelProps {
   // Called with the updated dataset whenever preparation state changes, so the
   // page can refresh its list.
   onDatasetChange: (dataset: Dataset) => void;
+  // Changes on each tick of the page's poll timer while this dataset is
+  // preparing, and once when the run settles. The dataset itself is refreshed
+  // by that same poll, so this panel only re-reads its per-source progress.
+  refreshToken?: string | null;
 }
 
 // Configure and run a dataset's source preparation, and watch its progress.
@@ -42,6 +45,7 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
   dataset,
   actorConfigs,
   onDatasetChange,
+  refreshToken = null,
 }) => {
   const [config, setConfig] = useState<PrepConfig | null>(null);
   const [targets, setTargets] = useState<DatasetTarget[]>([]);
@@ -93,22 +97,12 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
 
   useEffect(() => {
     void loadTargets();
-  }, [loadTargets, dataset.preparationStatus]);
+  }, [loadTargets]);
 
-  // While preparing, poll both the per-source progress and the dataset itself,
-  // so the badge flips as soon as the tracker finishes the run.
-  useEffect(() => {
-    if (!isPreparing) return;
-    const timer = setInterval(() => {
-      void loadTargets();
-      fetchDataset(dataset.id)
-        .then(onDatasetChange)
-        .catch((err) =>
-          console.error("Failed to refresh dataset while preparing:", err)
-        );
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [isPreparing, loadTargets, dataset.id, onDatasetChange]);
+  // Sources move through fetch/filter/parse one at a time, so the progress table
+  // is only true at the moment it was fetched — re-read it on every poll while
+  // the run is in flight, and once when it settles.
+  useRefreshOn(refreshToken, () => void loadTargets());
 
   const sourceType = dataset.sourceType;
 
@@ -229,85 +223,97 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <PreparationBadge status={dataset.preparationStatus} />
-        {dataset.preparedAt && (
-          <span className="text-xs text-ink-muted">
-            Last prepared {new Date(dataset.preparedAt).toLocaleString()}
-          </span>
-        )}
-        {dataset.preparationGeneration > 0 && (
-          <span className="text-xs text-ink-muted">
-            Generation {dataset.preparationGeneration}
-          </span>
-        )}
-      </div>
-
-      {error && (
-        <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-sm px-3 py-2">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p className="text-xs text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
-          {notice}
-        </p>
-      )}
-
-      {loading ? (
-        <p className="text-sm text-ink-muted">
-          Loading preparation config…
-        </p>
-      ) : (
-        <>
-          <div className="flex flex-col gap-3">
-            <h4 className="type-section-label text-ink-dim">
-              Preparation actors
-            </h4>
-            <p className="text-xs text-ink-muted">
-              How this dataset's sources are fetched and parsed into canonical
-              documents. Changing anything here invalidates the prepared corpus.
-            </p>
-            {chain.map((actor) => (
-              <ActorSection
-                key={actor.key}
-                actor={actor}
-                disabled={isPreparing}
-                getSetting={(field) => getSetting(actor.key, field)}
-                setSetting={(field, value) =>
-                  setSetting(actor.key, field.key, value)
-                }
-              />
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handlePrepare}
-              disabled={saving || isPreparing}
-              className="px-4 py-2 rounded-md border border-accent/40 bg-accent/15 text-accent font-semibold hover:bg-accent/25 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+    <>
+      <FormLayout
+        // Preparing is the form's submit: what runs is exactly what is on
+        // screen, so Enter starts a run rather than doing nothing.
+        onSubmit={(event) => {
+          event.preventDefault();
+          handlePrepare();
+        }}
+        actions={
+          <>
+            <Button
+              icon={<Save size={12} />}
+              onClick={handleSave}
+              disabled={saving || isPreparing || loading}
+            >
+              Save config
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              icon={<Play size={12} />}
+              loading={saving}
+              disabled={isPreparing || loading}
             >
               {isPreparing
                 ? "Preparing…"
                 : dataset.preparationStatus === "not_prepared"
                   ? "Prepare dataset"
                   : "Re-prepare dataset"}
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || isPreparing}
-              className="px-4 py-2 rounded-md border border-line text-ink font-semibold hover:bg-surface-raised transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Save config
-            </button>
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <PreparationBadge status={dataset.preparationStatus} />
+            {dataset.preparedAt && (
+              <span className="text-xs text-ink-muted">
+                Last prepared {new Date(dataset.preparedAt).toLocaleString()}
+              </span>
+            )}
+            {dataset.preparationGeneration > 0 && (
+              <span className="text-xs text-ink-muted">
+                Generation {dataset.preparationGeneration}
+              </span>
+            )}
           </div>
 
-          <PreparationProgress targets={targets} total={targetTotal} />
-        </>
-      )}
+          {error && (
+            <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-sm px-3 py-2">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p className="text-xs text-warn bg-warn/10 border border-warn/30 rounded-sm px-3 py-2">
+              {notice}
+            </p>
+          )}
+
+          {loading ? (
+            <p className="text-sm text-ink-muted">
+              Loading preparation config…
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-col gap-3">
+                <h4 className="type-section-label text-ink-dim">
+                  Preparation actors
+                </h4>
+                <p className="text-xs text-ink-muted">
+                  How this dataset's sources are fetched and parsed into canonical
+                  documents. Changing anything here invalidates the prepared corpus.
+                </p>
+                {chain.map((actor) => (
+                  <ActorSection
+                    key={actor.key}
+                    actor={actor}
+                    disabled={isPreparing}
+                    getSetting={(field) => getSetting(actor.key, field)}
+                    setSetting={(field, value) =>
+                      setSetting(actor.key, field.key, value)
+                    }
+                  />
+                ))}
+              </div>
+
+              <PreparationProgress targets={targets} total={targetTotal} />
+            </>
+          )}
+        </div>
+      </FormLayout>
 
       <ConfirmDialog
         open={forcePrompt !== null}
@@ -325,7 +331,7 @@ const DatasetPreparationPanel: React.FC<DatasetPreparationPanelProps> = ({
         onConfirm={confirmForce}
         onCancel={() => setForcePrompt(null)}
       />
-    </div>
+    </>
   );
 };
 

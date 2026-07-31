@@ -15,6 +15,7 @@ import {
   Checkbox,
   CodeValue,
   Field,
+  FormLayout,
   NumberInput,
   Section,
   Select,
@@ -236,181 +237,11 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
   );
 
   return (
-    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <Section
-          title="Identity"
-          description="How this provider is named and what it is used for."
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Name"
-              htmlFor="provider-name"
-              required
-              error={errors.name?.message}
-              className="sm:col-span-2"
-            >
-              <TextInput
-                id="provider-name"
-                placeholder="e.g. ollama-nomic-embed"
-                invalid={Boolean(errors.name)}
-                aria-describedby={
-                  errors.name ? "provider-name-error" : undefined
-                }
-                {...register("name", {
-                  required: "Name is required",
-                  validate: (v) =>
-                    v.trim().length > 0 || "Name cannot be blank",
-                })}
-              />
-            </Field>
-
-            <Field label="Provider type" htmlFor="provider-type">
-              <Controller
-                control={control}
-                name="providerType"
-                render={({ field }) => (
-                  <Select
-                    id="provider-type"
-                    options={providerTypeOptions}
-                    value={field.value}
-                    onChange={(e) => onProviderTypeChange(e.target.value)}
-                  />
-                )}
-              />
-            </Field>
-
-            <Field label="Capability" htmlFor="provider-model-type">
-              <Controller
-                control={control}
-                name="modelType"
-                render={({ field }) => (
-                  <Select
-                    id="provider-model-type"
-                    options={modelTypeOptions}
-                    value={field.value}
-                    onChange={(e) =>
-                      onModelTypeChange(e.target.value as ModelType)
-                    }
-                  />
-                )}
-              />
-            </Field>
-          </div>
-
-          {selectedConfig && (
-            <div className="mt-3 flex items-start gap-2 rounded-sm border border-line bg-surface-input px-2.5 py-2">
-              <Info
-                aria-hidden
-                size={13}
-                className="mt-px shrink-0 text-accent"
-              />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge tone="neutral" mono>
-                    {selectedConfig.name}
-                  </Badge>
-                  <Badge
-                    tone={
-                      selectedConfig.type === "builtin" ? "secondary" : "accent"
-                    }
-                  >
-                    {selectedConfig.type}
-                  </Badge>
-                </div>
-                <p className="mt-1 text-xs text-ink-dim">
-                  {selectedConfig.description}
-                </p>
-              </div>
-            </div>
-          )}
-        </Section>
-
-        {/* Connection — omitted entirely for in-process providers. */}
-        {connectionFields.length > 0 && (
-          <Section
-            title="Connection"
-            description="Endpoint this provider talks to."
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              {connectionFields.map((field) => (
-                <ConfigControl
-                  key={field.key}
-                  field={field}
-                  register={register}
-                  control={control}
-                  error={errors.config?.[field.key]?.message as string}
-                />
-              ))}
-            </div>
-          </Section>
-        )}
-
-        {modelFields.length > 0 && (
-          <Section
-            title="Model configuration"
-            description={`Settings for the ${
-              MODEL_TYPE_LABELS[modelType] ?? modelType
-            } capability.`}
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              {modelFields.map((field) => (
-                <ConfigControl
-                  key={field.key}
-                  field={field}
-                  register={register}
-                  control={control}
-                  error={errors.config?.[field.key]?.message as string}
-                />
-              ))}
-            </div>
-
-            {/* Offered only where the provider can actually enumerate its
-                models — the mock and plain OpenAI endpoints show nothing. */}
-            {selectedConfig?.supportsModelDiscovery && (
-              <ModelScanner
-                providerType={providerType}
-                getConfig={() => getValues("config")}
-                modelType={modelType}
-                detectableModelTypes={
-                  selectedConfig.detectableModelTypes ?? []
-                }
-                currentModelName={String(watch("config.model_name") ?? "")}
-                modelTypeLabel={MODEL_TYPE_LABELS[modelType] ?? modelType}
-                onApply={applyScannedModel}
-              />
-            )}
-          </Section>
-        )}
-
-        {connectionFields.length === 0 && modelFields.length === 0 && (
-          <Section title="Configuration">
-            <p className="text-xs text-ink-muted">
-              This provider takes no additional configuration.
-            </p>
-          </Section>
-        )}
-
-        {provider && (
-          <Section title="Record" collapsible defaultOpen={false}>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-              <dt className="text-xs text-ink-muted">Provider ID</dt>
-              <dd>
-                <CodeValue value={provider.id} copyable />
-              </dd>
-              <dt className="text-xs text-ink-muted">Created</dt>
-              <dd>
-                <CodeValue value={provider.createdAt ?? null} />
-              </dd>
-            </dl>
-          </Section>
-        )}
-      </div>
-
-      {/* Sticky action bar — the primary action stays reachable however long
-          the form grows. */}
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-line bg-surface-panel px-3 py-2">
-        {provider && (
+    <FormLayout
+      onSubmit={submit}
+      padding="none"
+      leading={
+        provider && (
           <Button
             variant="danger"
             icon={<Trash2 size={12} />}
@@ -419,11 +250,13 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
           >
             Delete
           </Button>
-        )}
-        <div className="ml-auto flex items-center gap-1.5">
-          {isDirty && (
-            <span className="text-xs text-warn">Unsaved changes</span>
-          )}
+        )
+      }
+      status={
+        isDirty && <span className="text-xs text-warn">Unsaved changes</span>
+      }
+      actions={
+        <>
           <Button onClick={onCancel} disabled={submitting}>
             Cancel
           </Button>
@@ -436,9 +269,177 @@ export const ProviderDetail: React.FC<ProviderDetailProps> = ({
           >
             {provider ? "Save changes" : "Create provider"}
           </Button>
+        </>
+      }
+    >
+      <Section
+        title="Identity"
+        description="How this provider is named and what it is used for."
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field
+            label="Name"
+            htmlFor="provider-name"
+            required
+            error={errors.name?.message}
+            className="sm:col-span-2"
+          >
+            <TextInput
+              id="provider-name"
+              placeholder="e.g. ollama-nomic-embed"
+              invalid={Boolean(errors.name)}
+              aria-describedby={
+                errors.name ? "provider-name-error" : undefined
+              }
+              {...register("name", {
+                required: "Name is required",
+                validate: (v) =>
+                  v.trim().length > 0 || "Name cannot be blank",
+              })}
+            />
+          </Field>
+
+          <Field label="Provider type" htmlFor="provider-type">
+            <Controller
+              control={control}
+              name="providerType"
+              render={({ field }) => (
+                <Select
+                  id="provider-type"
+                  options={providerTypeOptions}
+                  value={field.value}
+                  onChange={(e) => onProviderTypeChange(e.target.value)}
+                />
+              )}
+            />
+          </Field>
+
+          <Field label="Capability" htmlFor="provider-model-type">
+            <Controller
+              control={control}
+              name="modelType"
+              render={({ field }) => (
+                <Select
+                  id="provider-model-type"
+                  options={modelTypeOptions}
+                  value={field.value}
+                  onChange={(e) =>
+                    onModelTypeChange(e.target.value as ModelType)
+                  }
+                />
+              )}
+            />
+          </Field>
         </div>
-      </div>
-    </form>
+
+        {selectedConfig && (
+          <div className="mt-3 flex items-start gap-2 rounded-sm border border-line bg-surface-input px-2.5 py-2">
+            <Info
+              aria-hidden
+              size={13}
+              className="mt-px shrink-0 text-accent"
+            />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone="neutral" mono>
+                  {selectedConfig.name}
+                </Badge>
+                <Badge
+                  tone={
+                    selectedConfig.type === "builtin" ? "secondary" : "accent"
+                  }
+                >
+                  {selectedConfig.type}
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-ink-dim">
+                {selectedConfig.description}
+              </p>
+            </div>
+          </div>
+        )}
+      </Section>
+
+      {/* Connection — omitted entirely for in-process providers. */}
+      {connectionFields.length > 0 && (
+        <Section
+          title="Connection"
+          description="Endpoint this provider talks to."
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            {connectionFields.map((field) => (
+              <ConfigControl
+                key={field.key}
+                field={field}
+                register={register}
+                control={control}
+                error={errors.config?.[field.key]?.message as string}
+              />
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {modelFields.length > 0 && (
+        <Section
+          title="Model configuration"
+          description={`Settings for the ${
+            MODEL_TYPE_LABELS[modelType] ?? modelType
+          } capability.`}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            {modelFields.map((field) => (
+              <ConfigControl
+                key={field.key}
+                field={field}
+                register={register}
+                control={control}
+                error={errors.config?.[field.key]?.message as string}
+              />
+            ))}
+          </div>
+
+          {/* Offered only where the provider can actually enumerate its
+              models — the mock and plain OpenAI endpoints show nothing. */}
+          {selectedConfig?.supportsModelDiscovery && (
+            <ModelScanner
+              providerType={providerType}
+              getConfig={() => getValues("config")}
+              modelType={modelType}
+              detectableModelTypes={
+                selectedConfig.detectableModelTypes ?? []
+              }
+              currentModelName={String(watch("config.model_name") ?? "")}
+              modelTypeLabel={MODEL_TYPE_LABELS[modelType] ?? modelType}
+              onApply={applyScannedModel}
+            />
+          )}
+        </Section>
+      )}
+
+      {connectionFields.length === 0 && modelFields.length === 0 && (
+        <Section title="Configuration">
+          <p className="text-xs text-ink-muted">
+            This provider takes no additional configuration.
+          </p>
+        </Section>
+      )}
+
+      {provider && (
+        <Section title="Record" collapsible defaultOpen={false}>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            <dt className="text-xs text-ink-muted">Provider ID</dt>
+            <dd>
+              <CodeValue value={provider.id} copyable />
+            </dd>
+            <dt className="text-xs text-ink-muted">Created</dt>
+            <dd>
+              <CodeValue value={provider.createdAt ?? null} />
+            </dd>
+          </dl>
+        </Section>
+      )}
+    </FormLayout>
   );
 };
 

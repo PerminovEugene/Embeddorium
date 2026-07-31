@@ -8,10 +8,10 @@ import { Dataset } from "../datasets/types";
 import {
   Button,
   Field,
+  FormLayout,
   KeyValueList,
   MetricCard,
   MetricGrid,
-  PanelBody,
   Section,
   Select,
   TextInput,
@@ -99,16 +99,17 @@ export const EvaluationSetDetail: React.FC<EvaluationSetDetailProps> = ({
       )}
     </div>
 
-    {/* Pinned actions, matching the provider and dataset detail panes. */}
+    {/* Pinned actions, matching every other detail pane: destructive on the
+        left, the primary way out of the pane last on the right. */}
     <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-line bg-surface-panel px-3 py-2">
-      <Link to={`/evaluation/${set.id}`}>
-        <Button variant="primary" icon={<ListChecks size={12} />}>
-          Open &amp; annotate
-        </Button>
-      </Link>
-      <Link to={`/evaluation/${set.id}/runs`}>
-        <Button icon={<Play size={12} />}>Runs</Button>
-      </Link>
+      <Button
+        variant="danger"
+        icon={<Trash2 size={12} />}
+        disabled={busy}
+        onClick={() => onDelete(set)}
+      >
+        Delete
+      </Button>
       <div className="ml-auto flex items-center gap-1.5">
         <Button
           icon={<Copy size={12} />}
@@ -117,14 +118,14 @@ export const EvaluationSetDetail: React.FC<EvaluationSetDetailProps> = ({
         >
           Duplicate
         </Button>
-        <Button
-          variant="danger"
-          icon={<Trash2 size={12} />}
-          disabled={busy}
-          onClick={() => onDelete(set)}
-        >
-          Delete
-        </Button>
+        <Link to={`/evaluation/${set.id}/runs`}>
+          <Button icon={<Play size={12} />}>Runs</Button>
+        </Link>
+        <Link to={`/evaluation/${set.id}`}>
+          <Button variant="primary" icon={<ListChecks size={12} />}>
+            Open &amp; annotate
+          </Button>
+        </Link>
       </div>
     </div>
   </>
@@ -150,57 +151,9 @@ export const NewEvaluationSetForm: React.FC<NewEvaluationSetFormProps> = ({
   const { register, handleSubmit } = form;
 
   return (
-    <form
+    <FormLayout
       onSubmit={handleSubmit(onSubmit)}
-      className="flex min-h-0 flex-1 flex-col"
-    >
-      <PanelBody className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex max-w-xl flex-col gap-3">
-          <Field label="Name" htmlFor="eval-set-name" required>
-            <TextInput
-              id="eval-set-name"
-              placeholder="Support questions v1"
-              {...register("name", { required: true })}
-            />
-          </Field>
-
-          <Field
-            label="Prepared dataset"
-            htmlFor="eval-set-dataset"
-            required
-            description="The set pins this dataset's corpus as it is now. Chosen once — every query in the set annotates the same corpus."
-          >
-            <Select
-              id="eval-set-dataset"
-              options={datasets.map((dataset) => ({
-                value: dataset.id,
-                label: dataset.name,
-              }))}
-              {...register("datasetId", { required: true })}
-            />
-          </Field>
-
-          <Field
-            label="Description"
-            htmlFor="eval-set-description"
-            description="What information need this benchmark covers."
-          >
-            <Textarea
-              id="eval-set-description"
-              {...register("description")}
-            />
-          </Field>
-
-          {datasets.length === 0 && (
-            <p className="type-meta text-ink-muted">
-              No prepared datasets available. Prepare a dataset first — a set
-              cannot exist without a corpus to pin.
-            </p>
-          )}
-        </div>
-      </PanelBody>
-
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-line bg-surface-panel px-3 py-2">
+      actions={
         <Button
           type="submit"
           variant="primary"
@@ -209,7 +162,51 @@ export const NewEvaluationSetForm: React.FC<NewEvaluationSetFormProps> = ({
         >
           Create set
         </Button>
+      }
+    >
+      <div className="flex max-w-xl flex-col gap-3">
+        <Field label="Name" htmlFor="eval-set-name" required>
+          <TextInput
+            id="eval-set-name"
+            placeholder="Support questions v1"
+            {...register("name", { required: true })}
+          />
+        </Field>
+
+        <Field
+          label="Prepared dataset"
+          htmlFor="eval-set-dataset"
+          required
+          description="The set pins this dataset's corpus as it is now. Chosen once — every query in the set annotates the same corpus."
+        >
+          <Select
+            id="eval-set-dataset"
+            options={datasets.map((dataset) => ({
+              value: dataset.id,
+              label: dataset.name,
+            }))}
+            {...register("datasetId", { required: true })}
+          />
+        </Field>
+
+        <Field
+          label="Description"
+          htmlFor="eval-set-description"
+          description="What information need this benchmark covers."
+        >
+          <Textarea
+            id="eval-set-description"
+            {...register("description")}
+          />
+        </Field>
+
+        {datasets.length === 0 && (
+          <p className="type-meta text-ink-muted">
+            No prepared datasets available. Prepare a dataset first — a set
+            cannot exist without a corpus to pin.
+          </p>
+        )}
       </div>
-    </form>
+    </FormLayout>
   );
 };

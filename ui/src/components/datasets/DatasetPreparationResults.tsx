@@ -4,6 +4,7 @@ import {
   OutcomeFilter,
   useDatasetArtifacts,
 } from "../../hooks/useDatasetArtifacts";
+import { useRefreshOn } from "../../hooks/usePolling";
 import {
   Badge,
   Button,
@@ -35,10 +36,15 @@ const OUTCOME_OPTIONS = [
  * the outcome filter and the sort — is handled by the server. A dataset can
  * hold tens of thousands of sources, so filtering a locally held page would
  * both miss matches and mis-state the counts.
+ *
+ * While the dataset is preparing, the page's poll timer drives `refreshToken`
+ * and the table fills in as sources are resolved, instead of standing empty
+ * until the reader thinks to hit Refresh.
  */
-const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
-  datasetId,
-}) => {
+const DatasetPreparationResults: React.FC<{
+  datasetId: string;
+  refreshToken?: string | null;
+}> = ({ datasetId, refreshToken = null }) => {
   const {
     items,
     total,
@@ -113,6 +119,10 @@ const DatasetPreparationResults: React.FC<{ datasetId: string }> = ({
     ],
     [],
   );
+
+  // Silent, so the current page and its filters stay on screen while the
+  // refreshed rows land — the reader did not ask for this fetch.
+  useRefreshOn(refreshToken, () => reload({ silent: true }));
 
   const filtering = Boolean(query.trim()) || outcome !== "all";
 

@@ -132,7 +132,7 @@ const ProvidersPage = () => {
               </Panel>
             }
             detail={
-              <Panel className="flex min-h-0 flex-col">
+              <Panel className="flex max-h-full min-h-0 flex-col">
                 <PanelHeader
                   title={
                     selectedProvider ? selectedProvider.name : "New provider"

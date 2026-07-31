@@ -213,7 +213,7 @@ const EvaluationPage = () => {
           }
           detail={
             /* Right: the selected set, or the create form when none is. */
-            <Panel className="flex min-h-0 flex-col">
+            <Panel className="flex max-h-full min-h-0 flex-col">
               <PanelHeader
                 title={selectedSet ? selectedSet.name : "New evaluation set"}
                 description={

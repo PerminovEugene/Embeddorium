@@ -267,7 +267,7 @@ const IngestionPipelinesTab = ({
           detail={
             /* Right: a read-only view of the selected pipeline, or the create
                form when "create new" is active. */
-            <Panel className="flex min-h-0 flex-col">
+            <Panel className="flex max-h-full min-h-0 flex-col">
               <PanelHeader
                 title={
                   selectedPipeline ? selectedPipeline.name : "New pipeline"
@@ -283,17 +283,15 @@ const IngestionPipelinesTab = ({
                   )
                 }
               />
-              <PanelBody className="min-h-0 flex-1 overflow-y-auto">
-                <IngestionPipelineForm
-                  pipeline={selectedPipeline}
-                  providers={providers}
-                  datasets={datasets}
-                  actorConfigs={actorConfigs}
-                  onSubmit={handleSubmit}
-                  submitting={submitting}
-                  disabled={selectedPipeline !== null}
-                />
-              </PanelBody>
+              <IngestionPipelineForm
+                pipeline={selectedPipeline}
+                providers={providers}
+                datasets={datasets}
+                actorConfigs={actorConfigs}
+                onSubmit={handleSubmit}
+                submitting={submitting}
+                disabled={selectedPipeline !== null}
+              />
             </Panel>
           }
         />
