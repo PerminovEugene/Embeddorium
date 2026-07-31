@@ -36,9 +36,6 @@ web sources out of the box, as well as local files placed in the `./sources` fol
 example, let's index the Wikipedia pages about RAG, starting from
 <https://en.wikipedia.org/wiki/Retrieval-augmented_generation>.
 
-I would recommend keeping the depth level no higher than 2 for that link. Otherwise you may
-end up indexing so many pages that it takes hours, or even days.
-
 <img src="assets/screenshots/create_dataset.png" alt="Create a dataset from a Wikipedia source">
 
 You can find more details in
@@ -49,6 +46,9 @@ You can find more details in
 Before a dataset can be indexed, it has to be prepared. In this phase each web page is
 crawled and parsed, and child links are processed the same way. Switch to the **Preparation**
 tab, fill out the form, and press **Prepare dataset**.
+
+I would recommend keeping the depth level no higher than 2 for that link. Otherwise you may
+end up indexing so many pages that it takes hours, or even days.
 
 <img src="assets/screenshots/prepare_dataset.png" alt="Prepare the dataset">
 
@@ -109,12 +109,20 @@ detail or return to them later.
 
 <img src="assets/screenshots/run_search.png" alt="Configure a search over the indexed dataset">
 
-Press **Search**, and after a short wait the table that appears shows the most relevant text chunks
-for your question.
+Press **Search**, and after a short wait a table appears with the most relevant text chunks
+retrieved from the indexed dataset.
 
-Every query is persisted together with its ordered results. Continue with
-[Retrieval](retrieval.md) to configure independent candidate limits, fusion, and reranking,
-and to inspect the results in more depth.
+If you selected the mock provider, the results will look something like this — completely
+random:
+
+<img src="assets/screenshots/random_results.png" alt="Mock results">
+
+But if you selected a real embedding model, even a weak one, you'll get something meaningful:
+
+<img src="assets/screenshots/real_result.png" alt="Real results">
+
+Continue with [Retrieval](retrieval.md) to configure independent candidate limits, fusion, and
+reranking, and to inspect the results in more depth.
 
 ### Stop or remove
 
