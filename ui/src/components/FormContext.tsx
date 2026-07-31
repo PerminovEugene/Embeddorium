@@ -178,7 +178,7 @@ const getDefaultState = (): FormState => ({
   similarities: [Similarity.COSINE],
   pipeline: defaultPipeline(),
   saveResults: true,
-  sourceType: "manual",
+  sourceType: "db",
   selectedRun: null,
   selectedProvider: null,
   matches: [],

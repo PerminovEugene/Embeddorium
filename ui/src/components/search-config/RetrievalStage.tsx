@@ -1,5 +1,4 @@
 import React from "react";
-import { ChevronRight } from "lucide-react";
 import { usePipelineForm } from "./PipelineFormContext";
 import { Field, NumberInput, Select } from "../ui";
 import StageSection, { StageIndexProps } from "./StageSection";

@@ -60,17 +60,18 @@ model server is required.
 
 ## Documentation
 
-- [Quick start](docs/getting-started.md#quick-start)
-- [Ingestion pipelines](docs/ingestion.md#pipelines)
-- [Retrieval](docs/retrieval.md)
-- [Plugins](docs/plugins.md)
-- [Architecture](docs/architecture.md)
-- [Configuration](docs/reference.md#environment-variables) and [API](docs/reference.md#http-api)
-- [Scope and limitations](docs/index.md#scope-and-limitations)
-- [Supported capabilities](docs/reference.md#supported-capabilities)
-- [Contributing](CONTRIBUTING.md)
+- [Quick start](docs/getting-started.md#quick-start) [ready]
+- [Ingestion pipelines](docs/ingestion.md#pipelines) [todo]
+- [Retrieval](docs/retrieval.md) [todo]
+- [Plugins](docs/plugins.md) [todo]
+- [Architecture](docs/architecture.md) [todo]
+- [Configuration](docs/reference.md#environment-variables) [todo]
+- [API](docs/reference.md#http-api) [todo]
+- [Scope and limitations](docs/index.md#scope-and-limitations) [todo]
+- [Supported capabilities](docs/reference.md#supported-capabilities) [todo]
+- [Contributing](CONTRIBUTING.md) [todo]
 
-Browse the full documentation in [docs/index.md](docs/index.md).
+Browse the full documentation in [docs/index.md](docs/index.md) [todo].
 
 ## License
 
