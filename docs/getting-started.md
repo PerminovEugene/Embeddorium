@@ -34,7 +34,9 @@ You can find more details on the [providers concept](concepts/providers.md) page
 
 A dataset is a collection of documents to process for later retrieval. Embeddorium supports
 web sources out of the box, as well as local files placed in the `./sources` folder. For this
-example, let's index Wikipedia pages about RAG.
+example, let's index Wikipedia pages about RAG - 'https://en.wikipedia.org/wiki/Retrieval-augmented_generation'. 
+
+I would recommend to not make depth level higher then 2 for that link, otherwise you might try to index so many pages, so it would take few hours, or even days...
 
 <img src="assets/screenshots/create_dataset.png" alt="Create a dataset from a Wikipedia source">
 
@@ -51,29 +53,27 @@ tab, fill out the form, and press **Prepare dataset**.
 
 ### 4. Create and launch a pipeline
 
-A pipeline is the recipe that turns a prepared dataset into vectors: which chunker splits the
-canonical documents, how many chunks go into one embedding batch, and which provider
-generates the embeddings. Creating one only saves a `pending` run with a full configuration
-snapshot — no work starts yet.
+A pipeline is the recipe that turns a prepared dataset into searchable data.
 
 Go to **Indexing → Pipelines**, press **New pipeline**, give it a name, select the `Wiki rag`
-dataset and the embedding provider from step 1. The chunking defaults are a reasonable
-starting point, so leave them as they are and press **Create pipeline**.
+dataset and the embedding provider from step 1 and 2.
+Pipeline is splitted on small actors and each actor has its own configuration section. 
+After finishing configuration press create pipeline.
 
 <img src="assets/screenshots/create_pipeline.png" alt="Create an indexing pipeline">
 
-Then select the new pipeline in the list and press **Launch**. The run becomes `running`.
-Launching is **refused with HTTP 409** unless the dataset is `prepared` or
-`prepared_with_errors` — a pipeline only indexes an existing corpus, it never fetches or
-parses, so step 3 has to finish first.
+Notice that at this moment pipeline won't do any work yet. You need to find it in the pipelines list and press `launch`. After that you can go for a coffee, most probably it will take some time..
 
-You can find more details on the
+You can find more details about pipeline configuration on the
 [ingestion pipelines concept](concepts/ingestion-pipelines.md) page.
 
 ### 5. Watch indexing
 
-Open **Indexing Runs** and select the run. The page polls a running job every 10 seconds and
-shows per-document status, errors, and chunk counts (`GET /pipeline-runs/{id}/documents`).
+To see some pipeline working details go to **Indexing Runs** tab and select the run.
+
+The page polls a running job every 10 seconds and shows per-document status, errors, and chunk counts.
+
+<img src="assets/screenshots/watchin_indexing.png" alt="Create an indexing pipeline">
 
 The run reaches `completed` when no pipeline document is still active and every scheduled
 embedding batch has finished. Vectors appear in the Qdrant dashboard at
@@ -81,9 +81,20 @@ embedding batch has finished. Vectors appear in the Qdrant dashboard at
 
 ### 6. Run a search
 
-**Search → Select pipeline results**, choose the completed pipeline, enter a query, select
-retrieval mode **Keyword**, keep the final result limit at its default, and submit. Vector and
-hybrid work mechanically with mock vectors, but their dense ranking is random.
+When indexing is finally finished it's time to find something in it!
+
+Let's switch to `Search` page. 
+
+We will search across dataset, so first of all we need to select searchin in `In indexed dataset`,
+and select finished pipeline from step 5.
+
+Then in configuration select the way how to search. If you are not familiar with all of this - no worries, just select `Vector` in `Retrieval mode` and leave other search configuration default.
+
+And finally we need to enter the query, about what exactly we want to find information in our dataset. One of the most popular metrcis, used in rag is `dot product` and our initial source link has direct link to article about it `https://en.wikipedia.org/wiki/Dot_product`, so that page also should be indexed. Let's search by `What is dot product measure`.
+
+At the bottom you can find switch `Save run to Search Lab` - let's turn it on, without it results won't be saved in databases and we won't be able to inpect it in details or return to it later.
+
+Press search and after some loading you can see the most relevant data about your question in the appeared table.
 
 Each query is persisted with its ordered results. Continue with
 [Retrieval](retrieval.md) to configure independent candidate limits, fusion, and reranking.
