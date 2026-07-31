@@ -24,6 +24,7 @@ from backend.server.projection.router import router as projection_router
 from backend.server.providers.router import router as providers_router
 from backend.server.search.router import router as search_router
 from backend.server.source_files.router import router as source_files_router
+from backend.server.system.router import router as system_router
 from backend.server.variable_groups.router import router as variable_groups_router
 from backend.shared import config
 from backend.shared.clients.queue.queue_client import QueueClient
@@ -89,6 +90,7 @@ app.include_router(chunkers_router)
 app.include_router(actor_configs_router)
 app.include_router(variable_groups_router)
 app.include_router(projection_router)
+app.include_router(system_router)
 
 
 @app.get("/health")

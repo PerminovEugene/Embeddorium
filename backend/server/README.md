@@ -43,6 +43,7 @@ schemas, and logic in one folder, instead of being split across top-level
 | `chunkers/`                  | `/chunkers` read-only plugin metadata — `router`, `schemas`       |
 | `actor_configs/`             | `/actor-configs` read-only per-actor strategy metadata — `router`, `schemas` |
 | `source_files/`              | `/source-files` browse endpoint — `router`, `schemas`, `service`, `source_root` |
+| `system/`                    | `/system/reset` — wipe Postgres/Qdrant/RabbitMQ/artifacts — `router`, `schemas`, `maintenance` |
 
 `compare/embedder.py`'s `get_embeddings` is shared: `search/service` imports it
 rather than duplicating the provider-dispatch, so `/compare` and `/search` embed

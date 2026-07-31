@@ -4,6 +4,7 @@ import {
   GitBranch,
   ListChecks,
   Search,
+  Settings,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -21,11 +22,12 @@ export interface NavItem {
  * Primary navigation.
  *
  * Deliberately limited to routes that exist and are backed by real endpoints.
- * The original brief also called for a configuration section (Rerankers,
- * Chunking, Metadata Fields, Settings) and a workspace switcher — the backend
- * has no endpoints, pages or project concept behind any of those, so shipping
- * them would mean shipping dead controls. They are omitted until there is
- * something for them to open.
+ * The original brief also called for configuration entries (Rerankers,
+ * Chunking, Metadata Fields) and a workspace switcher — the backend has no
+ * endpoints, pages or project concept behind any of those, so shipping them
+ * would mean shipping dead controls. They are omitted until there is something
+ * for them to open. Settings is here because one such thing now exists:
+ * `POST /system/reset`.
  */
 export const NAV_ITEMS: NavItem[] = [
   {
@@ -58,5 +60,11 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Indexing",
     icon: GitBranch,
     hint: "Configure ingestion pipelines and monitor indexing runs",
+  },
+  {
+    to: "/settings",
+    label: "Settings",
+    icon: Settings,
+    hint: "Workspace maintenance, including a full reset",
   },
 ];

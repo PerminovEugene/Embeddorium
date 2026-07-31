@@ -7,6 +7,7 @@ import IndexingPage from "./pages/IndexingPage";
 import EvaluationPage from "./pages/EvaluationPage";
 import EvaluationSetBuilderPage from "./pages/EvaluationSetBuilderPage";
 import EvaluationRunsPage from "./pages/EvaluationRunsPage";
+import SettingsPage from "./pages/SettingsPage";
 
 function App() {
   return (
@@ -34,6 +35,7 @@ function App() {
         <Route path="evaluation" element={<EvaluationPage />} />
         <Route path="evaluation/:setId" element={<EvaluationSetBuilderPage />} />
         <Route path="evaluation/:setId/runs" element={<EvaluationRunsPage />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
     </Routes>
   );
