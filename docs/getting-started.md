@@ -27,7 +27,7 @@ cross-encoder, if you have one available.
 
 <img src="assets/screenshots/create_provider.png" alt="Create a provider">
 
-You can find more details in [Providers](plugins.md#providers).
+You can find more details in [Providers](providers.md).
 
 ### 2. Create a dataset
 

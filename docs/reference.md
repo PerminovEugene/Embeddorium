@@ -273,6 +273,7 @@ Statuses: **Supported** — implemented and usable. **Experimental** — present
 | Provider type | Capability | Status | Notes |
 | --- | --- | --- | --- |
 | `mock` | `embedding` | Supported | Random vectors; flow validation only |
+| `mock` | `cross-encoder` | Supported | Random permutation; exercises the rerank stage without a server |
 | `ollama` | `embedding` | Supported | External/host service |
 | `openai` | `embedding` | Supported | OpenAI-compatible; no explicit client HTTP timeout |
 | `rerank_server` | `cross-encoder` | Supported | Jina/Cohere-style HTTP contract; reranks vector, keyword, or hybrid candidates |

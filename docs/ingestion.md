@@ -271,7 +271,7 @@ restart — discovery is cached per process. To write one, see
    curl -sS http://localhost:8000/datasets/<dataset-uuid>
    ```
 
-4. **Create an [embedding provider](plugins.md#providers)**, then create and launch a
+4. **Create an [embedding provider](providers.md)**, then create and launch a
    pipeline as shown in [Pipelines](#pipelines).
 
 5. **Monitor** with `GET /pipeline-runs/{id}/documents`, then
@@ -378,3 +378,26 @@ scripts/full-clean.sh       # purge queues, drop Qdrant collections, reset schem
 ```
 
 `full-clean.sh` is destructive to local data.
+
+## How pipelines and searches use a provider
+
+Two very different bindings, and the difference matters when you edit or delete a provider:
+
+| Consumer | Capability | Bound | Effect of editing the provider afterwards |
+| --- | --- | --- | --- |
+| Ingestion pipeline (`embed_chunks`) | `embedding` | **Snapshot** — the whole provider row is copied into `actor_configs.embed_chunks.provider` at run creation | None. The run keeps embedding with what it recorded |
+| Search over an indexed dataset | `embedding` | Read from the selected run's snapshot | None — and that is the point: the query is embedded with exactly the model the collection was indexed with |
+| Reranking stage of a search | `cross-encoder` | **Live**, by provider id at search time | Takes effect on the next search |
+| Compare mode and vector-space projection | `embedding` | Selected per request / read from the run | Compare uses the provider you pick in the form |
+
+Creating a pipeline requires a provider whose capability is `embedding` — anything else is a
+`400`. Creation then **probes the provider for its vector dimension**, because the Qdrant
+collection name carries it
+(`<QDRANT_COLLECTION_BASE>_<dataset>_<provider>_<model>_d<dim>`). An unreachable provider
+therefore fails the request with `503` rather than guessing a dimension and splitting one
+model's vectors across two collections.
+
+Reranking is validated up front too: a provider id that does not resolve, or that is not a
+`cross-encoder`, is a request error. A reranker that resolves but whose *endpoint* fails at
+search time degrades instead — you get the retrieval ordering back, marked as a degraded
+stage in the Search Lab rather than silently passed off as reranked.

@@ -61,6 +61,7 @@ model server is required.
 ## Documentation
 
 - [Quick start](docs/getting-started.md#quick-start) [ready]
+- [Providers](docs/providers.md) [ready]
 - [Ingestion pipelines](docs/ingestion.md#pipelines) [todo]
 - [Retrieval](docs/retrieval.md) [todo]
 - [Plugins](docs/plugins.md) [todo]

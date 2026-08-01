@@ -59,7 +59,7 @@ delete — see the [Estonian legal-act example](#example-processing-estonian-leg
 | Format parser | `backend/plugins/parse_source/formats` | `FormatParser` | (via parse strategy) | `html`, `xml`, `plain` |
 | Chunker | `backend/plugins/chunkers` | `Chunker` | `GET /chunkers`, `GET /actor-configs` | `text_markdown` (default), `text_fixed`, `text_recursive`, `text_section`, `text_sentence`, `text_sliding_window` |
 | Embed actor strategy | `backend/plugins/embed_chunks` | strategy base | `GET /actor-configs` | `standard` |
-| Provider type | `backend/plugins/provider_types/<name>` | `ProviderTypeAdapter` | `GET /providers/configs` | `mock`, `ollama`, `openai` |
+| Provider type | `backend/plugins/provider_types/<name>` | `ProviderTypeAdapter` | `GET /providers/configs` | `mock`, `ollama`, `openai`, `rerank_server` |
 | Provider capability | `.../<name>/model_types` | `ModelTypeHandler` | `GET /providers/configs` | `embedding`, `cross-encoder` |
 
 ### Frontend coverage
@@ -232,24 +232,9 @@ Provider { id, name, provider_type, model_type, config, created_at }
 flat `config` JSON object is validated against the adapter's connection fields plus the
 selected capability handler's fields.
 
-### Built-in provider types
-
-| Type | Capability | Connection fields | Model fields (defaults) |
-| --- | --- | --- | --- |
-| `mock` | `embedding` | none (builtin) | `mock_dim` (`4096`) |
-| `ollama` | `embedding` | `url` (`http://localhost`), `port` (`11434`) | `model_name` (`qwen3-embedding`) |
-| `openai` | `embedding` | `url` (`https://api.openai.com/v1`), `port` (unset), `api_key` | `model_name` (`text-embedding-3-small`) |
-| `rerank_server` | `cross-encoder` | `url` (`http://localhost`), `port` (`8012`), `api_key` | `model_name` (`BAAI/bge-reranker-v2-m3`), `rerank_path` (`v1/rerank`) |
-
-Only the *form defaults* are env-sourced (`OLLAMA_URL`, `OLLAMA_PORT`, `OPENAI_BASE_URL`,
-`RERANKER_URL`, `RERANKER_PORT`, `RERANKER_PATH`); the saved provider record is
-authoritative. Read live defaults from `GET /providers/configs`.
-
-`cross-encoder` is served by `rerank_server`, **not** by `ollama`. Ollama exposes no rerank
-route on any path, so a reranker pointed at `:11434` 404s on every search and degrades to the
-un-reranked ordering. `rerank_server` points at anything speaking the Jina/Cohere rerank
-contract — llama.cpp, Infinity, TEI, vLLM, Jina, Cohere. See
-[Running a reranker locally](retrieval.md#running-a-reranker-locally).
+This section covers the *plugin contract*. For the built-in provider types and their fields,
+configuring one from the UI, model scanning, and troubleshooting, see
+[Providers](providers.md).
 
 ### Model discovery (optional)
 
@@ -286,16 +271,9 @@ Network failures must be raised as `ModelDiscoveryError` (the API maps it to 502
 A pipeline requires a provider whose `model_type` is `embedding` (HTTP 400 otherwise). The
 entire provider record is copied into `actor_configs.embed_chunks.provider`. Both ingestion and
 semantic query embedding resolve their client from that snapshot, so a search uses exactly the
-model the pipeline indexed with.
-
-Reranking is different: it takes the ID of a current `cross-encoder` provider at search time
-and is never part of a pipeline snapshot.
-
-### Networking
-
-Provider URLs must be reachable from the process making the request. The embedding worker and
-API server run in containers under Compose, so a model on a Docker Desktop host is normally
-reached at `http://host.docker.internal`, not `localhost`.
+model the pipeline indexed with. Reranking is different: it takes the ID of a current
+`cross-encoder` provider at search time and is never part of a pipeline snapshot — see
+[How pipelines and searches use a provider](providers.md#how-pipelines-and-searches-use-a-provider).
 
 ### Contract
 

@@ -112,6 +112,7 @@ itself covers the full lifecycle — see [MCP server](mcp-server.md).
 | --- | --- |
 | [Getting started](getting-started.md) | Install, quick start, local development, testing |
 | [Architecture](architecture.md) | Services, the two workflows, ingestion and retrieval flow, domain model, security |
+| [Providers](providers.md) | Model endpoints: provider types, capabilities, the Providers page, model scanning, |
 | [Ingestion](ingestion.md) | Datasets, preparation, pipelines, chunking, walkthroughs, troubleshooting |
 | [Retrieval](retrieval.md) | Staged search configuration, retrieval methods, fusion algorithms, reranking, search comparison, evaluation, and possible improvements |
 | [Plugins](plugins.md) | The plugin model, the API contract, and how to add one |
