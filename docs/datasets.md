@@ -40,38 +40,34 @@ against a dataset that is not prepared is refused with a `409`.
 
 ## The data model
 
-Four entities. Datasets, crawl targets and documents carry a `dataset_id`; a source fetch
-hangs off its crawl target:
+Four tables. One holds what you configured; the other three are written by preparation, one
+row per source it processes.
 
-```text
-Dataset { id, name, source_type, url | paths[], prep_config,
-          preparation_status, prepared_at, preparation_generation,
-          corpus_fingerprint, created_at }
-  └─ CrawlTarget { id, dataset_id, original_url, normalized_url, status, depth,
-                   document_id, parent_document_id, skip_reason, error,
-                   log_dir, processed_at }
-       ├─ SourceFetch { crawl_target_id, final_url, http_status, content_type,
-       │                content_hash, raw_content_path, redirect_chain }
-       └─ Document    { id, dataset_id, crawl_target_id, source_url, normalized_url,
-                        final_url, content_type, parser_name, parser_output_format,
-                        text_hash, text_path }
-```
-
-| Entity | Table | What it is |
+| Entity | Table | What it holds |
 | --- | --- | --- |
-| Dataset | `datasets` | The corpus: its sources, its preparation config, its lifecycle |
-| Crawl target | `crawl_targets` | One source — a URL or a file — and its progress through preparation |
-| Source fetch | `source_fetches` | The retrieval provenance of one target, plus the path to its raw bytes |
-| Document | `documents` | The canonical parsed text of one target, plus the path to it on disk |
+| Dataset | `datasets` | Name, source type, the seed URL or path list, `prep_config`, and the preparation lifecycle |
+| Crawl target | `crawl_targets` | One source and where it sits in the preparation chain: normalized URL, depth, status, error or skip reason |
+| Source fetch | `source_fetches` | What retrieval returned for that target — final URL, HTTP status, content type, content hash, and the path to the raw bytes |
+| Document | `documents` | The canonical parsed text of that target: the path to it on disk, its `text_hash`, and which parser produced it |
+
+The **crawl target is the unit of work** — not the URL, not the document. Each stage claims a
+target with a compare-and-set on its status, artifacts on disk are keyed by target id, and the
+dataset is prepared when no target is still active. Everything else is attached to one:
+crawl targets and documents also carry a `dataset_id` so the corpus can be queried and purged
+in one scope, while a source fetch has only a `crawl_target_id` (unique — one fetch per
+target), because it describes a retrieval rather than corpus content. Links found during
+parsing land in `discovered_links` against the document they came from. Deleting a dataset
+cascades through all of it.
 
 A dataset row carries no source rows of its own: **a source only becomes a crawl target when
 preparation reaches it.** A newly created dataset holds a seed URL or a path list and nothing
 else, which is why the Preparation results tab is empty until the first run.
 
-A target that produced a document is the normal outcome. A target with a fetch row but no
-document was retrieved and then filtered out, skipped by the parser, or failed after the
-fetch. A target with neither never got a successful fetch at all — an unsupported content
-type, or a fetch error.
+Because the three preparation rows are written at different stages, which ones exist tells you
+how far a source got. Target, fetch and document is the normal outcome. A fetch with no
+document means the source was retrieved and then filtered out, skipped by the parser, or
+failed after the fetch. A bare target never got a successful fetch at all — an unsupported
+content type, or a fetch error.
 
 `prep_config` is a JSONB column on the dataset row, read and written through its own endpoint
 rather than through the dataset body — see [Preparation config](#preparation-config).

@@ -10,6 +10,50 @@ Providers are the first thing you create in a new workspace, and the
 
 <img src="assets/screenshots/create_provider_full.png" alt="The Providers page: the registry on the left, the provider form on the right">
 
+
+## Create a provider
+
+Go to **Providers**. The page is a registry on the left and a form on the right; press
+**New provider** to start a blank one.
+
+1. **Identity.** Give it a **Name** you will recognise in a pipeline dropdown six weeks from
+   now — the provider type and model are shown next to it everywhere, so
+   `ollama-nomic-embed` beats `provider 2`. Then pick the **Provider type** and the
+   **Capability**. The panel underneath shows the selected adapter's id, its runtime badge
+   (`builtin` / `remote`) and its description.
+2. **Connection.** The endpoint this provider talks to. The section is omitted entirely for
+   in-process providers — the mock has nothing to connect to.
+3. **Model configuration.** The settings for the capability you chose. For Ollama, press
+   **Scan for models** and pick one instead of typing a tag.
+4. Press **Create provider**. An **Unsaved changes** marker sits next to the button whenever
+   the form differs from what is saved.
+
+Switching **Provider type** re-seeds the whole config with the new type's defaults, since no
+setting is meaningfully shared across runtimes. Switching **Capability** keeps your
+connection values and re-seeds only the model fields.
+
+Saving an existing provider requires an actual edit — **Save changes** stays disabled until
+the form is dirty. The collapsed **Record** section on a saved provider carries its
+**Provider ID** (copyable, and what the API and MCP tools take) and its creation time.
+
+There is deliberately **no "Test connection" button** and no health readout: the backend
+exposes no endpoint that could answer honestly, and a green light that means nothing is worse
+than no light. The first real check is creating a pipeline, which probes the provider for its
+vector dimension and fails loudly if it cannot be reached.
+
+### Editing and deleting
+
+- **Editing** a provider changes what future pipelines and reranked searches use. Existing
+  runs are untouched, since they carry their own snapshot.
+- Changing the model (or its vector size) on a provider means the next pipeline built from it
+  gets a **different collection name**, and so its own collection. That is intentional: two
+  vector spaces must never land in one collection.
+- **Deleting** a provider is not blocked and does not break existing runs — they keep
+  embedding and searching from their snapshot. What breaks is anything that resolves it by id:
+  new pipelines cannot select it, and a saved search configuration naming it as its reranker
+  drops back to no selection.
+
+
 ## The model: a connection plus a capability
 
 A provider is stored in PostgreSQL as one flat row:
@@ -136,48 +180,6 @@ connection, and a reranker's connection is not an Ollama server.
 `model_name` is passed through to the server. llama.cpp ignores it (it serves whatever `-m`
 loaded), while Infinity and vLLM validate it. Start one locally with
 [Running a reranker locally](retrieval.md#running-a-reranker-locally).
-
-## Create a provider
-
-Go to **Providers**. The page is a registry on the left and a form on the right; press
-**New provider** to start a blank one.
-
-1. **Identity.** Give it a **Name** you will recognise in a pipeline dropdown six weeks from
-   now — the provider type and model are shown next to it everywhere, so
-   `ollama-nomic-embed` beats `provider 2`. Then pick the **Provider type** and the
-   **Capability**. The panel underneath shows the selected adapter's id, its runtime badge
-   (`builtin` / `remote`) and its description.
-2. **Connection.** The endpoint this provider talks to. The section is omitted entirely for
-   in-process providers — the mock has nothing to connect to.
-3. **Model configuration.** The settings for the capability you chose. For Ollama, press
-   **Scan for models** and pick one instead of typing a tag.
-4. Press **Create provider**. An **Unsaved changes** marker sits next to the button whenever
-   the form differs from what is saved.
-
-Switching **Provider type** re-seeds the whole config with the new type's defaults, since no
-setting is meaningfully shared across runtimes. Switching **Capability** keeps your
-connection values and re-seeds only the model fields.
-
-Saving an existing provider requires an actual edit — **Save changes** stays disabled until
-the form is dirty. The collapsed **Record** section on a saved provider carries its
-**Provider ID** (copyable, and what the API and MCP tools take) and its creation time.
-
-There is deliberately **no "Test connection" button** and no health readout: the backend
-exposes no endpoint that could answer honestly, and a green light that means nothing is worse
-than no light. The first real check is creating a pipeline, which probes the provider for its
-vector dimension and fails loudly if it cannot be reached.
-
-### Editing and deleting
-
-- **Editing** a provider changes what future pipelines and reranked searches use. Existing
-  runs are untouched, since they carry their own snapshot.
-- Changing the model (or its vector size) on a provider means the next pipeline built from it
-  gets a **different collection name**, and so its own collection. That is intentional: two
-  vector spaces must never land in one collection.
-- **Deleting** a provider is not blocked and does not break existing runs — they keep
-  embedding and searching from their snapshot. What breaks is anything that resolves it by id:
-  new pipelines cannot select it, and a saved search configuration naming it as its reranker
-  drops back to no selection.
 
 ## Form defaults from the environment
 
