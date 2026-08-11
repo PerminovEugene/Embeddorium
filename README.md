@@ -62,8 +62,10 @@ model server is required.
 
 - [Quick start](docs/getting-started.md#quick-start) [ready]
 - [Providers](docs/providers.md) [ready]
+- [Datasets](docs/datasets.md) [ready]
 - [Ingestion pipelines](docs/ingestion.md#pipelines) [todo]
 - [Retrieval](docs/retrieval.md) [todo]
+- [Evaluation](docs/evaluation.md) [ready]
 - [Plugins](docs/plugins.md) [todo]
 - [Architecture](docs/architecture.md) [todo]
 - [Configuration](docs/reference.md#environment-variables) [todo]

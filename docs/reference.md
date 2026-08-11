@@ -123,6 +123,8 @@ plugin `FieldSpec.key` values stay snake_case. There is no authentication.
 
 ### Datasets and the prepared corpus
 
+Described in full, with `curl` examples, in [Datasets](datasets.md#api-reference).
+
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/datasets` | List datasets, newest first |
@@ -132,10 +134,12 @@ plugin `FieldSpec.key` values stay snake_case. There is no authentication.
 | DELETE | `/datasets/{id}` | Delete a dataset and its artifact tree |
 | GET | `/datasets/{id}/prep-config` | Read the fully resolved preparation config |
 | PUT | `/datasets/{id}/prep-config` | Replace it; invalidates the corpus. 409 while preparing |
-| POST | `/datasets/{id}/prepare` | Start preparation. 409 if already running |
+| POST | `/datasets/{id}/prepare` | Purge the old corpus and start preparation. 409 if already running, or if relevance judgments would be lost without `force=true` |
 | GET | `/datasets/{id}/targets` | Paginated per-source preparation progress (`limit`, `offset`) |
+| GET | `/datasets/{id}/source-artifacts` | Paginated per-source outcomes and artifact paths, plus `outcomeCounts`. Optional `outcome=` filter |
+| GET | `/datasets/{id}/source-artifacts/{targetId}/content` | Raw or parsed source text (`kind=raw\|parsed`, optional `start`/`end`) |
 | GET | `/datasets/{id}/corpus` | Current corpus provenance (generation, fingerprint) |
-| GET | `/datasets/{id}/documents` | Paginated canonical documents (`limit` ≤ 500, `offset`) |
+| GET | `/datasets/{id}/documents` | Paginated canonical documents (`limit` ≤ 100, `offset`) |
 | GET | `/datasets/{id}/documents/{documentId}` | One canonical document's metadata |
 | GET | `/datasets/{id}/documents/{documentId}/content` | Canonical text, optionally sliced by `start`/`end` offsets |
 

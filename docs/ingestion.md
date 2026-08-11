@@ -1,128 +1,40 @@
 # Ingestion
 
 Getting content into Embeddorium is two steps: **prepare a dataset** into canonical
-documents, then **index it** with one or more pipelines. For the actor-level design, see
-[Architecture](architecture.md#the-two-workflows).
+documents, then **index it** with one or more pipelines. This page covers the second step —
+pipelines, chunking, and the walkthroughs that tie the two together. For the actor-level
+design, see [Architecture](architecture.md#the-two-workflows).
 
-## Datasets and sources
+## Prepared datasets
 
-A **dataset** is the reusable corpus boundary. It owns where content comes from *and* how it
-becomes canonical parsed documents: source URLs and paths, crawl scope, fetch and validation
-settings, filtering, parser selection, and the resulting documents.
-
-A **source** is one input target within it — a single web seed URL or a local file/directory
-path.
-
-Chunking, embeddings, and vector storage are *not* dataset concerns. They belong to
-[pipelines](#pipelines).
-
-```text
-WebDataset   { id, name, source_type="web",   url,     preparation_status, ... }
-LocalDataset { id, name, source_type="local", paths[], preparation_status, ... }
-```
+A **dataset** is the reusable corpus boundary: it owns source URLs and paths, crawl scope,
+fetch and validation settings, filtering, parser selection, and the canonical parsed documents
+that come out of them. Chunking, embeddings and vector storage are *not* dataset concerns —
+they belong to [pipelines](#pipelines).
 
 ```sh
 curl -sS -X POST http://localhost:8000/datasets \
   -H 'Content-Type: application/json' \
   -d '{"name":"example","sourceType":"web","url":"https://example.com"}'
-```
 
-### Web sources
-
-A web dataset stores only the seed URL. If it has no `http://` or `https://` scheme, the
-seeder prepends `https://`. During preparation, Embeddorium fetches the seed page and can
-schedule discovered links from the same origin.
-
-Discovered links are normalized by removing the query and fragment, lowercasing scheme and
-host, removing default ports, and trimming a non-root trailing slash. This deduplicates URLs
-so one source is not processed twice within a dataset. The built-in validation strategy
-permits the seed and restricts child links to the parent document's origin.
-
-### Local sources
-
-A local dataset stores paths relative to `SOURCE_ROOT` (default `sources`). Use the UI
-source browser to select a file or directory; it rejects traversal outside the source root.
-
-```sh
-curl -sS -X POST http://localhost:8000/datasets \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"local-laws","sourceType":"local","paths":["xml.2026.en"]}'
-```
-
-During preparation, directories are searched recursively for `*.xml` and files are queued
-individually. The local validation plugin resolves each file to an absolute path and records
-a `file://` identity for deduplication. General-purpose local file ingestion is not
-supported.
-
-The API seeder accepts absolute paths for administrative use, but Compose workers can only
-read paths visible inside their containers (`./sources` is bind-mounted to `/app/sources`).
-
-## Preparing a dataset
-
-A dataset must be prepared before any pipeline can index it.
-
-```text
-not_prepared -> preparing -> prepared | prepared_with_errors | failed
-```
-
-```sh
 curl -sS -X POST http://localhost:8000/datasets/<dataset-uuid>/prepare
-curl -sS 'http://localhost:8000/datasets/<dataset-uuid>/targets?limit=50&offset=0'
 ```
 
-Preparation fetches, filters, and parses every source and stores canonical documents under
-`{DATASETS_DIR}/{dataset_uuid}/parsed/`. It creates **no** chunks, embeddings, or vector
-collections. `POST /datasets/{id}/prepare` returns 409 if preparation is already in flight.
+Preparation fetches, filters and parses every source and stores canonical documents under
+`{DATASETS_DIR}/{dataset_uuid}/parsed/`. It creates **no** chunks, embeddings or vector
+collections, and a pipeline cannot launch until the dataset reaches `prepared` or
+`prepared_with_errors`.
 
-Browse the result:
+[Datasets](datasets.md) is the full reference:
 
-```sh
-curl -sS 'http://localhost:8000/datasets/<dataset-uuid>/documents?limit=50&offset=0'
-curl -sS http://localhost:8000/datasets/<dataset-uuid>/documents/<document-uuid>
-curl -sS http://localhost:8000/datasets/<dataset-uuid>/corpus
-```
-
-### Preparation config
-
-Everything about turning sources into documents lives in the dataset's `prep_config`. Read
-and replace it with `GET`/`PUT /datasets/{id}/prep-config`. Keys are snake_case.
-
-| Block | Fields (defaults) |
+| Topic | Where |
 | --- | --- |
-| `validate_source` | `normalize_urls` (`true`), `dedup` (`true`) |
-| `fetch_source` | `verify_tls` (`true`), `timeout_seconds` (`30`), `allowed_content_types` (`""`) |
-| `parse_source` | `parser` (`"auto"`) |
-| `filter_documents` | `enabled` (`true`), `keywords` (`""`), `exclude_keywords` (`""`) |
-| `schedule_discovered_links` | `follow_child_links` (`true`), `follow_cross_domain` (`false`), `max_depth` (`3`) |
-
-```sh
-curl -sS -X PUT http://localhost:8000/datasets/<dataset-uuid>/prep-config \
-  -H 'Content-Type: application/json' \
-  -d '{"schedule_discovered_links": {"follow_child_links": false}}'
-```
-
-Notes:
-
-- `follow_child_links` and `max_depth` are enforced. Root sources are depth `0`; links
-  discovered from a source at `max_depth` are recorded but not scheduled. `follow_cross_domain`
-  is stored but not yet enforced; discovered links remain restricted to the parent origin.
-- The filter's include list (`keywords`) passes a document that matches at least one keyword
-  in its title, or its body when there is no title. Any `exclude_keywords` match on title or
-  body drops it. Exclude wins. Empty lists pass everything.
-- `parse_source.parser` forces a parser instead of selecting by content type. `"auto"` keeps
-  content-type selection.
-- `allowed_content_types` further restricts the parser registry's supported types; empty
-  means no extra restriction.
-
-### Invalidation
-
-Replacing the prep config, or changing the dataset's `source_type`, `url`, or `paths`, resets
-the dataset to `not_prepared`. Renaming does not. `PUT /datasets/{id}/prep-config` returns
-409 while preparation is running.
-
-Existing pipelines keep their provenance and are never silently repointed at new content.
-Preparing again bumps `preparation_generation`; if the resulting text is byte-identical, the
-recomputed `corpus_fingerprint` matches and evaluation sets pinned to it stay current.
+| Sources, URL normalization, crawl scope, the XML-only local limit | [Web datasets](datasets.md#web-datasets), [Local datasets](datasets.md#local-datasets) |
+| The Datasets page, preparation results, the artifact viewer | [The Datasets page](datasets.md#the-datasets-page) |
+| The lifecycle, the actor chain, where artifacts land on disk | [Preparation](datasets.md#preparation) |
+| Every `prep_config` block, field and default | [Preparation config](datasets.md#preparation-config) |
+| What invalidates a corpus, and what re-preparing destroys | [Invalidation and re-preparation](datasets.md#invalidation-and-re-preparation) |
+| Every dataset endpoint | [API reference](datasets.md#api-reference) |
 
 ## Pipelines
 
@@ -236,7 +148,7 @@ curl -sS -X POST http://localhost:8000/pipeline-runs \
 Create several pipelines over the **same prepared dataset**, differing only in the
 `chunk_document` block. Each records its chunker and settings in its snapshot, so results
 stay attributable. Compare them on the [Compare tab](retrieval.md#comparing-searches) or score
-them with an [evaluation run](retrieval.md#retrieval-evaluation).
+them with an [evaluation run](evaluation.md#run-an-evaluation).
 
 Because the Qdrant collection is named per dataset, this works only while the embedding
 dimension and distance are unchanged. Comparing incompatible embedding models needs a
@@ -248,7 +160,7 @@ restart — discovery is cached per process. To write one, see
 
 ## Walkthrough: a website
 
-1. **Create the dataset.**
+1. **Create the [web dataset](datasets.md#web-datasets).**
 
    ```sh
    curl -sS -X POST http://localhost:8000/datasets \
@@ -256,7 +168,8 @@ restart — discovery is cached per process. To write one, see
      -d '{"name":"example","sourceType":"web","url":"https://example.com"}'
    ```
 
-2. **Bound the crawl** for a first run.
+2. **Bound the [crawl scope](datasets.md#crawl-scope)** for a first run, so you are not
+   waiting on a site-wide crawl to see whether the rest works.
 
    ```sh
    curl -sS -X PUT http://localhost:8000/datasets/<dataset-uuid>/prep-config \
@@ -264,7 +177,8 @@ restart — discovery is cached per process. To write one, see
      -d '{"schedule_discovered_links": {"follow_child_links": false}}'
    ```
 
-3. **Prepare**, and wait for `preparationStatus` to reach `prepared`.
+3. **[Prepare](datasets.md#preparation)**, and wait for `preparationStatus` to reach
+   `prepared`.
 
    ```sh
    curl -sS -X POST http://localhost:8000/datasets/<dataset-uuid>/prepare
@@ -282,7 +196,8 @@ restart — discovery is cached per process. To write one, see
 1. **Add XML files** under `sources/` (configurable via `SOURCE_ROOT`). Compose bind-mounts
    this directory into every worker.
 
-2. **Create the dataset**, selecting a file or folder in the UI source browser, or by API:
+2. **Create the [local dataset](datasets.md#local-datasets)**, selecting a file or folder in
+   the UI source browser, or by API:
 
    ```sh
    curl -sS -X POST http://localhost:8000/datasets \
@@ -290,8 +205,7 @@ restart — discovery is cached per process. To write one, see
      -d '{"name":"local-laws","sourceType":"local","paths":["xml.2026.en"]}'
    ```
 
-   A directory is searched recursively for `*.xml`. An individual path is queued directly and
-   validated for existence and readability.
+   A directory is searched recursively for `*.xml`; an individual path is queued directly.
 
 3. **Prepare** exactly as for a web dataset. Preparation publishes one `validate_source`
    message per matched XML file.
@@ -344,13 +258,16 @@ Permanent conditions update the crawl target instead of retrying:
 | `failed_transient` | Transient fetch error surfaced after retries |
 
 Every actor declares `max_retries=3`; transient conditions retry with backoff before becoming
-terminal.
+terminal. The **Preparation results** tab groups these statuses into five outcomes and
+explains each one — see
+[Preparation results](datasets.md#preparation-results).
 
 ### Unsupported content
 
 Built-in parsing supports HTML/XHTML, plain text, and XML. The parser selector lists `pdf`,
-but no PDF parser plugin exists, so PDF sources are skipped as unsupported. Local ingestion
-accepts `*.xml` only. Web responses over 10 MiB are rejected.
+but no PDF parser plugin exists and `application/pdf` is not a supported content type, so a
+PDF source is rejected at fetch time and its target ends at `skipped_unsupported`. Local
+ingestion accepts `*.xml` only. Web responses over 10 MiB are rejected.
 
 ### Launching a pipeline returns 409
 
@@ -368,7 +285,8 @@ Re-run `scripts/migrate.sh` and inspect its output and the `postgres` service lo
 Under Compose, canonical artifacts are bind-mounted to `tmp/datasets/{dataset_uuid}/` with
 `raw/` and `parsed/` subtrees keyed by crawl target ID. Per-run logs are under
 `tmp/pipeline_run/{pipeline_run_id}/logs/`. Comparing parsed text against the chunks in the
-database shows exactly what each stage produced.
+database shows exactly what each stage produced. The same raw and parsed text is readable
+without a shell from the [Source artifacts](datasets.md#source-artifacts) tab.
 
 ### Reset local state
 

@@ -66,7 +66,7 @@ A React 19 single-page application (TypeScript, Vite 6) calling `VITE_SERVER_URL
 | Path | Header label | Purpose |
 | --- | --- | --- |
 | `/` | Search | Four tabs over one workspace, selected by `?tab=`: **Search** (manual embedding comparison or pipeline-scoped retrieval), **Compare** (`?tab=compare`, compare persisted search executions), **History** (`?tab=history`, browse saved searches and their stored results), and **Queries** (`?tab=queries`, manage reusable search queries). `/search-comparison` redirects to the Compare tab. |
-| `/datasets` | Datasets | Create/view/delete datasets, edit prep config, prepare, browse the corpus |
+| `/datasets` | Datasets | Create/view/delete datasets, edit prep config, prepare, inspect per-source outcomes and artifacts — see [Datasets](datasets.md#the-datasets-page) |
 | `/evaluation` | Evaluation | Evaluation sets, annotation workspace, evaluation runs |
 | `/providers` | LLM Providers | Create/view/delete provider configs |
 | `/ingestion-pipelines` | Pipelines | Create, inspect, launch, relaunch, delete pipelines |
@@ -124,6 +124,12 @@ Renaming a dataset does **not** invalidate it. Entering `preparing` bumps
 `preparation_generation`; completion records a recomputed `corpus_fingerprint`. Existing
 pipelines keep clear provenance of the prepared state they were built from; a changed
 dataset is never silently treated as safely indexed.
+
+Invalidation only changes the status. Preparation itself is what purges: every run first
+deletes the dataset's documents, crawl targets, chunks, Qdrant points and on-disk artifacts,
+so re-preparing empties every index built from that dataset while leaving the pipeline runs
+themselves intact. See
+[Invalidation and re-preparation](datasets.md#invalidation-and-re-preparation).
 
 ## Ingestion flow
 

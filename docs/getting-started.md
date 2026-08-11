@@ -38,8 +38,7 @@ example, let's index the Wikipedia pages about RAG, starting from
 
 <img src="assets/screenshots/create_dataset.png" alt="Create a dataset from a Wikipedia source">
 
-You can find more details in
-[Datasets and sources](ingestion.md#datasets-and-sources).
+You can find more details in [Datasets](datasets.md).
 
 ### 3. Prepare the dataset
 
@@ -52,7 +51,8 @@ end up indexing so many pages that it takes hours, or even days.
 
 <img src="assets/screenshots/prepare_dataset.png" alt="Prepare the dataset">
 
-You can find more details in [Preparing a dataset](ingestion.md#preparing-a-dataset).
+You can find more details in [Preparation](datasets.md#preparation) and
+[Preparation config](datasets.md#preparation-config).
 
 ### 4. Create and launch a pipeline
 

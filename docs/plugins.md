@@ -150,7 +150,7 @@ rather than inventing offsets.
 
 > Offsets matter beyond chunking: retrieval evaluation matches retrieved chunks to ground-truth
 > passages by canonical offset overlap. A chunker that reports offsets participates in
-> [evaluation](retrieval.md#retrieval-evaluation) precisely; one that returns `None` does not.
+> [evaluation](evaluation.md#what-counts-as-a-hit) precisely; one that returns `None` does not.
 
 Rules:
 
@@ -273,7 +273,7 @@ entire provider record is copied into `actor_configs.embed_chunks.provider`. Bot
 semantic query embedding resolve their client from that snapshot, so a search uses exactly the
 model the pipeline indexed with. Reranking is different: it takes the ID of a current
 `cross-encoder` provider at search time and is never part of a pipeline snapshot — see
-[How pipelines and searches use a provider](providers.md#how-pipelines-and-searches-use-a-provider).
+[Capabilities](providers.md#capabilities).
 
 ### Contract
 

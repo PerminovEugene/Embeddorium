@@ -46,7 +46,7 @@ every pipeline you ever build from that dataset — including pipelines that do 
   selectable RRF, DBSF, weighted, or union fusion, and optional cross-encoder reranking.
 - Compare persisted searches side by side by chunk, document, or rank.
 - Build a reusable retrieval benchmark and score pipelines on Hit Rate, Recall, MRR, nDCG,
-  and Passage Coverage.
+  and Passage Coverage — see [Evaluation](evaluation.md).
 - Extend ingestion and model integration with plugins — no central registry to edit.
 - Drive the whole lifecycle from an agent over [MCP](mcp-server.md).
 
@@ -58,7 +58,7 @@ every pipeline you ever build from that dataset — including pipelines that do 
 | Compare chunking choices | Several pipelines over one prepared dataset, differing only in `chunk_document` |
 | Compare retrieval strategies | Vary retrieval mode, candidate depths, fusion strategy, reranking, and final result count against the same pipeline, then compare on the Search page's Compare tab |
 | Debug a bad result | Trace a hit back through chunk metadata, parsed text on disk, and the provider snapshot |
-| Measure a change | Annotate relevant passages once, then run an evaluation across pipelines |
+| Measure a change | [Annotate](evaluation.md#annotate) relevant passages once, then run an evaluation across pipelines |
 | Build domain-specific ingestion | Add a parser or chunker; the `legal_xml` chunker is a worked example |
 | Test remote embedding backends | Configure Ollama or an OpenAI-compatible endpoint as a provider |
 
@@ -113,8 +113,10 @@ itself covers the full lifecycle — see [MCP server](mcp-server.md).
 | [Getting started](getting-started.md) | Install, quick start, local development, testing |
 | [Architecture](architecture.md) | Services, the two workflows, ingestion and retrieval flow, domain model, security |
 | [Providers](providers.md) | Model endpoints: provider types, capabilities, the Providers page, model scanning, |
-| [Ingestion](ingestion.md) | Datasets, preparation, pipelines, chunking, walkthroughs, troubleshooting |
-| [Retrieval](retrieval.md) | Staged search configuration, retrieval methods, fusion algorithms, reranking, search comparison, evaluation, and possible improvements |
+| [Datasets](datasets.md) | The reusable corpus: sources, the Datasets page, preparation, `prep_config`, invalidation |
+| [Ingestion](ingestion.md) | Pipelines, chunking, walkthroughs, troubleshooting |
+| [Retrieval](retrieval.md) | Staged search configuration, retrieval methods, fusion algorithms, reranking, search comparison, and possible improvements |
+| [Evaluation](evaluation.md) | Ground truth: annotating passages, corpus pinning, evaluation runs, hit matching, metrics |
 | [Plugins](plugins.md) | The plugin model, the API contract, and how to add one |
 | [MCP server](mcp-server.md) | Driving the lifecycle from an agent: connecting, tools, a worked example |
 | [Reference](reference.md) | Environment variables, HTTP API, capabilities matrix, troubleshooting |

@@ -257,7 +257,7 @@ pipeline that actually ran.
   carry `Reranking failed (provider=http_rerank ...)`. See
   [Running a reranker locally](retrieval.md#running-a-reranker-locally).
 - **Evaluation is not exposed.** Evaluation sets, relevance judgments, and evaluation runs are
-  UI/REST only.
+  UI/REST only — see [Evaluation](evaluation.md).
 - **Search comparison and projection are not exposed.** Use `get_search` to inspect executions
   individually.
 - **No authentication**, on this service or any other in the stack.
